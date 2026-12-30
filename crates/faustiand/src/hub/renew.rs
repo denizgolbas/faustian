@@ -157,6 +157,9 @@ impl Hub {
             Ok(Err(e)) if e.is_auth_required() => return Outcome::SignedOut,
             _ => return Outcome::Failed,
         };
+        // An agent for no chat: its processes are an agent's all the same (o29j8t).
+        let agent = Arc::new(agent);
+        self.tree.started(&agent, None);
         let session = SessionOpts {
             persist: false,
             ..SessionOpts::default()

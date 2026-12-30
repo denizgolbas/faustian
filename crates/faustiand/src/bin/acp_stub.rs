@@ -106,6 +106,11 @@
 //! most 30 s. One containing "leave-server" starts itself with `--linger` as an MCP server
 //! would be, but in a process group of its own (on Unix), so stopping the stub's group leaves it
 //! running (its pid in `server.pid`, in a scratch folder only).
+//! One containing "dial-hub" (o29j8t) leaves three processes that dial the hub as the CLI does
+//! (role `cli`, named `tree-direct`, `tree-orphan`, `tree-setsid`) and stay until it goes: one
+//! right under the stub, one whose parent ends at once (a double fork: it is left to init), and
+//! one of those that starts a session of its own first (on Unix). The hub's root is read from
+//! `hub-home` in its folder.
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
@@ -222,6 +227,11 @@ fn config_options(mode: &str, model: &str, effort: &str) -> Value {
 }
 
 fn main() {
+    // The processes "dial-hub" leaves behind.
+    if std::env::args().nth(1).as_deref() == Some("--dial") {
+        dial();
+        return;
+    }
     // The process "spawn-child" leaves behind.
     if std::env::args().nth(1).as_deref() == Some("--linger") {
         std::thread::sleep(std::time::Duration::from_secs(20));
@@ -843,6 +853,26 @@ fn main() {
                     // Reaped once it ends, so it does not stay under the stub as a zombie.
                     std::thread::spawn(move || child.wait());
                 }
+                if cue.contains("dial-hub")
+                    && let Ok(home) = std::fs::read_to_string(here.join("hub-home"))
+                    && let Ok(me) = std::env::current_exe()
+                {
+                    for (name, how) in [
+                        ("tree-direct", "stay"),
+                        ("tree-orphan", "orphan"),
+                        ("tree-setsid", "setsid-orphan"),
+                    ] {
+                        if let Ok(mut child) = std::process::Command::new(&me)
+                            .args(["--dial", home.trim(), name, how])
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .spawn()
+                        {
+                            std::thread::spawn(move || child.wait());
+                        }
+                    }
+                }
                 if cue.contains("leave-server")
                     && let Ok(me) = std::env::current_exe()
                 {
@@ -1379,6 +1409,73 @@ fn http_call(s: &Value, method: &str, params: Value) -> Option<Value> {
         return None;
     }
     serde_json::from_str(&body).ok()
+}
+
+/// `--dial <home> <name> <how>` ("dial-hub"): `stay` dials the hub at `home` as the CLI does
+/// (role `cli`, named `name`) and stays until the hub goes; `orphan` starts one that stays and
+/// ends at once, so that one is left to init; `setsid-orphan` the same, with that one in a
+/// session of its own (on Unix).
+fn dial() {
+    let a: Vec<String> = std::env::args().skip(2).collect();
+    let (Some(home), Some(name), Some(how)) = (a.first(), a.get(1), a.get(2)) else {
+        return;
+    };
+    let Ok(me) = std::env::current_exe() else {
+        return;
+    };
+    let mut stays = std::process::Command::new(me);
+    stays
+        .args(["--dial", home, name, "stay"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    match how.as_str() {
+        // Not waited for: this process ends now and leaves it.
+        "orphan" => drop(stays.spawn()),
+        "setsid-orphan" => {
+            #[cfg(unix)]
+            // SAFETY: setsid is async-signal-safe and touches no memory of the parent.
+            unsafe {
+                std::os::unix::process::CommandExt::pre_exec(&mut stays, || {
+                    libc::setsid();
+                    Ok(())
+                });
+            }
+            drop(stays.spawn());
+        }
+        _ => stay(home, name),
+    }
+}
+
+/// Dials the hub at `home` as the CLI does and waits until the hub ends the connection.
+fn stay(home: &str, name: &str) {
+    use faustian_link::{StreamItem, Subscription};
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    rt.block_on(async {
+        let mut o = faustian_hub_client::HubOpts::new(faustian_hub_life::Root::new(home), name);
+        o.link.role = faustian_proto::Role::Cli;
+        o.link.reconnect = None;
+        let Ok(c) = faustian_hub_client::HubClient::connect(o).await else {
+            return;
+        };
+        let Ok((_, mut events)) = c
+            .link()
+            .subscribe(Subscription::events(serde_json::Map::new()))
+            .await
+        else {
+            return;
+        };
+        while let Some(item) = events.next().await {
+            if matches!(item, StreamItem::End(_)) {
+                break;
+            }
+        }
+    });
 }
 
 #[cfg(test)]

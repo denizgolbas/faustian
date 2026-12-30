@@ -170,6 +170,7 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         // Who may be given a fresh window's key ([`verifier`]); a hub with test ops gives none.
         serve.verifier = (!test_ops).then(verifier);
         serve.features = vec!["page".into()];
+        serve.tree = ops.tree_mode().as_str();
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());
         // The team socket ([`crate::team`]); without it team chats get no tools.

@@ -55,5 +55,6 @@ pub mod subagents;
 pub mod team;
 pub mod term;
 pub mod tools;
+pub mod tree;
 pub mod usage;
 pub mod worktree;

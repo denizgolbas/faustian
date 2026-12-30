@@ -4,7 +4,8 @@
 //!
 //! ```json
 //! { "v": 1,
-//!   "clients": [ { "id": "c3", "role": "cli", "provenUi": false, "name": "faustian-cli", "version": "…",
+//!   "clients": [ { "id": "c3", "role": "cli", "provenUi": false, "origin": "agent", "agentOf": "c1",
+//!                  "name": "faustian-cli", "version": "…",
 //!                  "protocol": 4, "framing": "framed", "connectedMs": 1200,
 //!                  "queueBytes": 1048576, "inFlightBytes": 262144,
 //!                  "lanes": { "control": 0, "chat": 0, "bodies": 786432, "bulk": 0 },
@@ -13,8 +14,13 @@
 //!                  "bytesIn": 210, "msgsIn": 3, "droppedIn": 0,
 //!                  "bytesOut": 5242880, "piecesOut": 21, "msgsOut": 4, "chunkedOut": 1 } ],
 //!   "totals": { "clients": 1, "queueBytes": 1048576 },
+//!   "tree": "chain",
 //!   "closed": [ { "id": "c2", "role": "cli", "name": "…", "code": "TOO_SLOW", "connectedMs": 31000 } ] }
 //! ```
+//!
+//! `origin` is where the client's process is in the hub's process tree (`user`, `agent`,
+//! `unknown`; null until the hub said it) and `agentOf` the chat of that agent (o29j8t). `tree`
+//! is how the hub tells it (null where it has no way).
 //!
 //! `queueBytes` counts queued and in-flight bytes (what the cap is compared with). Subscriptions,
 //! credits and per-chat items are not here: they belong to the items that bring subscriptions
@@ -109,6 +115,8 @@ impl Registry {
                 "id": format!("c{}", c.id),
                 "role": c.role.as_str(),
                 "provenUi": c.proven_ui.load(Ordering::Relaxed),
+                "origin": c.origin.get().map(|o| o.as_str()),
+                "agentOf": c.origin.get().and_then(|o| o.chat()),
                 "name": c.name,
                 "version": c.version,
                 "protocol": c.protocol,

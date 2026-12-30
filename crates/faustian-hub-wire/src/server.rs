@@ -28,6 +28,10 @@
 //!   [`crate::verify`]) takes its process as the app: it is then given a fresh key on its own
 //!   connection (event `ui.key`, before any other message after the welcome) and is the proven
 //!   window. A role other than `ui` is never given a key.
+//! - Where the connection's process is in the hub's process tree ([`Conn::origin`], o29j8t): the
+//!   user's, an agent's (and which chat's), or not known. The handler says it once, in
+//!   [`Handler::opened`] ([`Conn::set_origin`]), from the process the system named at accept,
+//!   never from what the hello says. `hub.metrics` shows it (`origin`, `agentOf`).
 
 use crate::encode::Encoder;
 use crate::lanes::{self, Lane, Outbox, Refused};
@@ -43,7 +47,7 @@ use faustian_proto::{
 };
 use serde_json::{Map, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::io::{AsyncWrite, AsyncWriteExt, WriteHalf};
 use tokio::sync::{Notify, watch};
@@ -70,6 +74,9 @@ pub struct ServeOpts {
     /// Who may be given a fresh key ([`crate::verify`]): `None` gives none (a hub with test
     /// ops, a test hub).
     pub verifier: Option<Arc<dyn crate::verify::Verifier>>,
+    /// How the hub tells an agent's process (`hub.metrics`' `tree`: `chain`, …); `None` where it
+    /// has no way ([`Conn::origin`]).
+    pub tree: Option<&'static str>,
     /// The outbound byte cap of a role (plan/05-deep §3.8.1 rule 1).
     pub cap: fn(Role) -> usize,
     /// How long a client may stay over its cap (30 s).
@@ -95,6 +102,7 @@ impl ServeOpts {
             cookie: None,
             ui_key: None,
             verifier: None,
+            tree: None,
             cap: lanes::cap_for,
             grace: lanes::GRACE,
             tick: Duration::from_millis(250),
@@ -194,7 +202,42 @@ pub(crate) struct ConnShared {
     pub(crate) proven_ui: AtomicBool,
     /// The client's process, as the system named it at accept ([`Conn::peer`]).
     peer: Option<crate::verify::Peer>,
+    /// Where that process is in the hub's process tree ([`Conn::origin`]); said once.
+    pub(crate) origin: OnceLock<Origin>,
     clock: Arc<dyn Clock>,
+}
+
+/// Where a connection's process is in the hub's process tree (o29j8t, plan/13 decision 3), as
+/// the hub found it from the process the system named, not from the hello.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Origin {
+    /// Not in any agent's tree: the user's terminal (the hub's own included), the app, the
+    /// hub's own helpers.
+    User,
+    /// In the tree of an agent the hub started: the chat it works for, or none (an agent the
+    /// hub starts for no chat, as a sign-in renewal's).
+    Agent { chat: Option<String> },
+    /// The hub could not tell (no process named, or it could not be read).
+    Unknown,
+}
+
+impl Origin {
+    /// The word `hub.metrics` says (`origin`).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Origin::User => "user",
+            Origin::Agent { .. } => "agent",
+            Origin::Unknown => "unknown",
+        }
+    }
+
+    /// The chat of the agent whose tree it is in (`agentOf`).
+    pub fn chat(&self) -> Option<&str> {
+        match self {
+            Origin::Agent { chat } => chat.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 /// A connection, as the handler and the rest of the hub see it. Cheap to clone.
@@ -232,6 +275,17 @@ impl Conn {
     /// token. `None` as for [`Conn::peer_pid`].
     pub fn peer(&self) -> Option<crate::verify::Peer> {
         self.0.peer
+    }
+
+    /// Where its process is in the hub's process tree, once the handler said it
+    /// ([`Conn::set_origin`]); `None` before, or when the handler never says it.
+    pub fn origin(&self) -> Option<&Origin> {
+        self.0.origin.get()
+    }
+
+    /// Says [`Conn::origin`]: once, in [`Handler::opened`]; a second time changes nothing.
+    pub fn set_origin(&self, origin: Origin) {
+        let _ = self.0.origin.set(origin);
     }
 
     /// `hello.client.name`.
@@ -473,7 +527,9 @@ impl Server {
 
     /// `hub.metrics`' data.
     pub fn metrics(&self) -> Value {
-        self.0.registry.snapshot(self.0.opts.clock.now())
+        let mut m = self.0.registry.snapshot(self.0.opts.clock.now());
+        m["tree"] = self.0.opts.tree.into();
+        m
     }
 
     /// A `ui` connection whose cookie was right: the proven window when no other is open and
@@ -602,6 +658,7 @@ impl Server {
             reason: Mutex::new(None),
             proven_ui: AtomicBool::new(false),
             peer,
+            origin: OnceLock::new(),
             clock: opts.clock.clone(),
         });
         let conn = Conn(shared.clone());

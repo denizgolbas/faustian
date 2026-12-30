@@ -442,6 +442,8 @@ pub struct Hub {
     test_ops: bool,
     /// A line in the hub's log.
     say: Say,
+    /// The agents' process trees: whose a connection is ([`crate::tree`]).
+    tree: crate::tree::Tree,
     /// Where chats are saved.
     store: crate::store::Store,
     /// The server, for how many clients are connected (set once it exists).
@@ -1800,6 +1802,7 @@ impl Hub {
             me: me.clone(),
             test_ops,
             say,
+            tree: crate::tree::Tree::new(),
             store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
@@ -2409,6 +2412,11 @@ impl Hub {
     }
 
     /// Tells the hub its server (for [`Hub::clients`]).
+    /// How this hub tells an agent's process (`hub.metrics`' `tree`, [`crate::tree`]).
+    pub fn tree_mode(&self) -> crate::tree::Mode {
+        self.tree.mode()
+    }
+
     pub fn set_server(&self, server: faustian_hub_wire::Server) {
         let _ = self.server.set(server);
     }
@@ -3665,6 +3673,7 @@ impl Hub {
                 Err(_) => return fail(&self, too_slow("starting", "starting")),
             };
         let agent = Arc::new(agent);
+        self.tree.started(&agent, Some(key.as_str()));
         let kept = self.with_chat(&key, |e| {
             let open = Some(e.session.closes) == closes;
             if open {
@@ -5549,7 +5558,10 @@ fn whoami(conn: &Conn) -> Value {
         .map(|o| o.grant)
         .filter(|g| ui || *g != "ui")
         .collect();
-    json!({"role": role, "client": conn.label(), "name": conn.name(), "grants": grants})
+    // Where its process is (o29j8t); only said here, nothing is refused by it yet.
+    let origin = conn.origin();
+    json!({"role": role, "client": conn.label(), "name": conn.name(), "grants": grants,
+        "origin": origin.map(|o| o.as_str()), "agentOf": origin.and_then(|o| o.chat())})
 }
 
 /// Pokes the hub when dropped: at the end of a call, whichever way it ends ([`Hub::poke`]).
@@ -5756,9 +5768,14 @@ impl Handler for Hub {
     /// name its hello gave (cut at 80 characters) and its role; never a token, a cookie or a path.
     fn opened(&self, conn: &Conn) {
         let name: String = conn.name().chars().take(80).collect();
+        // Whose it is, by its process (o29j8t): said before its first call.
+        if let Some(origin) = self.tree.origin(conn.peer_pid()) {
+            conn.set_origin(origin);
+        }
         (self.say)(
             "client connected",
-            json!({"client": conn.label(), "name": name, "role": conn.role()}),
+            json!({"client": conn.label(), "name": name, "role": conn.role(),
+                "origin": conn.origin().map(|o| o.as_str())}),
         );
         if let Some(token) = conn.token() {
             self.arc().client_link_opened(conn, token);
