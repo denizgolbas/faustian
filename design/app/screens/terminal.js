@@ -75,10 +75,11 @@
     : t(`Ajanın terminali · salt okunur. Komutları ajan kendisi çalıştırıyor; kendi işin için yeni terminal aç <span class="nowrap">(${k('⌃⇧`')}).</span>`, `The agent's terminal · read-only. The agent runs these commands itself; for your own work, open a new terminal <span class="nowrap">(${k('⌃⇧`')}).</span>`)}</span></div>`;
   /** Ajan bölmesinin başlığındaki kilit: ekran okuyucuya da söylenir. */
   const roTag = () => `<span class="tag">${ic('lock', 'xs')}${t('Salt okunur', 'Read-only')}</span>`;
-  /** Ajan bölmesi. state: run | ended | fresh. */
+  /** Ajan bölmesi. state: run (komut sürüyor) | ended (ajan kapandı) | fresh (yeniden açıldı, komutu bitti). */
   function agentTerm(state, o2 = {}) {
     const meta = { run: 'pnpm test --filter api -- odeme', ended: 'pnpm test --filter api -- odeme', fresh: 'git status -sb' }[state];
-    const status = state === 'ended' ? st('idle', t('Ajan kapandı', 'Agent ended')) : st('run', t('Çalışıyor', 'Running'));
+    // Hub'ın busy alanı: "Çalışıyor" yalnız ajanın bir komutu sürerken; komut bitince kalkar.
+    const status = state === 'ended' ? st('idle', t('Ajan kapandı', 'Agent ended')) : state === 'run' ? st('run', t('Çalışıyor', 'Running')) : '';
     const lines = state === 'fresh'
       ? [cmd('git status -sb'), o('', `## <span class="tok">ajan/odeme-akisi</span>...origin/ajan/odeme-akisi [ahead 3]`), o('', ' M src/sepet/sepet.ts'), o('', ' M src/para/yuvarla.ts')].join('')
       : state === 'ended' ? lintLines().concat(testLines(true)).join('') : agentLines();
@@ -215,7 +216,7 @@
   /** Kapatılan ajan terminali, ajanın sonraki komutuyla yeni ve boş açılır. */
   function agentAgain() {
     return frame(drawer({
-      tabs: [['user', 'zsh · kumbara', {}], agentTab(['git status', { dot: 'run c1', dotText: t('çalışıyor', 'running') }]), ['remote', 'ofis-linux', {}]],
+      tabs: [['user', 'zsh · kumbara', {}], agentTab(['git status', {}]), ['remote', 'ofis-linux', {}]],
       body: agentTerm('fresh', { focus: true }),
     }), { meta: t('Ajan terminali yeniden açıldı · yalnız kapattıktan sonraki komutlar', 'The agent\'s terminal opened again · only the commands after it was closed') })
       + F.note(t('Kapatılan ajan terminali, ajanın sonraki komutunda yeni bir sekme olarak boş açılır. Önceki çıktı geri gelmez; sohbetteki araç kartlarında durur.', 'A closed agent terminal opens again, empty, as a new tab with the agent\'s next command. Earlier output does not come back; it stays in the chat\'s tool cards.'), 'left:720px;top:780px;max-width:420px');
