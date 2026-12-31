@@ -672,6 +672,8 @@ fn typed_into(
     let mut taken: Vec<(usize, u64)> = Vec::new();
     // What the input method gave each paced key of a cell, by the cell's place in `marks`.
     let mut paced_by: Vec<(usize, Vec<String>)> = Vec::new();
+    // The page as each input method was switched to, by its first cell's place in `marks`.
+    let mut switches: Vec<(usize, serde_json::Value)> = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
     // An input method's cell with no mark: its later cells are not typed (its reading may be
@@ -685,13 +687,29 @@ fn typed_into(
             continue;
         }
         let first = last != Some(c.input);
+        let mut switch = None;
         if first {
+            // What the page holds as the input method changes, and the switch's own marks: a
+            // reading the last cell left open (Japanese cancel, `WEBVIEW2_ESCAPE`) is to be
+            // closed by then, nothing of it in the box the next cell is typed into (969eq8).
+            let state = "const b = document.activeElement; return { composing: window.__composing, \
+                         box: b && 'value' in b ? b.value : null, events: window.__got.slice() };";
+            let before = eval(state).unwrap_or_default();
+            let from = seen;
             switched = os.switch(c.input).and_then(|()| {
                 os.settle(c.input, &mut || {
                     seen += 1;
                     wait(seen).map_err(|e| format!("no mark from the page after the switch: {e}"))
                 })
             });
+            let marks = eval(&format!(
+                "return (window.__ime || []).slice({from}, {seen}).map((m) => ({{ text: m.text, events: m.got }}));"
+            ))
+            .unwrap_or_default();
+            let after = eval(state).unwrap_or_default();
+            let s = json!({"before": before, "marks": marks, "after": after});
+            println!("{island}: the switch to {}: {s}", c.input.name());
+            switch = Some(s);
             last = Some(c.input);
         }
         if let Err(e) = &switched {
@@ -767,6 +785,9 @@ fn typed_into(
                 if !seen_by.is_empty() {
                     paced_by.push((marks.len(), seen_by));
                 }
+                if let Some(s) = switch {
+                    switches.push((marks.len(), s));
+                }
                 m
             }
             Err(e) => {
@@ -798,6 +819,9 @@ fn typed_into(
     }
     for (i, by) in paced_by {
         marks[i]["paced"] = json!(by);
+    }
+    for (i, s) in switches {
+        marks[i]["switch"] = s;
     }
     Ok(marks)
 }
@@ -929,6 +953,12 @@ fn verdict(
         return vec![format!("not typed: {e}")];
     }
     let mut wrong = owed(held);
+    if held["switch"]["after"]["composing"] == true {
+        wrong.push(format!(
+            "a reading was still open after the switch to it: {}",
+            held["switch"]["after"]
+        ));
+    }
     let text = held["text"].as_str();
     let enter = held["enter"].as_str();
     let goes_on = c.input.keys_go_on_after_commit();
@@ -1469,7 +1499,7 @@ fn matrix() {
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],
                 "late_ms": h["late_ms"], "waited_ms": h["waited_ms"],
-                "paced": h["paced"],
+                "paced": h["paced"], "switch": h["switch"],
                 "pass": wrong.is_empty(), "wrong": wrong,
                 "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
             println!("{row}");
