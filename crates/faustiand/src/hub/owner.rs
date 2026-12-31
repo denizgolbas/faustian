@@ -529,24 +529,21 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_card_is_allowed_only_once_armed_and_one_asker_has_one_open() {
+    async fn a_card_is_allowed_only_once_armed() {
         let dir = tempfile::tempdir().unwrap();
         let hub = hub(dir.path());
-        let ask = |asker: &str| {
+        let ask = || {
             hub.owner_open(
-                asker,
+                "terminal",
                 json!({"kind": "terminal"}),
                 "mcpServers.remove",
                 json!({}),
             )
         };
         // No proven window: no card.
-        assert_eq!(code(ask("terminal").unwrap_err()), "owner_card_no_window");
+        assert_eq!(code(ask().unwrap_err()), "owner_card_no_window");
         hub.owner.lock().unwrap().window = Some(7);
-        let (card, mut rx) = ask("terminal").unwrap();
-        assert_eq!(code(ask("terminal").unwrap_err()), "owner_card_pending");
-        // Another asker has its own.
-        let (other, _other_rx) = ask("client:c1").unwrap();
+        let (card, mut rx) = ask().unwrap();
         // A click as it opens does not allow it; the card stays.
         assert_eq!(
             code(hub.owner_answer(&allow(&card, true)).unwrap_err()),
@@ -565,17 +562,43 @@ mod tests {
             "owner_card_gone"
         );
         // A rejection needs no wait.
-        let (third, rx) = ask("terminal").unwrap();
-        hub.owner_answer(&allow(&third, false)).unwrap();
+        let (again, rx) = ask().unwrap();
+        hub.owner_answer(&allow(&again, false)).unwrap();
         assert_eq!(rx.await.unwrap(), End::Rejected);
-        assert_eq!(hub.owner_cards()["cards"].as_array().unwrap().len(), 1);
-        assert_eq!(hub.owner_cards()["cards"][0]["card"], other);
         assert_eq!(
             states(&hub),
-            [
-                "open", "open", "armed", "armed", "allowed", "open", "rejected"
-            ]
+            ["open", "armed", "allowed", "open", "rejected"]
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_asker_has_one_card_open_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = hub(dir.path());
+        hub.owner.lock().unwrap().window = Some(7);
+        let ask = |asker: &str| {
+            hub.owner_open(
+                asker,
+                json!({"kind": "terminal"}),
+                "mcpServers.remove",
+                json!({}),
+            )
+        };
+        let (card, _rx) = ask("terminal").unwrap();
+        assert_eq!(code(ask("terminal").unwrap_err()), "owner_card_pending");
+        // Another asker has its own.
+        let (other, _other_rx) = ask("client:c1").unwrap();
+        hub.owner_answer(&allow(&card, false)).unwrap();
+        // Its card ended: the terminal may ask again.
+        let (_, _again) = ask("terminal").unwrap();
+        let open: Vec<Value> = hub.owner_cards()["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["card"].clone())
+            .collect();
+        assert_eq!(open.len(), 2);
+        assert!(open.contains(&json!(other)));
     }
 
     #[tokio::test(start_paused = true)]

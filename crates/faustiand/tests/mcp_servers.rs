@@ -1093,25 +1093,8 @@ async fn the_users_terminal_asks_the_owner_on_a_card_that_only_the_window_answer
         "env": [{"name": "TOKEN", "value": KEYS[0]}]});
 
     let window = async {
-        // The card: who asked, and what it would add with its key's value hidden.
         let open = card(&mut events, "open").await;
-        said.push(open.to_string());
-        assert_eq!(open["op"], "mcpServers.add");
-        assert_eq!(open["by"], json!({"kind": "terminal"}));
-        assert_eq!(open["what"]["name"], "mine");
-        assert_eq!(open["what"]["envKeys"], json!(["TOKEN"]));
-        assert_eq!(open["what"]["target"], "mine-mcp --api-key ••••");
         let id = open["card"].clone();
-        // One card at a time for the terminal: its other connection is told one waits.
-        assert_eq!(
-            refusal(
-                &cli2,
-                "mcpServers.set",
-                json!({"key": "faustian::mine", "enabled": false})
-            )
-            .await,
-            "owner_card_pending"
-        );
         // Neither the CLI nor a window that did not start the hub sees or answers it.
         for c in [&cli2, &unproven] {
             assert_eq!(
@@ -1123,6 +1106,23 @@ async fn the_users_terminal_asks_the_owner_on_a_card_that_only_the_window_answer
                 "proven_window_only"
             );
         }
+        // The card: who asked, and what it would add with its key's value hidden.
+        said.push(open.to_string());
+        assert_eq!(open["op"], "mcpServers.add");
+        assert_eq!(open["by"], json!({"kind": "terminal"}));
+        assert_eq!(open["what"]["name"], "mine");
+        assert_eq!(open["what"]["envKeys"], json!(["TOKEN"]));
+        assert_eq!(open["what"]["target"], "mine-mcp --api-key ••••");
+        // One card at a time for the terminal: its other connection is told one waits.
+        assert_eq!(
+            refusal(
+                &cli2,
+                "mcpServers.set",
+                json!({"key": "faustian::mine", "enabled": false})
+            )
+            .await,
+            "owner_card_pending"
+        );
         let cards = app.call_raw("owner.cards", json!({})).await.unwrap();
         said.push(cards.to_string());
         assert_eq!(cards["cards"][0]["card"], id);
