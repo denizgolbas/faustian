@@ -3568,6 +3568,16 @@ fn an_agents_commands_show_in_its_read_only_tab_and_keys_go_nowhere() {
             said.ends_with(" · sleep 30, salt okunur, çalışıyor"),
             "{said:?}"
         );
+        // Its chat's avatar, as the rail's: the initials of the chat's name, beside the lock.
+        assert_eq!(
+            in_term(
+                d,
+                "const b = document.querySelector('#tabs [role=tab][data-read-only=true]'); \
+                 return [b.querySelector('.av').textContent, b.querySelector('.av').getAttribute('aria-hidden'), \
+                   !!b.querySelector('svg.lock')];",
+            )?,
+            json!(["S1", "true", true])
+        );
         in_term(
             d,
             "document.querySelector('#tabs [role=tab][data-read-only=true]').click(); return true;",

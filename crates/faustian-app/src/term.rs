@@ -474,6 +474,9 @@ pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
             if t["purpose"] == AGENT {
                 tab["readOnly"] = json!(true);
                 tab["busy"] = json!(t["busy"] == true);
+                if let Some(chat) = t["chat"].as_str() {
+                    tab["chat"] = json!(chat);
+                }
             }
             if let Some(g) = t["group"]
                 .as_str()
@@ -489,6 +492,43 @@ pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
         b["shown"] = json!(shown);
     }
     Envelope::event("term.tabs", Some(b))
+}
+
+/// `term.tabs` ([`tabs`]) with each agent's tab given its chat's name (`chatName`, the
+/// nickname of its row in `chats`, a `chats.list` answer), for its avatar, as the rail draws
+/// a chat's: none where the chat is not in it.
+fn named_tabs(mut tabs: Envelope, chats: &Value) -> Envelope {
+    let rows = chats.as_array();
+    if let Some(list) = tabs.b.as_mut().and_then(|b| b["tabs"].as_array_mut()) {
+        for tab in list {
+            let name = tab["chat"].as_str().and_then(|chat| {
+                rows?.iter().find(|r| r["key"] == chat)?["nickname"]
+                    .as_str()
+                    .map(|n| n.chars().take(200).collect::<String>())
+            });
+            if let Some(name) = name {
+                tab["chatName"] = json!(name);
+            }
+        }
+    }
+    tabs
+}
+
+/// [`named_tabs`], with the hub's chats now; as they are when an agent has no tab, or the
+/// chats cannot be read.
+async fn with_names(app: &AppHub, tabs: Envelope) -> Envelope {
+    let agents = tabs
+        .b
+        .as_ref()
+        .and_then(|b| b["tabs"].as_array())
+        .is_some_and(|l| l.iter().any(|t| t["chat"].is_string()));
+    if !agents {
+        return tabs;
+    }
+    match app.hub().call_raw("chats.list", json!({})).await {
+        Ok(chats) => named_tabs(tabs, &chats),
+        Err(_) => tabs,
+    }
 }
 
 /// The terminals a `term.tabs` envelope ([`tabs`]) says are read-only: the agents'.
@@ -686,7 +726,7 @@ async fn open_beside(
 /// `term.tabs` as the hub's list is now ([`tabs`]); none when the hub does not answer.
 async fn tabs_now(app: &AppHub, shown: Option<&str>) -> Option<Envelope> {
     let list = app.hub().call_raw("term.list", json!({})).await.ok()?;
-    Some(tabs(&list, shown))
+    Some(with_names(app, tabs(&list, shown)).await)
 }
 
 /// What the drawer shows next.
@@ -941,7 +981,7 @@ pub async fn run(
                             *title = now;
                         }
                     }
-                    if ready && !send(vec![tabs(&list, shown.as_deref())]) {
+                    if ready && !send(vec![with_names(&app, tabs(&list, shown.as_deref())).await]) {
                         break;
                     }
                 }
@@ -1031,7 +1071,10 @@ pub async fn run(
                 terms.extend(side.as_ref().map(|s| s.0.as_str()));
                 // The tabs first: the page knows an agent's is read-only before its screen and
                 // its end come (its end is no program's, and Enter asks for nothing there).
-                let mut out: Vec<Envelope> = list.iter().map(|l| tabs(l, Some(&t.0))).collect();
+                let mut out = Vec::new();
+                if let Some(l) = &list {
+                    out.push(with_names(&app, tabs(l, Some(&t.0))).await);
+                }
                 out.push(layout(&terms));
                 out.extend(tagged(envs, &t.0));
                 if let Some((s, _)) = &side {
@@ -1214,9 +1257,9 @@ mod tests {
                 {"term": "t1", "title": "zsh", "ended": false, "group": "t1"},
                 {"term": "t8", "title": "sh", "ended": false, "group": "t1"},
                 {"term": "t2", "title": "İş", "ended": true},
-                {"term": "t3", "title": "Ödeme · pnpm test", "ended": false, "readOnly": true, "busy": true},
+                {"term": "t3", "title": "Ödeme · pnpm test", "ended": false, "readOnly": true, "busy": true, "chat": "w:c"},
                 {"term": "t4", "title": "zsh", "ended": false},
-                {"term": "t9", "title": "Fatura", "ended": true, "readOnly": true, "busy": false},
+                {"term": "t9", "title": "Fatura", "ended": true, "readOnly": true, "busy": false, "chat": "w:d"},
                 {"term": "t5", "title": "make", "ended": true, "failed": true},
                 {"term": "t6", "title": "vim", "ended": true},
                 {"term": "t7", "title": "sleep", "ended": true, "failed": true},
@@ -1242,6 +1285,24 @@ mod tests {
             ["t3".to_string(), "t9".to_string()].into_iter().collect()
         );
         assert!(read_only_of(&tabs(&json!({"terms": []}), None)).is_empty());
+        // An agent's tab is given its chat's name, as the hub's chats say it, for its avatar.
+        let chats = json!([
+            {"key": "w:c", "nickname": "Ödeme akışı"},
+            {"key": "w:x", "nickname": "Başka"},
+        ]);
+        let named = named_tabs(env, &chats).b.unwrap();
+        let of = |t: &str| {
+            named["tabs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["term"] == t)
+                .unwrap()["chatName"]
+                .clone()
+        };
+        assert_eq!(of("t3"), json!("Ödeme akışı"));
+        assert_eq!(of("t9"), Value::Null, "its chat is not in the list");
+        assert_eq!(of("t1"), Value::Null, "the user's");
     }
 
     /// The drawer's split: the terminal beside one is the other of its group (none for one

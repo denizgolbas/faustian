@@ -250,7 +250,10 @@
         const selected = on(t);
         b.setAttribute("aria-selected", selected ? "true" : "false");
         b.tabIndex = selected || (!any && i === 0) ? 0 : -1;
-        if (t.readOnly) b.append(lockIcon());
+        if (t.readOnly) {
+          if (t.chatName) b.append(avatar(t.chatName));
+          b.append(lockIcon());
+        }
         const label = document.createElement("span");
         label.className = "ell";
         label.textContent = name;
@@ -315,6 +318,21 @@
     for (const s of slots) if (s) nameSide(s);
   }
 
+  // An agent's chat, as the rail draws it: its name's initials (the first letter of its first two
+  // words), in the chats' colour. Words alone: the tab's name says the chat.
+  function avatar(name) {
+    const a = document.createElement("span");
+    a.className = "av";
+    a.setAttribute("aria-hidden", "true");
+    a.textContent = String(name)
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w[0])
+      .join("")
+      .slice(0, 2)
+      .toLocaleUpperCase(lang);
+    return a;
+  }
   // The lock on an agent's tab and its band (Lucide's "lock", as the design's icons; ISC).
   function lockIcon() {
     const ns = "http://www.w3.org/2000/svg";
@@ -1063,6 +1081,7 @@
         group: typeof t.group === "string" ? t.group : null,
         readOnly: t.readOnly === true,
         busy: t.busy === true,
+        chatName: typeof t.chatName === "string" ? t.chatName : "",
       }));
     if (!tabs.length) tabs = [{ term: null, title: W.terminal, ended: false }];
     // A tab being renamed is drawn anew when its field closes.
