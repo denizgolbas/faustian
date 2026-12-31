@@ -90,6 +90,7 @@ fn fake_left() {
                 .unwrap();
             println!("\nleft={}", sleeper.id());
         }
+        // sleep-ok: the process left behind on purpose; it ends by itself if a stop missed it
         Ok("sleeper") => std::thread::sleep(Duration::from_secs(600)),
         _ => {}
     }
@@ -355,21 +356,25 @@ fn fake_agent() {
                         std::process::exit(3);
                     }
                     // A child that starts a process and ends at once, leaving it: its pid.
+                    // Its line is read, not its whole output: on Windows the process it leaves
+                    // inherits its stdout, which then never ends while that one runs.
                     "spawn-orphan" => {
-                        let said = std::process::Command::new(std::env::current_exe().unwrap())
-                            .args(["--exact", "fake_left", "--nocapture", "--test-threads=1"])
-                            .env(LEFT, "middle")
-                            .stdin(std::process::Stdio::null())
-                            .stderr(std::process::Stdio::null())
-                            .output()
-                            .unwrap();
-                        let text = String::from_utf8_lossy(&said.stdout);
-                        let pid = text
+                        let mut middle =
+                            std::process::Command::new(std::env::current_exe().unwrap())
+                                .args(["--exact", "fake_left", "--nocapture", "--test-threads=1"])
+                                .env(LEFT, "middle")
+                                .stdin(std::process::Stdio::null())
+                                .stdout(std::process::Stdio::piped())
+                                .stderr(std::process::Stdio::null())
+                                .spawn()
+                                .unwrap();
+                        let said = std::io::BufReader::new(middle.stdout.take().unwrap());
+                        let pid = said
                             .lines()
-                            .find_map(|l| l.strip_prefix("left="))
-                            .unwrap_or("")
-                            .trim()
-                            .to_string();
+                            .map_while(Result::ok)
+                            .find_map(|l| l.strip_prefix("left=").map(|p| p.trim().to_string()))
+                            .unwrap_or_default();
+                        let _ = middle.wait();
                         send(&mut out, chunk(&sid, "agent_message_chunk", &pid));
                         done(&mut out, "end_turn");
                     }
