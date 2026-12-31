@@ -165,10 +165,14 @@ impl FieldWindow {
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<serde_json::Value> {
         let (keys, ends) = self.want.as_ref()?;
         let f = self.field.read(cx);
-        let done = keys::downs().is_none_or(|n| n >= *keys)
-            && !f.model.is_composing()
-            && f.text().ends_with(ends.as_str())
-            && (!ends.is_empty() || self.ended > 0);
+        let done = settled(
+            keys::downs(),
+            *keys,
+            f.model.is_composing(),
+            f.text(),
+            ends,
+            self.ended,
+        );
         if !done {
             return None;
         }
@@ -269,6 +273,23 @@ impl Render for FieldWindow {
     }
 }
 
+/// Whether a cell that ends on its text has come: its `keys` key downs (where they are counted:
+/// `downs`), no reading open, the text ending with `ends`, and for an empty end a reading closed
+/// (`ended`) since the last mark.
+fn settled(
+    downs: Option<u32>,
+    keys: u32,
+    composing: bool,
+    text: &str,
+    ends: &str,
+    ended: u32,
+) -> bool {
+    downs.is_none_or(|n| n >= keys)
+        && !composing
+        && text.ends_with(ends)
+        && (!ends.is_empty() || ended > 0)
+}
+
 /// Each line of the standard input, to the window's thread.
 fn commands() -> futures::channel::mpsc::UnboundedReceiver<Command> {
     let (tx, rx) = futures::channel::mpsc::unbounded();
@@ -350,6 +371,9 @@ mod keys {
 
     /// Key downs that are no modifier's, since the last mark.
     static DOWNS: AtomicU32 = AtomicU32::new(0);
+    /// Whether the hook is on ([`watch`]): with none (GPUI's headless tests), no key is
+    /// counted, and a wait asks for none.
+    static WATCHING: AtomicBool = AtomicBool::new(false);
     /// Keys the input method took, since the last mark.
     static TOOK: AtomicU32 = AtomicU32::new(0);
     /// The input method took the last Pause into a reading; its window.
@@ -402,12 +426,15 @@ mod keys {
     pub fn watch() -> Result<(), String> {
         // SAFETY: a hook of this thread's own, for as long as the process runs.
         unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_message), None, GetCurrentThreadId()) }
-            .map(drop)
+            .map(|_| WATCHING.store(true, Ordering::Relaxed))
             .map_err(|e| e.to_string())
     }
 
+    /// The key downs since the last mark, where the hook counts them.
     pub fn downs() -> Option<u32> {
-        Some(DOWNS.load(Ordering::Relaxed))
+        WATCHING
+            .load(Ordering::Relaxed)
+            .then(|| DOWNS.load(Ordering::Relaxed))
     }
 
     /// The keys the input method took and whether it took the Pause, since the last mark; a
@@ -472,6 +499,34 @@ mod tests {
     ) -> Option<serde_json::Value> {
         let c = serde_json::from_str(c).expect("a command");
         view.update_in(cx, |w, window, cx| w.command(c, window, cx))
+    }
+
+    /// A cell's wait (Microsoft Pinyin's): all its key downs where the hook counts them, no
+    /// reading open, the text's end; an empty end once a reading has closed.
+    #[test]
+    fn a_wait_asks_for_every_key_no_reading_and_the_end() {
+        assert!(
+            !settled(Some(5), 6, false, "你好", "你好", 0),
+            "a key still to come"
+        );
+        assert!(settled(Some(6), 6, false, "你好", "你好", 0));
+        assert!(
+            settled(None, 6, false, "你好", "你好", 0),
+            "no hook: no key counted"
+        );
+        assert!(
+            !settled(Some(6), 6, true, "你好", "你好", 0),
+            "a reading open"
+        );
+        assert!(
+            !settled(Some(6), 6, false, "你", "你好", 0),
+            "not its end yet"
+        );
+        assert!(
+            !settled(Some(5), 5, false, "", "", 0),
+            "no reading closed yet"
+        );
+        assert!(settled(Some(5), 5, false, "", "", 1));
     }
 
     /// A cell that ends on its text (Microsoft Pinyin's, with no Pause) is marked once its text
