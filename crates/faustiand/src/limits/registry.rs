@@ -152,6 +152,7 @@ pub const ROWS: &[Row] = &[
         &[num(Some(3), 0, Some(20), "agents")],
     ),
     row("agents.nestedStart", G, &[pick(0, &["ask", "no"])]),
+    row("agents.treeCheck", G, &[ON]),
     row(
         "agents.sameWorkHourly",
         K,
@@ -483,6 +484,8 @@ pub const LOOSE: &[(&str, &[Loose])] = &[
     ("agents.startsPerAgent", &[Up]),
     // "ask", "no": asking lets more.
     ("agents.nestedStart", &[Down]),
+    // "off", "on": checking whose a connection is lets less.
+    ("agents.treeCheck", &[Down]),
     ("agents.sameWorkHourly", &[Up]),
     ("agents.sameWorkStarts", &[Up]),
     ("agents.groupStarts", &[Up]),

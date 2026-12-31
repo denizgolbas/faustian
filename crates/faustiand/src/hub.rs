@@ -912,6 +912,52 @@ fn count_subagents(e: &mut Entry) {
         .count();
 }
 
+/// A tool call's part of its agent's commands, for the chat's agent terminal (m8yolw,
+/// [`crate::term::Terms::agent_show`]): what its adapter says in `_meta` (`terminal_info`: it is
+/// a command; `terminal_output_delta`; `terminal_input`, Codex's, shown only; `terminal_exit`),
+/// under the terminal id it gives (the tool call's own when none), with its command line (its
+/// `rawInput`'s, else its item's input).
+/// An update that says none of these, nor a command line, gives none.
+fn agent_piece(e: &Entry, id: &str, u: &Value) -> Option<crate::term::AgentPiece> {
+    let meta = &u["_meta"];
+    let (info, exit) = (&meta["terminal_info"], &meta["terminal_exit"]);
+    let text = crate::tools::terminal_text(u);
+    let typed = meta["terminal_input"]["data"].as_str();
+    let said = crate::tools::command_of(u);
+    if !info.is_object() && !exit.is_object() && text.is_none() && typed.is_none() && said.is_none()
+    {
+        return None;
+    }
+    let term = [
+        &info["terminal_id"],
+        &exit["terminal_id"],
+        &meta["terminal_output_delta"]["terminal_id"],
+        &meta["terminal_output"]["terminal_id"],
+        &meta["terminal_input"]["terminal_id"],
+    ]
+    .into_iter()
+    .find_map(Value::as_str)
+    .unwrap_or(id);
+    let command = said
+        .map(str::to_string)
+        .or_else(|| {
+            let n = *e.session.tools.get(id)?;
+            e.chat.items.get(n)?["input"].as_str().map(str::to_string)
+        })
+        .unwrap_or_default();
+    Some(crate::term::AgentPiece {
+        id: term.to_string(),
+        command,
+        begins: info.is_object(),
+        text: text.map(|t| match t {
+            crate::tools::Said::More(t) | crate::tools::Said::Whole(t) => t.to_string(),
+        }),
+        whole: matches!(text, Some(crate::tools::Said::Whole(_))),
+        input: typed.map(str::to_string),
+        exit: exit.is_object().then(|| exit["exit_code"].as_i64()),
+    })
+}
+
 /// Its tool calls still pending or in progress are over (a failed turn, an ended agent, a closed
 /// chat): failed, as v2 ends them.
 fn end_tools(e: &mut Entry) {
@@ -1487,7 +1533,7 @@ fn proven_window(conn: &Conn, op: &str) -> Result<(), HubError> {
 /// reopening and dropping it, by its own op or by `item.setStatus` to that status. Any other
 /// status (done, toReview, running, todo) decides nothing and stays open to the CLI. An agent's
 /// own ways (its team tools, its `ITEM:` lines) keep their own rules.
-fn owner_decision(op: &str, args: &Map<String, Value>) -> bool {
+pub(crate) fn owner_decision(op: &str, args: &Map<String, Value>) -> bool {
     match op {
         "item.accept" | "item.reopen" | "item.drop" => true,
         "item.setStatus" => matches!(
@@ -1670,6 +1716,45 @@ fn proven_window_only(op: &str) -> Notice {
     Notice::new("proven_window_only", json!({"op": op}), text)
 }
 
+/// [`Hub::agent_gate`]'s refusal, in the hub's language ([`LANG_ENV`]): an agent's process
+/// (`agent_tree`), or one whose process could not be told (`origin_unknown`).
+fn tree_refusal(op: &str, rules: crate::tree::Rules) -> Notice {
+    let tr = turkish(std::env::var(LANG_ENV).ok().as_deref());
+    match rules {
+        crate::tree::Rules::Agent(chat) => {
+            let text = if tr {
+                format!(
+                    "Bu bağlantı bir ajanın süreç ağacından geliyor; ajan {op} yapamaz. Ajan \
+                     bunu kendi araçlarıyla (team) yapar. Komutu ajanın açtığı bir kabukta siz \
+                     çalıştırdıysanız kendi terminalinizden ya da Faustian penceresinden yapın."
+                )
+            } else {
+                format!(
+                    "This connection comes from an agent's process tree; an agent may not do \
+                     {op} here. An agent does this with its own (team) tools. If you ran this in \
+                     a shell an agent opened, do it from your own terminal or the Faustian \
+                     window."
+                )
+            };
+            Notice::new("agent_tree", json!({"op": op, "chat": chat}), text)
+        }
+        _ => {
+            let text = if tr {
+                format!(
+                    "Bu bağlantının süreci belirlenemedi; ajan kuralları uygulandı, {op} \
+                     yapılamaz. Yeniden deneyin."
+                )
+            } else {
+                format!(
+                    "This connection's process could not be determined, so the agent's rules \
+                     apply and {op} is not allowed. Try again."
+                )
+            };
+            Notice::new("origin_unknown", json!({"op": op}), text)
+        }
+    }
+}
+
 fn bad(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::BadArgs, msg)
 }
@@ -1812,6 +1897,7 @@ impl Hub {
                 json!({"file": crate::limits::FILE, "error": why}),
             );
         }
+        tree.say_check(crate::limits::tree_check(&limits));
         Arc::new_cyclic(|me| Hub {
             root: root.to_path_buf(),
             epoch,
@@ -2093,6 +2179,7 @@ impl Hub {
         crate::limits::save(&self.root, &next)
             .map_err(|why| HubError::new(ErrorCode::Failed, format!("not kept: {why}")))?;
         *limits = next;
+        self.tree.say_check(crate::limits::tree_check(&*limits));
         let row = crate::limits::list(&*limits, Some(key))
             .and_then(|mut rows| rows.pop())
             .unwrap_or_default();
@@ -2129,6 +2216,7 @@ impl Hub {
             None => limits.reset(key),
         };
         done.map_err(|e| bad(e.to_string()))?;
+        self.tree.say_check(crate::limits::tree_check(&*limits));
         use crate::limits::LimitSource;
         let value = match limits.get_list(key) {
             Some(list) => json!(list),
@@ -3050,6 +3138,40 @@ impl Hub {
         crate::limits::projects(&*self.limits.lock().unwrap())
     }
 
+    /// Whose rules `conn`'s calls meet ([`crate::tree::rules`]): by its process, the proven
+    /// window the user's, none while `agents.treeCheck` is off.
+    fn rules<'c>(&self, conn: &'c Conn) -> crate::tree::Rules<'c> {
+        let check = crate::limits::tree_check(&*self.limits.lock().unwrap());
+        crate::tree::rules(
+            conn.origin(),
+            conn.role() == Role::Ui && conn.proven_ui(),
+            check,
+        )
+    }
+
+    /// The agent's rules on the hub's own socket (o29j8t): a connection whose process is an
+    /// agent's, or could not be told, only reads ([`crate::tree::agent_may_here`]), and makes a
+    /// project as its chat's `create_project` makes one (the user's switch, the folder rules);
+    /// anything else is refused, `agent_tree {op, chat}` or `origin_unknown {op}`. `None`: the
+    /// call goes on.
+    fn agent_gate(
+        &self,
+        rules: crate::tree::Rules,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Option<Result<Value, HubError>> {
+        use crate::tree::Gate;
+        match crate::tree::gate(rules, op, args) {
+            Gate::Pass | Gate::Window => None,
+            Gate::OwnWay(chat) => Some(match self.team_create_project(chat, args) {
+                Ok(team_ops::Answer::Now(v)) => Ok(v),
+                Ok(_) => Err(HubError::new(ErrorCode::Failed, "no answer")),
+                Err(n) => Err(refused(ErrorCode::Refused, n)),
+            }),
+            Gate::Refuse => Some(Err(refused(ErrorCode::Refused, tree_refusal(op, rules)))),
+        }
+    }
+
     /// One of the projects' ops ([`crate::projects::call`]), read and written off the hub's
     /// threads.
     fn projects_op(
@@ -3058,13 +3180,19 @@ impl Hub {
         op: &str,
         args: &Map<String, Value>,
     ) -> Result<Value, HubError> {
+        // The user's terminal makes a project as the user (v2's workitems-agents: "the terminal
+        // still creates a project anywhere, as the user"); only once whose it is is known
+        // (o29j8t): an agent's goes its own way ([`Hub::agent_gate`]).
+        let terminal_makes = op == "project.create"
+            && conn.role() != Role::Ui
+            && self.rules(conn) == crate::tree::Rules::User;
         tokio::task::block_in_place(|| {
             let ui = conn.role() == Role::Ui;
             let r = crate::projects::call_seen(
                 op,
                 args,
                 places::home().as_deref(),
-                ui,
+                ui || terminal_makes,
                 &self.projects_seq,
                 self.item_limits(),
             );
@@ -3723,6 +3851,19 @@ impl Hub {
                 let Some(a) = mine.upgrade() else { break };
                 if me.is_current(&k, &a) {
                     me.on_agent(&k, ev);
+                }
+            }
+            // Its process ended (or the hub let it go): the terminal its commands showed in ends
+            // with it (m8yolw), unless the chat's next agent shows in it already.
+            if let Some(me) = weak.upgrade() {
+                let next = me.with_chat(&k, |e| {
+                    e.session
+                        .agent
+                        .as_ref()
+                        .is_some_and(|a| !std::ptr::eq(Arc::as_ptr(a), mine.as_ptr()))
+                });
+                if next != Some(true) {
+                    me.terms.agent_ended(&k);
                 }
             }
         });
@@ -4625,6 +4766,9 @@ impl Hub {
         let rate_new = std::cell::Cell::new(false);
         // A message the agent did not take into its turn waits again: the turn may be over.
         let put_back_one = std::cell::Cell::new(false);
+        // What its commands printed, for the chat's agent terminal once the chat is let go
+        // (m8yolw), with the chat's name.
+        let shown: std::cell::RefCell<(String, Vec<crate::term::AgentPiece>)> = Default::default();
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -4747,6 +4891,11 @@ impl Hub {
                             mcp_signin::hide_in_update(&mut update, &urls);
                         }
                         let given = given.filter(|_| update["status"] != "failed");
+                        if let Some(piece) = agent_piece(e, &id, &update) {
+                            let mut shown = shown.borrow_mut();
+                            shown.0 = e.chat.nickname.clone();
+                            shown.1.push(piece);
+                        }
                         if let Some(n) = name
                             .as_deref()
                             .filter(|n| mcp_signin::auth_server(n).is_none())
@@ -5078,6 +5227,8 @@ impl Hub {
                 }
             })
             .unwrap_or(false);
+        let (nickname, pieces) = shown.into_inner();
+        self.terms.agent_show(key, &nickname, &pieces);
         if rate_new.get() {
             self.quota_heard(key);
             self.rate_heard();
@@ -5571,7 +5722,7 @@ fn review_label(last: &crate::projects::start::Last) -> String {
 /// processes of the same user reach this socket, and it checks no grant but `ui` (the app's
 /// own), so the app has every grant of the table and the user's terminal (`cli`, `client`) every
 /// one but `ui`; v2 called such a caller `terminal`.
-fn whoami(conn: &Conn) -> Value {
+fn whoami(conn: &Conn, checked: bool) -> Value {
     let ui = conn.role() == Role::Ui;
     let role = match conn.role() {
         Role::Cli | Role::Client => json!("terminal"),
@@ -5582,10 +5733,12 @@ fn whoami(conn: &Conn) -> Value {
         .map(|o| o.grant)
         .filter(|g| ui || *g != "ui")
         .collect();
-    // Where its process is (o29j8t); only said here, nothing is refused by it yet.
+    // Where its process is (o29j8t), and whether that decides its rules (`agents.treeCheck`):
+    // an agent's, or one not told, only reads here ([`Hub::agent_gate`]).
     let origin = conn.origin();
     json!({"role": role, "client": conn.label(), "name": conn.name(), "grants": grants,
-        "origin": origin.map(|o| o.as_str()), "agentOf": origin.and_then(|o| o.chat())})
+        "origin": origin.map(|o| o.as_str()), "agentOf": origin.and_then(|o| o.chat()),
+        "checked": checked})
 }
 
 /// Pokes the hub when dropped: at the end of a call, whichever way it ends ([`Hub::poke`]).
@@ -5614,8 +5767,14 @@ impl Handler for Hub {
                 .entry(conn.label())
                 .or_insert_with(|| conn.clone());
         }
+        // Whose process it is decides first (o29j8t, plan/13 decision 3).
+        let rules = self.rules(conn);
+        if let Some(r) = self.agent_gate(rules, &call.op, &args) {
+            conn.reply(call.id, r);
+            return;
+        }
         let r = match call.op.as_str() {
-            "whoami" => Ok(whoami(conn)),
+            "whoami" => Ok(whoami(conn, rules != crate::tree::Rules::Unchecked)),
             "limits.list" => self.limits_list(&args),
             "limits.set" => self.limits_set(conn, &args, false),
             "limits.reset" => self.limits_set(conn, &args, true),

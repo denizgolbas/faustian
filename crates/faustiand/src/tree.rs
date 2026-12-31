@@ -39,7 +39,14 @@
 //!   whose parent ended is the user's there.
 //! - Other systems: none; no origin is said there.
 //!
-//! This PR only says the origin; nothing is refused by it yet.
+//! What it decides ([`rules`], `agents.treeCheck`, on unless the proven window turns it off):
+//! on the hub's own socket, where the caller is the owner, a connection whose process is an
+//! agent's, or could not be told (the safe side; also where this system has no way), only reads
+//! ([`agent_may_here`]); what else an agent does goes through its team tools, where its rules
+//! are. The user's terminal makes a project as the user. The proven window is the user's
+//! whatever its process says. Off, as before the check: the connection's role alone. A process
+//! that gets out of its agent's tree by a way's known limit gets the user's terminal's rules,
+//! never the proven window's (plan/19 §4).
 
 use faustian_agent::Agent;
 use faustian_hub_wire::{Note, Origin};
@@ -182,6 +189,129 @@ pub fn by_cgroup(text: &str, base: &str, chat_of: impl Fn(u64) -> Option<String>
     }
 }
 
+/// Whose rules a call on the hub's own socket meets, by whose process its connection is
+/// (plan/13 decision 3): "an agent's commands always follow the agent's rules".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rules<'a> {
+    /// The check is off (`agents.treeCheck`): as before it, the connection's role alone.
+    Unchecked,
+    /// The user's: the app's proven window, the user's terminal (the hub's own included).
+    User,
+    /// An agent's, with its chat when it has one.
+    Agent(Option<&'a str>),
+    /// Whose could not be told (its process or a parent ended as it was read, it could not be
+    /// read, or this system has no way): the agent's rules, the safe side.
+    Unknown,
+}
+
+/// [`Rules`] for a connection: `origin` as the hub said it at its opening (`None`: no way on
+/// this system), `proven` whether it is the proven window (its proof is stronger than a
+/// process: only the app that started the hub has its key), `check` the
+/// `agents.treeCheck` row.
+pub fn rules(origin: Option<&Origin>, proven: bool, check: bool) -> Rules<'_> {
+    if !check {
+        return Rules::Unchecked;
+    }
+    if proven {
+        return Rules::User;
+    }
+    match origin {
+        Some(Origin::User) => Rules::User,
+        Some(Origin::Agent { chat }) => Rules::Agent(chat.as_deref()),
+        Some(Origin::Unknown) | None => Rules::Unknown,
+    }
+}
+
+/// Whether `op` is one the table lets an agent call but gives it neither a tool nor an `ITEM:`
+/// line for ([`crate::projects::lines::OPS`]): no way of the agent's yet, on either socket
+/// (`tests/agent_tree.rs` asks the hub that it answers none of them).
+pub fn agents_with_no_way(op: &faustian_proto::OpInfo) -> bool {
+    !agent_may_here(op.name)
+        && crate::mcp::agent_refusal(op).is_none()
+        && crate::mcp::user_only(op.name).is_none()
+        && op.tool.is_none()
+        && !crate::projects::lines::OPS.contains(&op.name)
+}
+
+/// What [`gate`] says of a call on the hub's own socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate<'a> {
+    /// It goes on as it would.
+    Pass,
+    /// The proven window's only ([`window_op`]): it goes on, to meet that refusal
+    /// (`proven_window_only`) rather than the agent's, so the two are never mixed.
+    Window,
+    /// `project.create` of an agent's process: as its chat's `create_project` makes one.
+    OwnWay(&'a str),
+    /// Refused: the agent's rules (`agent_tree`, `origin_unknown`).
+    Refuse,
+}
+
+/// The agent's rules on the hub's own socket (o29j8t): for the user (or with the check off)
+/// every call goes on; for an agent's process, or one not told, only reads do
+/// ([`agent_may_here`]), the proven window's ops meet their own refusal, an agent's
+/// `project.create` goes its tool's way, and everything else is refused: an agent does it with
+/// its team tools, where its rules are, or not at all. An agent stops no hub (`hub.stop` is no
+/// op of the table's).
+pub fn gate<'a>(
+    rules: Rules<'a>,
+    op: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+) -> Gate<'a> {
+    match rules {
+        Rules::Unchecked | Rules::User => Gate::Pass,
+        _ if agent_may_here(op) => Gate::Pass,
+        _ if window_op(op, args) => Gate::Window,
+        Rules::Agent(Some(chat)) if op == "project.create" => Gate::OwnWay(chat),
+        _ => Gate::Refuse,
+    }
+}
+
+/// Whether `op` (with `args`) is the proven window's only, whoever calls it (plan/19 §3): the
+/// `ui` ops of the table (`tests/proven_window.rs` scans them), an item's decisions, and the
+/// ones whose handler asks for the proven window first. A limit is not here: only its
+/// loosening is the window's, and an agent sets none on this socket (its way is `set_limit`).
+pub fn window_op(op: &str, args: &serde_json::Map<String, serde_json::Value>) -> bool {
+    use serde_json::Value;
+    let ui = faustian_proto::OPS
+        .iter()
+        .any(|o| o.name == op && o.grant == "ui");
+    let auto = op == "chat.setOption"
+        && (args.contains_key("autoApprove")
+            || args.get("option").and_then(Value::as_str) == Some("autoApprove"));
+    ui || auto
+        || crate::hub::owner_decision(op, args)
+        || matches!(
+            op,
+            "item.answer"
+                | "project.commit"
+                | "reach.set"
+                | "reach.unlink"
+                | "accounts.signIn"
+                | "chat.autoApprove"
+                | "chat.signin"
+                | "chat.mcpSet"
+                | "editor.claim"
+                | "editor.release"
+        )
+        || op.starts_with("term.")
+        || op.starts_with("mcpClients.")
+        || (op.starts_with("mcpServers.") && op != "mcpServers.list")
+}
+
+/// Whether an agent's (or an unknown) connection may call `op` on the hub's own socket: an op
+/// of the table's that agents may call and that only reads (grant `read`). Whatever else an
+/// agent does goes through its own team tools, where its rules are (reach, how many it starts,
+/// its item's role); on this socket the caller is the owner. An op the table does not have
+/// (`hub.stop`) is not one.
+pub fn agent_may_here(op: &str) -> bool {
+    crate::mcp::user_only(op).is_none()
+        && faustian_proto::OPS
+            .iter()
+            .find(|o| o.name == op)
+            .is_some_and(|o| o.agents && o.grant == "read")
+}
+
 /// How this hub tells an agent's process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -211,9 +341,10 @@ impl Mode {
 pub struct Tree {
     hub: u32,
     state: Mutex<State>,
-    /// What `hub.metrics` says ([`Tree::notes`]): `tree`, `treeReason`.
+    /// What `hub.metrics` says ([`Tree::notes`]): `tree`, `treeReason`, `treeCheck`.
     mode_note: Note,
     reason_note: Note,
+    check_note: Note,
 }
 
 struct State {
@@ -304,6 +435,7 @@ impl Tree {
         Self {
             mode_note: Arc::new(Mutex::new(serde_json::json!(mode.as_str()))),
             reason_note: Arc::new(Mutex::new(serde_json::json!(reason))),
+            check_note: Arc::new(Mutex::new(serde_json::json!(true))),
             hub: std::process::id(),
             state: Mutex::new(State {
                 mode,
@@ -319,14 +451,22 @@ impl Tree {
         self.state.lock().unwrap().mode
     }
 
-    /// `hub.metrics`' `tree` and `treeReason`, kept as they are ([`Server::note`]).
+    /// `hub.metrics`' `tree`, `treeReason` and `treeCheck`, kept as they are
+    /// ([`Server::note`]).
     ///
     /// [`Server::note`]: faustian_hub_wire::Server::note
-    pub fn notes(&self) -> [(&'static str, Note); 2] {
+    pub fn notes(&self) -> [(&'static str, Note); 3] {
         [
             ("tree", self.mode_note.clone()),
             ("treeReason", self.reason_note.clone()),
+            ("treeCheck", self.check_note.clone()),
         ]
+    }
+
+    /// Says whether the check is on (`agents.treeCheck`, [`rules`]) in `hub.metrics`'
+    /// `treeCheck`.
+    pub fn say_check(&self, on: bool) {
+        *self.check_note.lock().unwrap() = serde_json::json!(on);
     }
 
     /// The chain way from now on, and why (an agent's cgroup or job could not be made or
@@ -964,5 +1104,126 @@ mod tests {
             })
         );
         assert_eq!(parse_stat("4242 (x) S 7"), None);
+    }
+
+    #[test]
+    fn a_connection_whose_process_is_an_agents_or_unknown_meets_the_agents_rules() {
+        let agent = Origin::Agent {
+            chat: Some("w:1".into()),
+        };
+        let user = Origin::User;
+        let unknown = Origin::Unknown;
+        assert_eq!(rules(Some(&user), false, true), Rules::User);
+        assert_eq!(rules(Some(&agent), false, true), Rules::Agent(Some("w:1")));
+        assert_eq!(
+            rules(Some(&Origin::Agent { chat: None }), false, true),
+            Rules::Agent(None)
+        );
+        // Not told: the safe side, also where this system has no way.
+        assert_eq!(rules(Some(&unknown), false, true), Rules::Unknown);
+        assert_eq!(rules(None, false, true), Rules::Unknown);
+        // The proven window is the user's whatever its process says.
+        assert_eq!(rules(Some(&unknown), true, true), Rules::User);
+        // Off: as before the check, for every one.
+        for o in [Some(&user), Some(&agent), Some(&unknown), None] {
+            assert_eq!(rules(o, false, false), Rules::Unchecked);
+        }
+    }
+
+    #[test]
+    fn an_agent_on_the_hubs_socket_only_reads() {
+        for op in [
+            "whoami",
+            "hub.metrics",
+            "chat.page",
+            "limits.list",
+            "events.subscribe",
+        ] {
+            assert!(agent_may_here(op), "{op}");
+        }
+        // Writes an agent makes with its team tools, the owner's, the user's only, none of
+        // the table's.
+        for op in [
+            "agent.start",
+            "chat.send",
+            "items.create",
+            "project.create",
+            "chat.rename",
+            "item.set",
+            "item.start",
+            "limits.set",
+            "project.commit",
+            "file.read",
+            "hub.stop",
+            "test.origin",
+        ] {
+            assert!(!agent_may_here(op), "{op}");
+        }
+    }
+
+    /// Every op of the table, from an agent's process (with and without a chat) and from one
+    /// not told: what an agent reads goes on, the proven window's meets its own refusal,
+    /// `project.create` goes the agent's tool's way (an agent's with a chat), and every other
+    /// is refused. An op added to the table is in here by itself.
+    #[test]
+    fn every_op_of_the_table_meets_the_agents_rules_from_an_agents_process_or_an_unknown_one() {
+        let none = serde_json::Map::new();
+        for rules in [
+            Rules::Agent(Some("w:1")),
+            Rules::Agent(None),
+            Rules::Unknown,
+        ] {
+            for op in faustian_proto::OPS {
+                let reads =
+                    op.agents && op.grant == "read" && crate::mcp::user_only(op.name).is_none();
+                let want = if reads {
+                    Gate::Pass
+                } else if op.grant == "ui" || window_op(op.name, &none) {
+                    Gate::Window
+                } else if op.name == "project.create" && rules == Rules::Agent(Some("w:1")) {
+                    Gate::OwnWay("w:1")
+                } else {
+                    Gate::Refuse
+                };
+                assert_eq!(
+                    gate(rules, op.name, &none),
+                    want,
+                    "{} from {rules:?}",
+                    op.name
+                );
+                // The user's, and anyone's with the check off, as before.
+                assert_eq!(gate(Rules::User, op.name, &none), Gate::Pass);
+                assert_eq!(gate(Rules::Unchecked, op.name, &none), Gate::Pass);
+            }
+        }
+        assert_eq!(
+            gate(Rules::Agent(Some("w:1")), "hub.stop", &none),
+            Gate::Refuse
+        );
+    }
+
+    /// The gate brings no new ban (plan/13 decision 3): an op an agent's process is refused on
+    /// the hub's socket is one the table refuses it on its team socket too
+    /// ([`crate::mcp::agent_refusal`], [`crate::mcp::user_only`]: what `team_ops` checks), or
+    /// one it does its own way, where its rules are: a team tool, or its `ITEM:` lines. Any
+    /// other the table lets agents call is answered by no socket of v3's hub yet
+    /// (`tests/agent_tree.rs` asks the hub).
+    #[test]
+    fn what_an_agent_may_not_do_on_the_hubs_socket_it_does_not_do_on_its_team_socket_either() {
+        let none = serde_json::Map::new();
+        let (mut team_refuses, mut own_way) = (0, 0);
+        for op in faustian_proto::OPS {
+            if gate(Rules::Unknown, op.name, &none) != Gate::Refuse {
+                continue;
+            }
+            if crate::mcp::agent_refusal(op).is_some() || crate::mcp::user_only(op.name).is_some() {
+                team_refuses += 1;
+            } else if op.tool.is_some() || crate::projects::lines::OPS.contains(&op.name) {
+                own_way += 1;
+            } else {
+                assert!(agents_with_no_way(op), "{}", op.name);
+            }
+        }
+        assert!(team_refuses > 0 && own_way > 0);
     }
 }

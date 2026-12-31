@@ -40,7 +40,7 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, Entity, Focusable, KeyBinding, Window, WindowBounds,
     WindowOptions, actions, div, prelude::*, px, rgb, size,
 };
-use s11_ime::field::{TextField, bind_keys};
+use s11_ime::field::{TextField, bind_keys, pasted_text};
 
 /// The mark's key as GPUI names it: Pause, made F24 on Windows ([`keys`]).
 #[cfg(not(windows))]
@@ -244,7 +244,7 @@ impl FieldWindow {
         if self.field.read(cx).model.is_composing() {
             return;
         }
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        if let Some(text) = cx.read_from_clipboard().as_ref().and_then(pasted_text) {
             self.edit(window, cx, |f| f.model.replace_text_in_range(None, &text));
         }
     }
@@ -676,5 +676,38 @@ mod tests {
             "the keys do nothing while composing"
         );
         assert_eq!(clip(sink.cx).as_deref(), Some("今日は"));
+    }
+
+    /// A copied file pastes no text: not its path, as GPUI's `ClipboardItem::text()` would give
+    /// it (Windows reads a copied file as its path), nor the paths of several glued (cd5cck).
+    #[gpui::test]
+    fn a_pasted_file_leaves_the_field_as_it_was(cx: &mut TestAppContext) {
+        let paste = if cfg!(target_os = "macos") {
+            "cmd-v"
+        } else {
+            "ctrl-v"
+        };
+        let (view, cx) = window(cx);
+        let field = view.read_with(cx, |w, _| w.field.clone());
+        cx.simulate_input("İzmir");
+        for paths in [
+            vec![r"D:\a\_temp\yapıştırılan.txt"],
+            vec!["/tmp/bir.txt", "/tmp/iki.txt"],
+        ] {
+            let files = gpui::ExternalPaths(
+                paths
+                    .into_iter()
+                    .map(std::path::PathBuf::from)
+                    .collect::<Vec<_>>()
+                    .into(),
+            );
+            cx.update(|_, cx| {
+                cx.write_to_clipboard(ClipboardItem {
+                    entries: vec![gpui::ClipboardEntry::ExternalPaths(files)],
+                })
+            });
+            cx.simulate_keystrokes(paste);
+            assert_eq!(field.read_with(cx, |f, _| f.text().to_string()), "İzmir");
+        }
     }
 }

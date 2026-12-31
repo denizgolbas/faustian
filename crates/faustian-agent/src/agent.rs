@@ -871,9 +871,15 @@ impl Agent {
                     // and its end as its own updates (`compaction_update`), not as a tool call that
                     // never ends when the compaction is cut short. `elicitation.url`: the agent may
                     // hand over a page for the user to visit (an MCP server's sign-in).
+                    // `_meta.terminal_output(_delta)`: a command the agent runs itself comes with
+                    // what it printed, in pieces as they come, in its tool call's `_meta`
+                    // (`terminal_info`, `terminal_output_delta`, `terminal_exit`; Claude's and
+                    // Codex's adapters), for the hub to show (m8yolw). `terminal` stays false:
+                    // the agent runs its commands, the hub runs none for it.
                     "clientCapabilities": {
                         "fs": {"readTextFile": false, "writeTextFile": false},
                         "terminal": false,
+                        "_meta": {"terminal_output": true, "terminal_output_delta": true},
                         "subagents": {},
                         "session": {"compaction": {}, "notices": {}},
                         "elicitation": {"url": {}}

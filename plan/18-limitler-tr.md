@@ -36,6 +36,7 @@ Bu kural plan/13'teki "ajan kendine fazlasını veremez" kuralıyla aynıdır. H
 | `agents.waitingReplies` | 4 | 1–20 | mesaj | MCP | K | v2 · ptvskp |
 | `agents.startsPerAgent` | 3 | 0–20 | ajan | MCP start_agent | K | v2 · ptvskp |
 | `agents.nestedStart` (ajanın açtığı ajan ajan açabilir mi) | sor | sor / hayır | seçim | MCP | G | v2 2.0-b12 · ptvskp |
+| `agents.treeCheck` (hub soketine bağlanan süreç ajan ağacındaysa ya da belirlenemezse ajan kuralı) | açık | açık / kapalı | seçim | hub | G | plan/13 karar 3 · o29j8t |
 | `agents.sameWorkHourly` | 200 | 10–2000 | mesaj/sa | aynı iş | K | v2 · g19yb1 |
 | `agents.sameWorkStarts` | 20 | 0–100 | ajan | aynı iş | K | v2 · g19yb1 |
 | `agents.groupStarts` | 30 | 0–200 | ajan/sa | hesap grubu | K | v2 · ptvskp |
