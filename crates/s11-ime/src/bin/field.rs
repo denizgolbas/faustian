@@ -417,11 +417,15 @@ mod keys {
                 && ((0x100..=0x109).contains(&msg.message) || msg.message == 0x112)
             {
                 // SAFETY: a plain query.
-                let front =
-                    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+                let (front, focus) = unsafe {
+                    (
+                        windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow(),
+                        windows::Win32::UI::Input::KeyboardAndMouse::GetFocus(),
+                    )
+                };
                 eprintln!(
-                    "field key message {:#x} vk {:#x} lparam {:#x} to {:?} (the foreground {:?})",
-                    msg.message, msg.wParam.0, msg.lParam.0, msg.hwnd.0, front.0
+                    "field key message {:#x} vk {:#x} lparam {:#x} to {:?} (the foreground {:?}, the focus {:?})",
+                    msg.message, msg.wParam.0, msg.lParam.0, msg.hwnd.0, front.0, focus.0
                 );
             }
             let down = msg.message == WM_KEYDOWN;
@@ -488,6 +492,49 @@ mod keys {
 
     /// The hook on this thread's queue: GPUI's window runs on it.
     pub fn watch() -> Result<(), String> {
+        // SAFETY: a plain query.
+        let tid = unsafe { GetCurrentThreadId() };
+        // Every change of the foreground window, of this thread's focus and active window, and
+        // of Pause's own state, until the first mark (0f6oi8): was the key pressed before the
+        // window came to the front?
+        std::thread::spawn(move || {
+            use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo,
+            };
+            let start = std::time::Instant::now();
+            let mut last = None;
+            while TRACING.load(Ordering::Relaxed) {
+                let mut info = GUITHREADINFO {
+                    cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                    ..Default::default()
+                };
+                // SAFETY: plain queries; `info` is sized as asked.
+                let (front, ok, pause) = unsafe {
+                    (
+                        GetForegroundWindow(),
+                        GetGUIThreadInfo(tid, &mut info).is_ok(),
+                        GetAsyncKeyState(VK_PAUSE.0 as i32) as u16 & 0x8000 != 0,
+                    )
+                };
+                let now = (
+                    front.0 as isize,
+                    ok.then_some((info.hwndFocus.0 as isize, info.hwndActive.0 as isize)),
+                    pause,
+                );
+                if last != Some(now) {
+                    eprintln!(
+                        "field at {} ms: the foreground {:#x}, this thread's focus and active {:?}, Pause {}",
+                        start.elapsed().as_millis(),
+                        now.0,
+                        now.1.map(|(f, a)| (format!("{f:#x}"), format!("{a:#x}"))),
+                        if now.2 { "down" } else { "up" }
+                    );
+                    last = Some(now);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
         // SAFETY: a hook of this thread's own, for as long as the process runs.
         unsafe {
             SetWindowsHookExW(

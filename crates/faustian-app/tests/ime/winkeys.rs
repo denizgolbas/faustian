@@ -136,18 +136,48 @@ pub fn foreground() -> String {
 /// Window `top` made the foreground one, as the app's own `window.activate` does it: a key
 /// pressed first (Windows lets the process that typed last take the foreground). Nothing when it
 /// is already.
+/// Scratch trace (0f6oi8): the Pauses after a window was brought to the front, still to write.
+static TRACE_LEFT: AtomicU32 = AtomicU32::new(0);
+
+/// Scratch trace (0f6oi8): the foreground window and the foreground thread's focus.
+fn front_and_focus() -> String {
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: plain queries; `info` is sized as asked.
+    unsafe {
+        let front = GetForegroundWindow();
+        let ok = GetGUIThreadInfo(0, &mut info).is_ok();
+        format!(
+            "the foreground {:#x}, its thread's focus {:#x} active {:#x} (read {ok})",
+            front.0 as isize, info.hwndFocus.0 as isize, info.hwndActive.0 as isize
+        )
+    }
+}
+
 pub fn to_the_front(top: isize) -> Result<(), String> {
     let top = HWND(top as *mut _);
     // SAFETY: a plain query.
     if unsafe { GetForegroundWindow() } == top {
         return Ok(());
     }
+    eprintln!(
+        "harness to the front of {:#x}: before Alt, {}",
+        top.0 as isize,
+        front_and_focus()
+    );
     chord(VK_MENU, &[], HKL::default())?;
     // SAFETY: a top-level window; a window of another process may be made the foreground one
     // after a key of this one's.
     unsafe {
         let _ = SetForegroundWindow(top);
     }
+    eprintln!(
+        "harness to the front: after SetForegroundWindow, {}",
+        front_and_focus()
+    );
+    TRACE_LEFT.store(4, Ordering::Relaxed);
     // SAFETY: a plain query.
     if unsafe { GetForegroundWindow() } != top {
         return Err(format!("did not come to the front ({})", foreground()));
@@ -308,7 +338,19 @@ impl<'a> Keyboard<'a> {
             Key::Tab => chord(VK_TAB, &[], hkl),
             Key::Return => chord(VK_RETURN, &[], hkl),
             Key::Escape => chord(VK_ESCAPE, &[], hkl),
-            Key::Pause => chord(VK_PAUSE, &[], hkl),
+            Key::Pause => {
+                let trace = TRACE_LEFT
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                    .is_ok();
+                if trace {
+                    eprintln!("harness Pause: before, {}", front_and_focus());
+                }
+                let sent = chord(VK_PAUSE, &[], hkl);
+                if trace {
+                    eprintln!("harness Pause: sent, {}", front_and_focus());
+                }
+                sent
+            }
             other => Err(format!("{other:?} is not a key of the IME matrix")),
         }
     }
