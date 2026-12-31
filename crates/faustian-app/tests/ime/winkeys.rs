@@ -210,18 +210,43 @@ impl<'a> Keyboard<'a> {
     /// `input` made the active one for the window with the keyboard, as the language bar does.
     /// The request is a posted message; the input method it starts may not take keys at once
     /// (the caller waits for a mark after it, then presses [`Keyboard::ime_on`]).
+    ///
+    /// It returns once the window's thread has the layout. A key typed while the thread is still
+    /// to take the request waits in its queue through the switch, and was seen lost there: GPUI's
+    /// field, busy 8 ms after its start, took the request after the first Pause had come and
+    /// never had the Pause (0f6oi8, run 52944829746).
     pub fn switch(layouts: &'a Layouts, input: Input) -> Result<Self, String> {
         let hkl = layouts.hkl(input);
+        let window = keyboard_window();
         // SAFETY: a message posted to a window; the HKL goes in its lParam as the docs say.
         unsafe {
             PostMessageW(
-                Some(keyboard_window()),
+                Some(window),
                 WM_INPUTLANGCHANGEREQUEST,
                 WPARAM(0),
                 LPARAM(hkl.0 as isize),
             )
         }
         .map_err(|e| format!("{}: the language request: {e}", input.name()))?;
+        // SAFETY: a plain query of the window's thread.
+        let thread = unsafe { GetWindowThreadProcessId(window, None) };
+        let has = || {
+            // SAFETY: a plain query of a thread's layout.
+            unsafe { GetKeyboardLayout(thread) }
+        };
+        let by = std::time::Instant::now() + Duration::from_millis(super::driven::WAIT_MS);
+        while has() != hkl {
+            if std::time::Instant::now() > by {
+                return Err(format!(
+                    "{}: the window's thread did not take layout {:08x} in {} s (it has {:08x})",
+                    input.name(),
+                    hkl.0 as usize,
+                    super::driven::WAIT_MS / 1000,
+                    has().0 as usize
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
         Ok(Keyboard { layouts, input })
     }
 
