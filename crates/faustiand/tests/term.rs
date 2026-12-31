@@ -310,7 +310,8 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     let back = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
         .await
         .unwrap();
-    let metrics = watch.call_raw("hub.metrics", json!({})).await.unwrap();
+    // Asked on its own connection, as the app asks it: the hub answers it only once it is let in.
+    let metrics = back.call_raw("hub.metrics", json!({})).await.unwrap();
     let mine = back.welcome().client;
     assert!(
         metrics["clients"]
