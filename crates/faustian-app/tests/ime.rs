@@ -136,6 +136,18 @@ struct Cell {
 }
 
 #[cfg(any(target_os = "linux", windows))]
+impl Cell {
+    /// Whether the cell's own end needs the reading closed: a cancelled reading (Escape in a
+    /// reading of an input method that does not commit at it) ends with nothing, so its mark is
+    /// taken once no reading is open, not at the Pause. In GPUI's field on X11 IBus gives back
+    /// the Pause before the cancel's empty preedit (run 52910100720, 8ibi5f).
+    #[cfg(target_os = "linux")]
+    fn ends_closed(&self) -> bool {
+        self.what == "cancel" && self.input.composes() && !self.input.keys_go_on_after_commit()
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
 fn cells(input: Input) -> Vec<Cell> {
     let mut cells: Vec<Cell> = input
         .sentences()
@@ -902,6 +914,10 @@ fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
         // The keyboard map read after the layout is set, as for the reference.
         let kb = xkeys::Keyboard::new()?;
         kb.focus(f.window as u32)?;
+        let closed = c.ends_closed();
+        if closed {
+            f.closed()?;
+        }
         kb.type_keys(&c.keys)?;
         match f.line() {
             Ok(mark) => {
@@ -909,7 +925,15 @@ fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
                 marks.push(mark);
             }
             Err(e) => {
-                marks.push(json!({"text": null, "error": format!("no mark from the field: {e}")}));
+                let waited = if closed {
+                    " (its mark waited for the reading to close, as the cell ends with none \
+                     open: the reading never closed)"
+                } else {
+                    ""
+                };
+                marks.push(
+                    json!({"text": null, "error": format!("no mark from the field: {e}{waited}")}),
+                );
                 break;
             }
         }
@@ -1135,36 +1159,13 @@ pub struct Red {
     pub by: &'static str,
 }
 
-/// The IME matrix's red cells on Linux (WebKitGTK under Xvfb, IBus).
+/// The IME matrix's red cells on Linux (WebKitGTK under Xvfb, IBus): none. GPUI's field's
+/// `cancel` cells were red (run 52760230536) while the field's mark was taken before IBus's
+/// cancel had come: IBus's XIM server gives back the Pause before the empty preedit that ends the
+/// cancelled reading (4 to 5 ms after, run 52910100720), and GPUI passes that one on; the field
+/// now waits for it ([`Cell::ends_closed`], 8ibi5f).
 #[cfg(target_os = "linux")]
-const EXPECTED_RED: &[Red] = &[
-    Red {
-        place: "gpui",
-        cell: "cancel",
-        lang: "ja",
-        kind: "app",
-        why: GPUI_X11_CANCEL,
-        by: "8ibi5f",
-    },
-    Red {
-        place: "gpui",
-        cell: "cancel",
-        lang: "zh",
-        kind: "app",
-        why: GPUI_X11_CANCEL,
-        by: "8ibi5f",
-    },
-];
-
-/// Escape cancels the reading in IBus: the GTK view and both islands end empty. GPUI's field is
-/// not told so through GPUI's X11 input method client (XIM): the reading stays in it, marked.
-/// The field empties at an empty preedit (`faustian-ime-field`'s own test), so the cancel is
-/// lost on GPUI's side, the app's own to fix (8ibi5f). Hangul commits its syllable at Escape,
-/// so ko is green.
-#[cfg(target_os = "linux")]
-const GPUI_X11_CANCEL: &str = "Escape cancels the reading in IBus (the GTK view and both islands \
-     end empty), but GPUI 0.3.0's XIM client never tells the field: the reading stays marked. \
-     The field empties at an empty preedit (its own test); run 52760230536";
+const EXPECTED_RED: &[Red] = &[];
 
 /// The IME matrix's red cells on Windows (WebView2, TSF).
 #[cfg(windows)]

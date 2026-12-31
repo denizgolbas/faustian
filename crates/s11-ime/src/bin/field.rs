@@ -28,7 +28,11 @@
 //! * `{"settle": {"keys": n, "ends": ".."}}`: the mark's line once `n` keys have come, no reading
 //!   is open and the text ends with `ends` (an empty end: once a reading has closed);
 //! * `"drop"`: that wait given up; `{"dropped": ..}`, what the field holds, and the field
-//!   emptied.
+//!   emptied;
+//! * `"closed"`: the next Pause's line once no reading is open, not at the Pause, for a cell
+//!   whose end needs the reading closed (a cancelled one). IBus over XIM gives back the Pause
+//!   before the empty preedit that ends a cancelled reading (8ibi5f); a reading that never
+//!   closes gives no line, and the matrix's wait for it says so.
 //!
 //! Return with no composition open submits, as a chat's composer sends: the text is kept as
 //! `enter` and the field emptied. Escape does nothing in the field. Copy, cut and paste (and
@@ -99,6 +103,13 @@ struct FieldWindow {
     composing: bool,
     /// Readings closed since the last mark.
     ended: u32,
+    /// The next mark waits for no reading open (`"closed"`).
+    closed_next: bool,
+    /// A mark held back at its Pause until the reading closes.
+    held: bool,
+    /// The lines said after a change of the field (the tests read them).
+    #[cfg(test)]
+    said: Vec<serde_json::Value>,
 }
 
 /// A line of the standard input.
@@ -107,6 +118,7 @@ struct FieldWindow {
 enum Command {
     Settle { keys: u32, ends: String },
     Drop,
+    Closed,
 }
 
 impl FieldWindow {
@@ -126,7 +138,12 @@ impl FieldWindow {
                 this.ended += 1;
             }
             if let Some(line) = this.settle(window, cx) {
-                println!("{line}");
+                this.say(line);
+            }
+            if this.held && !composing {
+                this.held = false;
+                let line = this.take_mark(window, cx);
+                this.say(line);
             }
         })
         .detach();
@@ -137,7 +154,18 @@ impl FieldWindow {
             want: None,
             composing: false,
             ended: 0,
+            closed_next: false,
+            held: false,
+            #[cfg(test)]
+            said: Vec::new(),
         }
+    }
+
+    /// A line said on the standard output.
+    fn say(&mut self, line: serde_json::Value) {
+        println!("{line}");
+        #[cfg(test)]
+        self.said.push(line);
     }
 
     /// A command of the standard input, and the line it has said now, if any.
@@ -156,6 +184,10 @@ impl FieldWindow {
                 self.want = None;
                 let line = self.take_mark(window, cx);
                 Some(serde_json::json!({ "dropped": line }))
+            }
+            Command::Closed => {
+                self.closed_next = true;
+                None
             }
         }
     }
@@ -201,8 +233,19 @@ impl FieldWindow {
     }
 
     fn mark(&mut self, _: &Mark, window: &mut Window, cx: &mut Context<Self>) {
-        let line = self.take_mark(window, cx);
-        println!("{line}");
+        if let Some(line) = self.pause(window, cx) {
+            println!("{line}");
+        }
+    }
+
+    /// The Pause's line: now, or, after `"closed"` with a reading open, none yet (the field's
+    /// next change with no reading open says it).
+    fn pause(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<serde_json::Value> {
+        if std::mem::take(&mut self.closed_next) && self.field.read(cx).model.is_composing() {
+            self.held = true;
+            return None;
+        }
+        Some(self.take_mark(window, cx))
     }
 
     fn peek(&mut self, _: &Peek, _: &mut Window, cx: &mut Context<Self>) {
@@ -613,8 +656,7 @@ mod tests {
     }
 
     /// A reading cancelled, as an input method says it (an empty preedit), leaves the field
-    /// empty and nothing marked: the matrix's ja and zh `cancel` cells, red on X11, are not the
-    /// field's.
+    /// empty and nothing marked.
     #[gpui::test]
     fn an_empty_preedit_takes_the_cancelled_reading_out(cx: &mut TestAppContext) {
         let (view, cx) = window(cx);
@@ -625,6 +667,59 @@ mod tests {
         assert_eq!(
             mark(&view, sink.cx),
             serde_json::json!({"text": "", "marked": null, "enter": null})
+        );
+    }
+
+    /// A cell whose end needs the reading closed (`"closed"`, a cancelled one): its Pause with a
+    /// reading still open says nothing yet; the empty preedit that ends the reading, as IBus
+    /// gives it after the Pause over XIM (run 52910100720, 8ibi5f), says the mark: empty, nothing
+    /// marked. Once.
+    #[gpui::test]
+    fn after_closed_a_pause_in_an_open_reading_waits_for_it_to_close(cx: &mut TestAppContext) {
+        let (view, cx) = window(cx);
+        let field = view.read_with(cx, |w, _| w.field.clone());
+        let mut sink = s11_ime::field::FieldSink { field, cx };
+        assert_eq!(command(&view, sink.cx, r#""closed""#), None);
+        sink.apply(&ImeEvent::Mark("にほんご".into(), None));
+        let at_pause = view.update_in(sink.cx, |w, window, cx| w.pause(window, cx));
+        assert_eq!(at_pause, None, "the reading is open");
+        sink.apply(&ImeEvent::Mark(String::new(), None));
+        sink.cx.run_until_parked();
+        let said = view.read_with(sink.cx, |w, _| (w.held, w.said.clone()));
+        assert!(!said.0, "no mark held");
+        let lines: Vec<_> = said
+            .1
+            .into_iter()
+            .map(|mut l| {
+                let o = l.as_object_mut().expect("an object");
+                o.remove("took");
+                o.remove("eaten");
+                l
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            [serde_json::json!({"text": "", "marked": null, "enter": null})]
+        );
+    }
+
+    /// With no `"closed"`, a Pause in an open reading says it at once, the reading in it, as
+    /// before: a cell may end with a reading open.
+    #[gpui::test]
+    fn a_pause_in_an_open_reading_says_it_at_once(cx: &mut TestAppContext) {
+        let (view, cx) = window(cx);
+        let field = view.read_with(cx, |w, _| w.field.clone());
+        let mut sink = s11_ime::field::FieldSink { field, cx };
+        sink.apply(&ImeEvent::Mark("にほんご".into(), None));
+        let mut line = view
+            .update_in(sink.cx, |w, window, cx| w.pause(window, cx))
+            .expect("said at the Pause");
+        let o = line.as_object_mut().expect("an object");
+        o.remove("took");
+        o.remove("eaten");
+        assert_eq!(
+            line,
+            serde_json::json!({"text": "にほんご", "marked": "にほんご", "enter": null})
         );
     }
 

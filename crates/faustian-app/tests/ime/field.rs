@@ -151,6 +151,13 @@ impl Field {
         Ok(())
     }
 
+    /// The next mark taken once no reading is open, not at its Pause: a cell whose end needs
+    /// the reading closed (a cancelled one, 8ibi5f).
+    #[cfg(target_os = "linux")]
+    pub fn closed(&mut self) -> Result<(), String> {
+        writeln!(self.stdin, "\"closed\"").map_err(|e| e.to_string())
+    }
+
     /// A cell that ends on its text: its mark once `keys` keys have come, no reading is open
     /// and the text ends with `ends` (an empty end: once a reading has closed), in `ms` at most.
     /// With none, the wait is given up and the field emptied; the error says what it held.
