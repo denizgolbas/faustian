@@ -1189,7 +1189,7 @@ mod tests {
     /// signal; not when the user closed it); an agent's is read-only and says whether one of its
     /// commands runs; another purpose's are not shown, and no shown one is absent.
     #[test]
-    fn the_tabs_are_the_users_the_sign_ins_and_the_agents_terminals() {
+    fn the_tabs_are_the_users_and_the_sign_ins_terminals() {
         let list = json!({"terms": [
             {"term": "t1", "title": "zsh", "purpose": "user", "exit": null, "group": "t1"},
             {"term": "t2", "title": "İş", "purpose": "signin", "exit": {"code": 0}},
