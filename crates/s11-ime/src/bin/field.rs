@@ -317,6 +317,19 @@ fn main() {
     let mut commands = commands();
     gpui_platform::application().run(move |cx: &mut App| {
         bind(cx);
+        // Until the first mark: each keystroke GPUI dispatches, with its action and the context
+        // it found (0f6oi8: a first Pause after the start was seen lost).
+        cx.observe_keystrokes(|e, _, _| {
+            if keys::tracing() {
+                eprintln!(
+                    "field keystroke: {:?} action {:?} context {:?}",
+                    e.keystroke,
+                    e.action.as_ref().map(|a| a.name()),
+                    e.context_stack
+                );
+            }
+        })
+        .detach();
         let bounds = Bounds::centered(None, size(px(640.), px(80.)), cx);
         let opened = cx.open_window(
             WindowOptions {
@@ -374,6 +387,12 @@ mod keys {
     /// Whether the hook is on ([`watch`]): with none (GPUI's headless tests), no key is
     /// counted, and a wait asks for none.
     static WATCHING: AtomicBool = AtomicBool::new(false);
+    /// Each key message written to stderr until the first mark (0f6oi8).
+    static TRACING: AtomicBool = AtomicBool::new(true);
+
+    pub fn tracing() -> bool {
+        TRACING.load(Ordering::Relaxed)
+    }
     /// Keys the input method took, since the last mark.
     static TOOK: AtomicU32 = AtomicU32::new(0);
     /// The input method took the last Pause into a reading; its window.
@@ -394,6 +413,17 @@ mod keys {
         if code >= 0 && wp.0 == PM_REMOVE.0 as usize {
             // SAFETY: WH_GETMESSAGE's lParam is the message about to be returned, ours to change.
             let msg = unsafe { &mut *(lp.0 as *mut MSG) };
+            if TRACING.load(Ordering::Relaxed)
+                && ((0x100..=0x109).contains(&msg.message) || msg.message == 0x112)
+            {
+                // SAFETY: a plain query.
+                let front =
+                    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+                eprintln!(
+                    "field key message {:#x} vk {:#x} lparam {:#x} to {:?} (the foreground {:?})",
+                    msg.message, msg.wParam.0, msg.lParam.0, msg.hwnd.0, front.0
+                );
+            }
             let down = msg.message == WM_KEYDOWN;
             if down || msg.message == WM_KEYUP {
                 let at = ((msg.lParam.0 as usize >> 16) & 0xff) as u32;
@@ -422,8 +452,52 @@ mod keys {
         unsafe { CallNextHookEx(None, code, wp, lp) }
     }
 
+    /// The messages sent to the window until the first mark (0f6oi8): activation, focus, the
+    /// system command (SC_KEYMENU: Alt's menu), the menu loop.
+    unsafe extern "system" fn on_sent(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if code >= 0 && TRACING.load(Ordering::Relaxed) {
+            // SAFETY: WH_CALLWNDPROC's lParam is the message being sent, to read.
+            let m =
+                unsafe { &*(lp.0 as *const windows::Win32::UI::WindowsAndMessaging::CWPSTRUCT) };
+            let name = match m.message {
+                0x0006 => Some("WM_ACTIVATE"),
+                0x0007 => Some("WM_SETFOCUS"),
+                0x0008 => Some("WM_KILLFOCUS"),
+                0x001c => Some("WM_ACTIVATEAPP"),
+                0x0112 => Some(if m.wParam.0 & 0xfff0 == 0xf100 {
+                    "WM_SYSCOMMAND SC_KEYMENU"
+                } else {
+                    "WM_SYSCOMMAND"
+                }),
+                0x0211 => Some("WM_ENTERMENULOOP"),
+                0x0212 => Some("WM_EXITMENULOOP"),
+                0x0104 => Some("WM_SYSKEYDOWN (sent)"),
+                0x0105 => Some("WM_SYSKEYUP (sent)"),
+                _ => None,
+            };
+            if let Some(name) = name {
+                eprintln!(
+                    "field sent {name} wparam {:#x} lparam {:#x} to {:?}",
+                    m.wParam.0, m.lParam.0, m.hwnd.0
+                );
+            }
+        }
+        // SAFETY: the next hook gets the message, as every hook passes it on.
+        unsafe { CallNextHookEx(None, code, wp, lp) }
+    }
+
     /// The hook on this thread's queue: GPUI's window runs on it.
     pub fn watch() -> Result<(), String> {
+        // SAFETY: a hook of this thread's own, for as long as the process runs.
+        unsafe {
+            SetWindowsHookExW(
+                windows::Win32::UI::WindowsAndMessaging::WH_CALLWNDPROC,
+                Some(on_sent),
+                None,
+                GetCurrentThreadId(),
+            )
+        }
+        .map_err(|e| e.to_string())?;
         // SAFETY: a hook of this thread's own, for as long as the process runs.
         unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_message), None, GetCurrentThreadId()) }
             .map(|_| WATCHING.store(true, Ordering::Relaxed))
@@ -440,6 +514,7 @@ mod keys {
     /// The keys the input method took and whether it took the Pause, since the last mark; a
     /// reading the Pause was taken into is cancelled, as the RichEdit reference cancels it.
     pub fn taken() -> (Option<u32>, Option<bool>) {
+        TRACING.store(false, Ordering::Relaxed);
         DOWNS.store(0, Ordering::Relaxed);
         let eaten = EATEN.swap(false, Ordering::Relaxed);
         if eaten {
@@ -463,6 +538,9 @@ mod keys {
     }
     pub fn downs() -> Option<u32> {
         None
+    }
+    pub fn tracing() -> bool {
+        false
     }
     pub fn taken() -> (Option<u32>, Option<bool>) {
         (None, None)
