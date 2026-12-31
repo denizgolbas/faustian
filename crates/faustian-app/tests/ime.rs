@@ -498,7 +498,10 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// the next cell. A late text within a cell is noted in its mark as well (`late_ms`).
 ///
 /// The input method's events are counted for the paced keys (`__inputs`, `__imeSeen`, see
-/// `Paced::ime`), and Escape's key ups (`__escUps`).
+/// `Paced::ime`), and Escape's key ups (`__escUps`). A reading ends at its `compositionend`, or
+/// at an input of text that is not the reading's: the Japanese reading the cancel left open
+/// (`WEBVIEW2_ESCAPE`) is committed at the switch as `insertText` with no `compositionend`
+/// (runs 52983182246, 52983186296, 52983190486).
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
@@ -530,6 +533,7 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
     for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
       document.addEventListener(t, (e) => { window.__imeSeen.push(t.slice(11)); got(`${t.slice(11)} ${JSON.stringify(e.data)}`); }, true); \
     document.addEventListener('input', (e) => { if (!e.isTrusted) return; window.__inputs++; window.__imeSeen.push('input'); \
+      if (window.__composing && e.inputType !== 'insertCompositionText') { window.__composing = false; got('reading ended by this input, no compositionend'); } \
       got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
     document.addEventListener('keydown', (e) => { \
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; \
