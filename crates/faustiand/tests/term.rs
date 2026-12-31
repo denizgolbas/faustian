@@ -280,13 +280,47 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     let (_, seen_up_to) = output_until(&mut events, String::new(), "got:hello").await;
 
     // The app goes away; the terminal goes on in the hub.
+    let gone = app.welcome().client;
+    let watch = HubClient::connect(opts(&root, Role::Cli)).await.unwrap();
     app.close().await;
     drop(events);
     drop(app);
 
+    // One proven window at a time: the place is free once the old one reads no more, and it
+    // leaves `hub.metrics` after that (hub-wire `server.rs`). A window that came sooner would be
+    // let in unproven, and refused `proven_window_only`.
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            last = watch.call_raw("hub.metrics", json!({})).await.unwrap();
+            if !last["clients"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == gone.as_str())
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the app's connection {gone} is still in {last}"));
     let back = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
         .await
         .unwrap();
+    let metrics = watch.call_raw("hub.metrics", json!({})).await.unwrap();
+    let mine = back.welcome().client;
+    assert!(
+        metrics["clients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == mine.as_str() && r["provenUi"] == true),
+        "the app is back, proven: {metrics}"
+    );
+    watch.close().await;
     let list = back.call_raw("term.list", json!({})).await.unwrap();
     let row = &list["terms"][0];
     assert_eq!(row["term"], term.as_str());
