@@ -1027,8 +1027,8 @@ async fn a_connection_is_opened_to_the_handler_once_it_is_let_in() {
 }
 
 /// Where a connection's process is (o29j8t) is the handler's to say, once, in `opened`:
-/// `hub.metrics` shows it (`origin`, `agentOf`) with the hub's way (`tree`); a second word
-/// changes nothing, and a connection it says nothing of shows none.
+/// `hub.metrics` shows it (`origin`, `agentOf`); a second word changes nothing, and a
+/// connection it says nothing of shows none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_connections_origin_is_said_once_in_opened_and_shown_in_the_metrics() {
     use faustian_hub_wire::{Conn, Handler, Origin};
@@ -1053,11 +1053,7 @@ async fn a_connections_origin_is_said_once_in_opened_and_shown_in_the_metrics() 
     }
     let dir = scratch();
     let root = root_in(dir.path());
-    let mut o = opts();
-    o.tree = Some(Arc::new(
-        || json!({"tree": "chain", "treeReason": "no_bus"}),
-    ));
-    let hub = TestHub::start_at(root.address(), o, Arc::new(Says)).await;
+    let hub = TestHub::start_at(root.address(), opts(), Arc::new(Says)).await;
     let mut raws = Vec::new();
     for name in ["in-c1", "mine", "untold"] {
         let mut r = Raw::open(&hub.target(), Framing::Ndjson).await;
@@ -1078,10 +1074,6 @@ async fn a_connections_origin_is_said_once_in_opened_and_shown_in_the_metrics() 
         .call("hub.metrics", json!({}))
         .await
         .unwrap();
-    assert_eq!(
-        (&m["tree"], &m["treeReason"]),
-        (&json!("chain"), &json!("no_bus"))
-    );
     let row = |name: &str| {
         m["clients"]
             .as_array()
@@ -1251,4 +1243,20 @@ async fn a_hellos_token_is_the_connections_and_shown_nowhere() {
     assert!(!b.is_closed());
     without.close().await;
     hub.stop();
+}
+
+/// What the hub adds to `hub.metrics` (`Server::note`) is said beside the wire's, as it is each
+/// time it is asked.
+#[test]
+fn a_note_of_the_hubs_is_in_the_metrics_as_it_is_now() {
+    use faustian_hub_wire::{Note, Server};
+    let server = Server::new(opts(), std::sync::Arc::new(TestOps));
+    assert!(server.metrics().get("sessionEnd").is_none(), "none before");
+    let note: Note = std::sync::Arc::new(std::sync::Mutex::new(json!("window")));
+    server.note("sessionEnd", note.clone());
+    assert_eq!(server.metrics()["sessionEnd"], "window");
+    *note.lock().unwrap() = json!("no window: its thread ended");
+    let m = server.metrics();
+    assert_eq!(m["sessionEnd"], "no window: its thread ended");
+    assert_eq!(m["v"], 1, "the wire's own keys stay: {m}");
 }

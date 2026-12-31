@@ -4,6 +4,8 @@
 //! the limit (`message_too_long {length, max, setting}`), and nothing of it is shown or cut
 //! short. Only a scratch data root and the stand-in agent.
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -92,6 +94,7 @@ async fn a_message_longer_than_chat_draft_max_is_refused_naming_it_and_a_set_app
             std::env::temp_dir()
         })
         .unwrap();
+    let dir = guard::Scratch::new(dir);
     let root = Root::from_flag(dir.path().join("h"));
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work).unwrap();

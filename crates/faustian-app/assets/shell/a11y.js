@@ -92,8 +92,13 @@
     return Array.from(text).map((ch) => KEYS[ch] || ch.toUpperCase()).join("+");
   };
 
+  // A row is named with what it shows, in the order it is drawn: its avatar's letters, its name,
+  // the time, its title, its state (and who started it). One who works the page by voice says
+  // what they see ("S1'i aç"), and axe's label-content-name-mismatch wants the shown words in the
+  // name, one after another (WCAG 2.5.3, label in name; mciqm9). The narrow rail shows the
+  // avatar alone: the name starts with it there too, and goes on with the words not drawn.
   const rowName = (row) =>
-    [textOf(row, ".nm"), textOf(row, ".l2"), textOf(row, ".l3").replace(/^✓\s*/, ""), textOf(row, ".l4").replace(/^↳\s*/, ""), textOf(row, ".tm")].filter(Boolean).join(", ");
+    [textOf(row, ".av"), textOf(row, ".nm"), textOf(row, ".tm"), textOf(row, ".l2"), textOf(row, ".l3").replace(/^✓\s*/, ""), textOf(row, ".l4").replace(/^↳\s*/, "")].filter(Boolean).join(", ");
 
   // The list's rows read anew after a change: only those it touched. v2 keeps a row that did not
   // change as it is (ajanlar.js `railRows`), and reading all fifty of them again took most of a

@@ -14,6 +14,11 @@ path = "src/lib.rs"
 name = "faustian-ime-trial"
 path = "src/main.rs"
 
+# The field alone in a window, for the IME and clipboard matrix (crates/faustian-app/tests/ime.rs).
+[[bin]]
+name = "faustian-ime-field"
+path = "src/bin/field.rs"
+
 [features]
 default = []
 # macOS: compile Metal shaders at startup instead of build time (no Metal Toolchain needed).
@@ -24,6 +29,22 @@ gpui.workspace = true
 gpui_platform.workspace = true
 unicode-segmentation = "1"
 unicode-normalization = "0.1"
+serde_json = "1"
+# The field tool (`src/bin/field.rs`): its standard input's commands, to GPUI's thread.
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+
+# The field tool on Windows: the keys seen as its window's thread takes them (Pause made F24
+# for GPUI), and a reading the Pause was taken into cancelled.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_System_Threading",
+  "Win32_UI_Input_Ime",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 # GPUI's headless test platform (TestAppContext); dev-only, never in a release build.

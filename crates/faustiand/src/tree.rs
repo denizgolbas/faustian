@@ -29,7 +29,7 @@
 //! This PR only says the origin; nothing is refused by it yet.
 
 use faustian_agent::Agent;
-use faustian_hub_wire::Origin;
+use faustian_hub_wire::{Note, Origin};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -167,6 +167,9 @@ impl Mode {
 pub struct Tree {
     hub: u32,
     state: Mutex<State>,
+    /// What `hub.metrics` says ([`Tree::notes`]): `tree`, `treeReason`.
+    mode_note: Note,
+    reason_note: Note,
 }
 
 struct State {
@@ -246,6 +249,8 @@ impl Tree {
 
     fn with(mode: Mode, reason: Option<&'static str>, base: Option<(String, PathBuf)>) -> Self {
         Self {
+            mode_note: Arc::new(Mutex::new(serde_json::json!(mode.as_str()))),
+            reason_note: Arc::new(Mutex::new(serde_json::json!(reason))),
             hub: std::process::id(),
             state: Mutex::new(State {
                 mode,
@@ -261,16 +266,22 @@ impl Tree {
         self.state.lock().unwrap().mode
     }
 
-    /// `hub.metrics`' `tree` and `treeReason`.
-    pub fn says(&self) -> serde_json::Value {
-        let st = self.state.lock().unwrap();
-        serde_json::json!({"tree": st.mode.as_str(), "treeReason": st.reason})
+    /// `hub.metrics`' `tree` and `treeReason`, kept as they are ([`Server::note`]).
+    ///
+    /// [`Server::note`]: faustian_hub_wire::Server::note
+    pub fn notes(&self) -> [(&'static str, Note); 2] {
+        [
+            ("tree", self.mode_note.clone()),
+            ("treeReason", self.reason_note.clone()),
+        ]
     }
 
     /// The chain way from now on, and why (an agent's cgroup could not be made or written).
-    fn fall_back(st: &mut State, why: &'static str) {
+    fn fall_back(&self, st: &mut State, why: &'static str) {
         st.mode = Mode::Chain;
         st.reason = Some(why);
+        *self.mode_note.lock().unwrap() = serde_json::json!(st.mode.as_str());
+        *self.reason_note.lock().unwrap() = serde_json::json!(why);
     }
 
     /// A place for an agent about to start for `chat` (none: for no chat). The cgroup way makes
@@ -296,7 +307,7 @@ impl Tree {
                 Ok(()) => dir = Some(d),
                 Err(_) => {
                     let _ = std::fs::remove_dir(&d);
-                    Self::fall_back(&mut st, "pre_exec");
+                    self.fall_back(&mut st, "pre_exec");
                 }
             }
         }

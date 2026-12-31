@@ -226,9 +226,13 @@ fn the_op_table_is_complete() {
         "{}",
         commit.description
     );
-    // The settings that widen what agents may do are the proven window's (plan/19 §3, 3c): each
-    // says who is refused, and with what.
+    // The settings that widen what agents may do are the proven window's (plan/19 §3, 3c), and so
+    // are an item's decisions (vcr45a): each says who is refused, and with what.
     for name in [
+        "item.accept",
+        "item.reopen",
+        "item.drop",
+        "item.setStatus",
         "project.commit",
         "reach.set",
         "reach.unlink",
@@ -244,6 +248,18 @@ fn the_op_table_is_complete() {
             o.description.contains("proven_window_only")
                 && o.description.contains("the window that started the hub"),
             "{name}: {}",
+            o.description
+        );
+    }
+    // Every op granted `ui` alone is the proven window's too (plan/19 §3; 3d: the terminals and
+    // the editor's claims among them), and says so; crates/faustiand/tests/proven_window.rs
+    // calls each.
+    for o in faustian_proto::OPS.iter().filter(|o| o.grant == "ui") {
+        assert!(
+            o.description.contains("proven_window_only")
+                && o.description.contains("the window that started the hub"),
+            "{}: {}",
+            o.name,
             o.description
         );
     }

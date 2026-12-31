@@ -1,6 +1,8 @@
 //! The window closes: once no client is connected and no agent is at work, the hub ends after
 //! its idle time, and the agents of its idle chats end with it.
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -8,7 +10,7 @@ use faustian_link::StreamItem;
 use serde_json::json;
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -17,6 +19,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 /// Waits (up to 10 s) for `pid` to end.

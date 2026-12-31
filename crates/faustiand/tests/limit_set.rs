@@ -6,6 +6,7 @@
 //! the CLI, or a window that did not start the hub, tightens it at once and is refused a
 //! loosening (`proven_window_only`), by set, reset or undo alike. Only a scratch data root.
 
+mod guard;
 mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -69,6 +70,7 @@ async fn a_limit_set_in_its_range_applies_at_once_and_a_new_hub_keeps_it() {
             std::env::temp_dir()
         })
         .unwrap();
+    let dir = guard::Scratch::new(dir);
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(window::proven(opts(&root)))
         .await

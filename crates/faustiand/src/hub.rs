@@ -1483,6 +1483,21 @@ fn proven_window(conn: &Conn, op: &str) -> Result<(), HubError> {
     Err(refused(ErrorCode::Refused, proven_window_only(op)))
 }
 
+/// An item's decision, the owner's (vcr45a, plan/19-pencere-kaniti-tr.md §3): accepting,
+/// reopening and dropping it, by its own op or by `item.setStatus` to that status. Any other
+/// status (done, toReview, running, todo) decides nothing and stays open to the CLI. An agent's
+/// own ways (its team tools, its `ITEM:` lines) keep their own rules.
+fn owner_decision(op: &str, args: &Map<String, Value>) -> bool {
+    match op {
+        "item.accept" | "item.reopen" | "item.drop" => true,
+        "item.setStatus" => matches!(
+            args.get("status").and_then(Value::as_str),
+            Some("accepted" | "reopened" | "dropped")
+        ),
+        _ => false,
+    }
+}
+
 /// The home whose MCP settings the hub reads ([`crate::mcp::servers`]): the user's, when the
 /// root is one of its Faustian folders (`~/.faustian-preview`, `~/.faustian`), or a home inside
 /// the root (a test's hub, [`faustian_hub_client::HubProgram::own_home`]). Any other root reads
@@ -2419,12 +2434,6 @@ impl Hub {
     }
 
     /// Tells the hub its server (for [`Hub::clients`]).
-    /// How this hub tells an agent's process, and why not the cgroup way (`hub.metrics`'
-    /// `tree` and `treeReason`, [`crate::tree`]).
-    pub fn tree_says(&self) -> Value {
-        self.tree.says()
-    }
-
     pub fn set_server(&self, server: faustian_hub_wire::Server) {
         let _ = self.server.set(server);
     }
@@ -5667,6 +5676,12 @@ impl Handler for Hub {
             "item.set" => me.item_set(conn, &args),
             "item.continue" => me.item_continue(conn, &args),
             op @ ("plan.start" | "review.start") => me.helper_start(conn, op, &args),
+            // An item's decisions are the owner's: the proven window's only (vcr45a).
+            op if owner_decision(op, &args)
+                && let Err(e) = proven_window(conn, op) =>
+            {
+                Err(e)
+            }
             // A reopened item's comment goes to its agent too.
             op @ ("item.reopen" | "item.setStatus") => self
                 .projects_op(conn, op, &args)
@@ -5774,7 +5789,19 @@ impl Handler for Hub {
             op if op.starts_with("mcpClients.") => self.mcp_clients(conn, op, &args),
             "mcpServers.list" => return self.mcp_servers_list(conn, call.id, &args),
             op if op.starts_with("mcpServers.") => self.mcp_servers_edit(conn, op, &args),
-            op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
+            // The hub's terminals are the proven window's only (plan/19 §3, 3d).
+            op if op.starts_with("term.") => match proven_window(conn, op) {
+                Ok(()) => return self.terms.call(conn, call.id, op, &args),
+                Err(e) => Err(e),
+            },
+            // Not answered yet, but already the proven window's only: the gate is there before
+            // the op is (plan/19 §3, 3d).
+            op @ ("editor.claim" | "editor.release") => proven_window(conn, op).and_then(|()| {
+                Err(HubError::new(
+                    ErrorCode::UnknownOp,
+                    format!("unknown operation: {op}"),
+                ))
+            }),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),

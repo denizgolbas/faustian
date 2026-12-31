@@ -6403,10 +6403,14 @@ dependencies = [
 name = "s11-ime"
 version = "0.0.0"
 dependencies = [
+ "futures",
  "gpui",
  "gpui_platform",
+ "serde",
+ "serde_json",
  "unicode-normalization",
  "unicode-segmentation",
+ "windows 0.62.2",
 ]
 
 [[package]]

@@ -74,9 +74,6 @@ pub struct ServeOpts {
     /// Who may be given a fresh key ([`crate::verify`]): `None` gives none (a hub with test
     /// ops, a test hub).
     pub verifier: Option<Arc<dyn crate::verify::Verifier>>,
-    /// How the hub tells an agent's process ([`Conn::origin`]): an object whose keys go into
-    /// `hub.metrics` as they are (`tree`, `treeReason`); `None` says nothing.
-    pub tree: Option<Arc<dyn Fn() -> Value + Send + Sync>>,
     /// The outbound byte cap of a role (plan/05-deep §3.8.1 rule 1).
     pub cap: fn(Role) -> usize,
     /// How long a client may stay over its cap (30 s).
@@ -102,7 +99,6 @@ impl ServeOpts {
             cookie: None,
             ui_key: None,
             verifier: None,
-            tree: None,
             cap: lanes::cap_for,
             grace: lanes::GRACE,
             tick: Duration::from_millis(250),
@@ -489,7 +485,13 @@ struct Inner {
     ui_seat: Mutex<Option<u64>>,
     /// The window's key now: [`ServeOpts::ui_key`] at first, then the last one given.
     ui_key: Mutex<Option<auth::UiKey>>,
+    /// What the hub adds to `hub.metrics` ([`Server::note`]).
+    notes: Mutex<Vec<(&'static str, Note)>>,
 }
+
+/// A value the hub keeps up to date and `hub.metrics` says as it is when asked
+/// ([`Server::note`]).
+pub type Note = Arc<Mutex<Value>>;
 
 /// The wire side of a hub. Clone to share.
 #[derive(Clone)]
@@ -504,6 +506,7 @@ impl Server {
             registry: Registry::default(),
             ui_seat: Mutex::new(None),
             ui_key: Mutex::new(ui_key),
+            notes: Mutex::new(Vec::new()),
         }))
     }
 
@@ -525,15 +528,23 @@ impl Server {
         self.0.registry.conns().into_iter().map(Conn).collect()
     }
 
-    /// `hub.metrics`' data.
+    /// `hub.metrics`' data, with the hub's own notes beside the wire's ([`Server::note`]).
     pub fn metrics(&self) -> Value {
         let mut m = self.0.registry.snapshot(self.0.opts.clock.now());
-        if let Some(says) = &self.0.opts.tree
-            && let (Value::Object(tree), Value::Object(top)) = (says(), &mut m)
-        {
-            top.extend(tree);
+        if let Some(o) = m.as_object_mut() {
+            for (key, note) in self.0.notes.lock().unwrap().iter() {
+                let v = note.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                o.insert((*key).into(), v);
+            }
         }
         m
+    }
+
+    /// `hub.metrics` says `note` under `key` from now on, as it is each time it is asked: what
+    /// the hub knows of itself that the wire does not (on Windows, whether the end of the
+    /// session reaches it, `sessionEnd`).
+    pub fn note(&self, key: &'static str, note: Note) {
+        self.0.notes.lock().unwrap().push((key, note));
     }
 
     /// A `ui` connection whose cookie was right: the proven window when no other is open and

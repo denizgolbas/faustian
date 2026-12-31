@@ -15,7 +15,12 @@
 //! not null, false or undefined, is the answer; a MutationObserver in the page answers through
 //! the bridge's `test.event`, and while it waits the driver asks the page to look again every
 //! 250 ms (`LOOK_AGAIN`): on macOS and Windows runners a hidden or unfocused page's observer was seen
-//! not to wake for a change a test's script made; with `until_event: {event, after}` it ends
+//! not to wake for a change a test's script made, and each time asks how it stands too: one
+//! unanswered at its deadline fails `island_timeout` saying whether the page went silent ("the
+//! page did not answer in time", with its last answer's age) or answered while what the call
+//! waits for did not come (with how many looks it answered, whether it still has its wait,
+//! whether it is shown and focused, and what the selector matches); with
+//! `until_event: {event, after}` it ends
 //! too, answered `{"event": …}`, once the app says that event after `after`: a wait for what the
 //! page has that the app may make needless, as a place said again), `island.snapshot` (the web view's picture of an island,
 //! as PNG), `close` (the window, as its close button), `quit`. The island calls take
@@ -173,6 +178,40 @@ mod on {
         )
     }
 
+    /// What the driver heard from the page while an island call was open, for the error of one
+    /// that ends unanswered: "the page did not answer" (it went silent) is told apart from "the
+    /// page answered, what the call waits for did not come" (a wait whose condition never held).
+    struct Look {
+        /// The call's island (`None`: the one in front) and the selector it waits for, if any.
+        island: Option<String>,
+        selector: Option<String>,
+        at: Instant,
+        /// The page's answers to the call's [`pulse`]s, and the pulses sent.
+        heard: u32,
+        asked: u32,
+        last_heard: Option<Instant>,
+        /// The last pulse's answer: the page's state as it waited.
+        last: Value,
+    }
+
+    /// A page whose last answer is older than this at a call's deadline counts as silent: it
+    /// is asked every [`LOOK_AGAIN`] while it waits.
+    const SILENT: Duration = Duration::from_secs(2);
+
+    /// The page script that says how call `re` waits ([`Look`]): whether the page still has its
+    /// wait, whether it is shown and focused, and what its selector matches now.
+    fn pulse(re: u64, selector: Option<&str>) -> String {
+        let sel = json!(selector);
+        format!(
+            "(() => {{ const w = window.__faAgain; let m = null; \
+               try {{ const sel = {sel}; if (sel) {{ const all = document.querySelectorAll(sel); \
+                 m = {{n: all.length, first: all[0] ? all[0].outerHTML.slice(0, 200) : null}}; }} }} \
+               catch (e) {{ m = String(e); }} \
+               return JSON.stringify({{pulse: {re}, wait: !!(w && w.has({re})), \
+                 shown: document.visibilityState, focused: document.hasFocus(), m}}); }})()"
+        )
+    }
+
     enum Msg {
         Req(Request),
         Closed,
@@ -201,7 +240,11 @@ mod on {
         rerun: HashMap<u64, Instant>,
         /// The `island.wait_for` calls that an app event ends too: its name, and after which seq.
         until_event: HashMap<u64, (String, u64)>,
+        /// What the page said while each island call was open ([`Look`]).
+        looks: HashMap<u64, Look>,
         answers: Answers,
+        /// The pages' answers to [`pulse`]s, kept apart: an empty one is no cut-off wait.
+        pulses: Answers,
         #[cfg(target_os = "macos")]
         pump: Option<Pump>,
         /// Each web view's size after the last hand-drawn frame, by its id ([`resized`]).
@@ -272,7 +315,9 @@ mod on {
                 waits: HashMap::new(),
                 rerun: HashMap::new(),
                 until_event: HashMap::new(),
+                looks: HashMap::new(),
                 answers: Answers::default(),
+                pulses: Answers::default(),
                 #[cfg(target_os = "macos")]
                 pump: None,
                 #[cfg(target_os = "macos")]
@@ -416,6 +461,10 @@ mod on {
             for (re, text) in answers {
                 d.answer_island(re, text);
             }
+            let pulses = std::mem::take(&mut *d.pulses.lock().unwrap());
+            for (re, text) in pulses {
+                d.pulse_answer(re, &text);
+            }
             let due: Vec<u64> = d
                 .deadlines
                 .iter()
@@ -429,11 +478,11 @@ mod on {
                 d.rerun.remove(&re);
                 d.until_event.remove(&re);
                 if d.island.remove(&re) {
-                    d.send(Response::err(
-                        re,
-                        "island_timeout",
-                        "the page did not answer in time",
-                    ));
+                    let msg = d.looks.get(&re).map_or_else(
+                        || "the page did not answer in time".to_string(),
+                        |l| unanswered(l, now),
+                    );
+                    d.send(Response::err(re, "island_timeout", msg));
                 } else {
                     d.core.expire(re, now);
                 }
@@ -483,6 +532,18 @@ mod on {
             });
         }
         if !again.is_empty() {
+            let pulses: Vec<(u64, Option<String>, String, Answers)> = with(|d| {
+                again
+                    .iter()
+                    .filter_map(|re| {
+                        let l = d.looks.get_mut(re)?;
+                        l.asked += 1;
+                        let js = pulse(*re, l.selector.as_deref());
+                        Some((*re, l.island.clone(), js, d.pulses.clone()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
             let _ = this.update(cx, |w, _| {
                 for island in ["shell", "chat"]
                     .into_iter()
@@ -490,6 +551,14 @@ mod on {
                 {
                     for re in &again {
                         island.post(&look_again(*re));
+                    }
+                }
+                for (re, name, js, answers) in pulses {
+                    if let Some(island) = w.island_named(name.as_deref()) {
+                        island.read(&js, move |v| {
+                            answers.lock().unwrap().push((re, v));
+                            faustian_app::wake::wake();
+                        });
                     }
                 }
             });
@@ -603,6 +672,21 @@ mod on {
                 let Some(answers) = with(|d| {
                     d.island.insert(re);
                     d.deadlines.insert(re, Instant::now() + timeout);
+                    let selector = (p["until"].is_null())
+                        .then(|| p["selector"].as_str().map(str::to_string))
+                        .flatten();
+                    d.looks.insert(
+                        re,
+                        Look {
+                            island: p["island"].as_str().map(str::to_string),
+                            selector,
+                            at: Instant::now(),
+                            heard: 0,
+                            asked: 0,
+                            last_heard: None,
+                            last: Value::Null,
+                        },
+                    );
                     d.answers.clone()
                 }) else {
                     return;
@@ -1177,9 +1261,78 @@ mod on {
             try { window.__faSeen(this, 'clicking'); return click.call(this); } \
             finally { window.__faDriving = 1; } }; }";
 
+    /// [`unanswered`] of a call that waited 20 s, last heard `ago` before its deadline.
+    #[cfg(test)]
+    pub(super) fn unanswered_for_test(
+        ago: Option<Duration>,
+        heard: u32,
+        asked: u32,
+        last: Value,
+    ) -> String {
+        let at = Instant::now();
+        let now = at + Duration::from_secs(20);
+        let l = Look {
+            island: None,
+            selector: None,
+            at,
+            heard,
+            asked,
+            last_heard: ago.map(|a| now - a),
+            last,
+        };
+        unanswered(&l, now)
+    }
+
+    /// The error of island call `l` unanswered at its deadline (`now`): whether the page went
+    /// silent or answered while what the call waits for did not come, and how it waited.
+    fn unanswered(l: &Look, now: Instant) -> String {
+        let waited = now.duration_since(l.at).as_millis();
+        let looks = format!("{} of {} looks answered", l.heard, l.asked);
+        match l.last_heard {
+            None => format!("the page did not answer in time: no answer in {waited} ms"),
+            Some(t) if now.duration_since(t) > SILENT => format!(
+                "the page did not answer in time: its last answer came {} ms before the deadline \
+                 ({looks}, the call waited {waited} ms)",
+                now.duration_since(t).as_millis()
+            ),
+            Some(t) => {
+                let s = &l.last;
+                let state = if s.is_null() {
+                    String::new()
+                } else {
+                    format!(
+                        "; the page {} its wait, is {}{}{}",
+                        if s["wait"] == true {
+                            "has"
+                        } else {
+                            "no longer has"
+                        },
+                        s["shown"].as_str().unwrap_or("?"),
+                        if s["focused"] == true {
+                            ", focused"
+                        } else {
+                            ", not focused"
+                        },
+                        if s["m"].is_null() {
+                            String::new()
+                        } else {
+                            format!(", the selector matches {}", s["m"])
+                        },
+                    )
+                };
+                format!(
+                    "the page answered, but what the call waits for did not come in {waited} ms \
+                     ({looks}, the last {} ms before the deadline{state})",
+                    now.duration_since(t).as_millis()
+                )
+            }
+        }
+    }
+
     impl Drive {
         fn send(&mut self, r: Response) {
             self.deadlines.remove(&r.re);
+            self.looks.remove(&r.re);
             if let Some(o) = &self.outbox {
                 o.send(&r);
             }
@@ -1203,10 +1356,27 @@ mod on {
             self.send(Response::ok(re, json!({ "event": e })));
         }
 
+        /// A page's answer to a [`pulse`] of call `re`, still open.
+        fn pulse_answer(&mut self, re: u64, text: &str) {
+            let Some(l) = self.looks.get_mut(&re) else {
+                return;
+            };
+            l.heard += 1;
+            l.last_heard = Some(Instant::now());
+            l.last = serde_json::from_str::<String>(text)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .or_else(|| serde_json::from_str(text).ok())
+                .unwrap_or_else(|| json!({ "raw": text }));
+        }
+
         /// A page's answer (`text`: what the script returned, as wry gives it) to call `re`.
         fn answer_island(&mut self, re: u64, text: String) {
             if !self.island.contains(&re) {
                 return;
+            }
+            if let Some(l) = self.looks.get_mut(&re) {
+                l.last_heard = Some(Instant::now());
             }
             // wry hands the script's value as JSON: here a JSON text inside a JSON string.
             let v: Value = serde_json::from_str::<String>(&text)
@@ -1236,6 +1406,46 @@ mod on {
                 Response::err(re, "island", format!("the page answered {text}"))
             };
             self.send(r);
+        }
+    }
+}
+
+#[cfg(all(test, feature = "automation"))]
+mod look_tests {
+    use super::on::{LOOK_AGAIN, unanswered_for_test as said};
+    use serde_json::json;
+    use std::time::Duration;
+
+    /// An island call unanswered at its deadline says whether the page went silent or answered
+    /// while what the call waits for did not come.
+    #[test]
+    fn an_unanswered_island_call_says_whether_the_page_answered() {
+        let none = said(None, 0, 0, json!(null));
+        assert!(
+            none.starts_with("the page did not answer in time: no answer in 20000 ms"),
+            "{none}"
+        );
+        let silent = said(Some(Duration::from_secs(5)), 20, 60, json!(null));
+        assert!(
+            silent.starts_with("the page did not answer in time: its last answer came 5000 ms"),
+            "{silent}"
+        );
+        assert!(silent.contains("20 of 60 looks answered"), "{silent}");
+        let state = json!({"pulse": 7, "wait": true, "shown": "visible", "focused": false,
+            "m": {"n": 0, "first": null}});
+        let unmet = said(Some(LOOK_AGAIN), 79, 79, state);
+        assert!(
+            unmet.starts_with("the page answered, but what the call waits for did not come"),
+            "{unmet}"
+        );
+        for part in [
+            "79 of 79 looks answered",
+            "the last 250 ms before the deadline",
+            "the page has its wait, is visible, not focused",
+            "the selector matches {",
+            r#""n":0"#,
+        ] {
+            assert!(unmet.contains(part), "{part:?} not in {unmet}");
         }
     }
 }

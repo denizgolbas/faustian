@@ -331,6 +331,15 @@ impl Island {
         self.webview.load_url(url).is_ok()
     }
 
+    /// The page's `clip.readFiles` refused at once ([`crate::no_clipboard_read`]): WKWebView
+    /// gives the page the pasted picture itself, so the host reads no clipboard for it.
+    pub fn pasted_image(
+        &self,
+        done: impl FnOnce(Result<Option<Vec<u8>>, &'static str>) + Send + 'static,
+    ) {
+        crate::no_clipboard_read(done);
+    }
+
     /// WKWebView's picture of the page as it is drawn now, as PNG bytes, handed to `done` on
     /// the main thread. It works in a window that is never shown (the test driver's
     /// `island.snapshot` in faustian-app).

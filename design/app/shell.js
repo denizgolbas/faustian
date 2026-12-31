@@ -58,7 +58,7 @@
         ${ib('plus', t('Yeni ajan', 'New agent'), { kbd: '⌘N' })}
         ${NAV.map(n => `<button type="button" class="nav" ${n.id === active ? 'aria-current="page"' : ''} aria-label="${t(n.tr, n.en)}" title="${t(n.tr, n.en)}">${ic(n.icon)}</button>`).join('')}
         <div class="hr" style="width:32px;margin:6px 0"></div>
-        <ul class="col" style="gap:2px">${D.CHATS.slice(0, 6).map(c => `<li><button type="button" class="chatrow" aria-label="${esc(F.stripTags(c.name) + ', ' + D.STATE_TEXT[c.state]())}">${av(c, 'sm')}</button></li>`).join('')}</ul>
+        <ul class="col" style="gap:2px">${D.CHATS.slice(0, 6).map(c => `<li><button type="button" class="chatrow" aria-label="${esc(c.ini + ', ' + F.stripTags(c.name) + ', ' + D.STATE_TEXT[c.state]())}">${av(c, 'sm')}</button></li>`).join('')}</ul>
       </nav>`;
     }
     const navs = NAV.map(n => {

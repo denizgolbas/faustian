@@ -80,6 +80,9 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
 - **Otomasyon kipi:** `--automation` ve sürücü yalnız `automation` cargo özelliğiyle derlenir. Dağıtılan derlemede bu özellik yoktur, `--automation` reddedilir.
   - Bunu faustian-app iş akışındaki `window-smoke.sh` gösterir: `no-driver` adımı, çıkış 3.
   - Otomasyon kipindeki bir uygulama doğrulama yoluyla K almaz. `FAUSTIAN_TEST_OPS=1` ile açılmış bir hub da doğrulama yoluyla K vermez.
+  - **Gevşetme (30 Aralık 2026, 3d):** Tek istisna, faustiand'ın yalnız testte açılan `test-verifier` özelliğidir. Uygulamanın `automation` özelliği onu açar. Böyle derlenmiş bir hub `FAUSTIAN_TEST_GENUINE=hub-exe` ile hub'ın kendi çalıştırılabilir dosyasını çalıştıran her süreci uygulama sayar (`verify::SameExe`). Hub kapanmadan yeniden açılan test penceresi K'yı böylece doğrulama yoluyla, `ui.key` olayıyla alır.
+    - Gerekçe: 3d ile terminaller kanıtlı pencereye bağlandı. İmzalı kurulumda yeniden açılan uygulama K'yı gerçek doğrulayıcıdan alır ve açık terminallerini görür. Test derlemesi imzasızdır; bu gevşetme olmadan o yolu (terminalin pencereden uzun yaşaması, yeniden açılan çekmecenin aynı terminali göstermesi) hiçbir test sınayamaz.
+    - Sınır: Dağıtılan derlemede bu kod yoktur (cfg). `a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says` bunu CI'da gösterir: sürüm derlemesinde hub K vermez ve ikilide `FAUSTIAN_TEST_GENUINE` metni geçmez.
 - **Hub'ı öldürüp yenisini başlatmak:** Aynı kullanıcı hub'ı öldürüp kendi K'sıyla yeni bir hub başlatabilir. Bu hub'ı ilk bulan sahte ui kanıtlı olur. 2a bunu da ekler: imzalı bir hub, borudan gelen K'yı yalnız doğrulanmış bir üst süreçten alır (`verify::piped_key`, `verify::parent_pid`). 2b'nin bir testi daha olur: imzalı hub ve gerçek doğrulayıcıyla, uygulamanın kendi başlattığı hub'da boru yolu çalışmaya devam eder. Böyle başlatılmış bir hub'da kanıtlı pencere yoktur; gerçek uygulama bağlanınca K'yı doğrulama yoluyla alır.
 - **Hub'ı başlatan başkası:** Uygulama, bağlandığı hub'ı kendisinin başlatmadığını fark eder (2c). Bunu Türkçe söyler ve "Ajanları durdurup hub'ı yeniden başlat" seçeneğini sunar.
 
@@ -92,11 +95,19 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - `item.answer`, `chat.autoApprove`, `chat.setOption`'ın otomatik onay seçeneği, `chat.signin`.
   - Eski kodlar (`signin_ui_only`, `reach_answer_ui_only`, `limit_answer_ui_only`, `more_items_answer_ui_only`, `auto_approve_ui_only`) `proven_window_only` oldu. `cli` ve kanıtsız ui artık izin veremez, `item.answer` cevaplayamaz; `faustiand ask --allow` reddedilir (çıkış 1).
   - Dış MCP istemcilerinin `team.permission` yolu değişmedi: o yol kendi belirteci ve izniyle çalışır.
-- **3c (bu PR):**
+- **3c (#1204):**
   - `reach.set`, `reach.unlink`, `mcpClients.list/add/update/remove`, `accounts.signIn`, `project.commit`. `cli` de reddedilir.
   - `limits.set`, `limits.reset` ve `limits.undo`, koruyucu (K) ya da güvenlik (G) satırını gevşettiğinde; örneğin `agents.nestedStart`'ı "no"dan "ask"e almak, `cli.unattendedAutoApprove`'u açmak. Nötr bir satır ve daha sıkı bir değer, işi yapabilen herkese hemen açık kalır. Terminalden gelen gevşetme için sahibe sorulacak kart sonraki PR'dır; o gelene kadar terminal reddedilir.
   - Eski kodlar (`reach_ui_only`, `mcp_clients_ui_only`, `project_commit_ui_only`, `accounts.signIn`'in kodsuz reddi) `proven_window_only` oldu. Ajanın `project_commit_user_only` reddi değişmedi.
-- **3d:** `term.*`, `editor.claim/release` ve izni `ui` olan her işin kapıdan geçtiğini tarayan test.
+- **Madde kararları (vcr45a):**
+  - `item.accept`, `item.reopen`, `item.drop` ve durumu `accepted`, `reopened` ya da `dropped` yapan `item.setStatus` sahibin kararıdır. `cli`, kanıtsız ui, dış istemci ve MCP bağlantısı `proven_window_only` alır.
+  - Karar olmayan durumlar (`done`, `toReview`, `running`, `todo`) terminale açık kalır. Ajanın kendi yolları (ekip araçları, `ITEM:` satırları) kendi kurallarıyla çalışır.
+  - CLI yolu z0a793'te: o29j8t gelince terminalden gelen karar kanıtlı pencerede onay kartıyla yapılır. O gelene kadar terminal reddedilir.
+- **3d (bu PR):**
+  - `term.*` (açma, liste, izleme, yazma, boyut, kapatma, yeniden çalıştırma, ad) ve `editor.claim/release`. `term.*` kendi `ui` denetimini de korur. `editor.*` hub'da henüz yok; kapı iş gelmeden önce durur.
+  - Tarama testi (`tests/proven_window.rs`): hub'ın iş tablosunda (`faustian_proto::OPS`) izni `ui` olan her iş kendiliğinden alınır. `cli`'den ve kanıtsız bir ui'dan çağrıldığında `proven_window_only` ile reddedilir; kanıtlı pencere aynı çağrıda bu reddi almaz, test boşa geçemez. Tabloya kapısız eklenen bir `ui` işi bu testte adıyla düşer. İzni `projects`/`items` olan madde kararları (vcr45a) taramaya kendiliğinden girmez; test onları ayrıca sayar.
+  - Hub'ı başlatan pencere dışındaki bir ui artık terminal listesini almaz; terminal olayları (`term.list` sekme adlarıyla) da yalnız kanıtlı pencereye gider (`events.rs`).
+  - Kanıtsız pencerenin çekmecesi nedeni ve yolu söyler: "Bu pencere hub'ı başlatmadı; terminaller yalnız onu başlatan pencerede. Banttan yeniden başlatabilirsin."
 
 ## 4. Bilinen sınırlar (şimdilik çözülmüyor)
 
@@ -107,6 +118,8 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
 - **Başkasının yazabildiği klasöre kurulum:** Başkasının yazabildiği bir klasöre kurulmuş Faustian (örneğin GitHub koşucusundaki gibi 777 olan `/opt`) imzasız sayılır. Pencere kanıtı o zaman yalnız boru yoluyla çalışır. Bu kapalı kalma bilerek seçildi.
 - **Windows'ta iptal listesi yok:** Authenticode denetimi iptal listesine bakmaz (çevrimdışı çalışır). İptal edilmiş bir sertifikayla imzalanmış dosya da imzalı sayılır.
 - **Yeniden başlatmada yarış:** "Ajanları durdurup hub'ı yeniden başlat" hub'ı durdurduktan sonra hub'ı ilk başlatan kazanır. Hub'a bağlı başka bir istemci de hub'ını tutuyorsa (`keep_hub`, örneğin açık ikinci bir Faustian penceresi), yeni hub'ı o kendi K'sıyla başlatabilir. Bu pencere o zaman yine kanıtsız kalır ve bant yeniden görünür. Kanıtı ele geçiren yeni bir yol açılmaz: K yine yalnız hub'ı başlatan programda kalır.
+- **Yeniden açılan pencere ve terminaller (3d):** İmzasız ya da doğrulanamayan kurulumda yeniden açılan pencere açık terminallerini göremez; yol bant (yeniden başlatma terminalleri de kapatır).
+- **İkinci pencerede sekmeler (3d):** Uygulamanın bütün pencereleri tek hub bağlantısını paylaşır; onlarda sekme listesi eskisi gibi güncellenir. Ayrı bir süreçte açılmış kanıtsız pencere ise terminal listesini de, terminal olaylarını (sekme adları) da almaz. Çekmecesinde sekme yoktur, nedeni ve bant yolu yazar.
 - **Diske doğrudan yazmak:** Aynı kullanıcı ayar dosyalarını (limitler, onaylar) diskte doğrudan değiştirebilir. Bu koruma, ajanın hub'ın işlemleri yoluyla yapabildiklerine karşıdır. Diske yazmayı ajanın kendi izin sistemi ya da ayrı kullanıcı maddesi kapatır.
 - **Ajanın kendi oturum dosyası:** Bir MCP sunucusunun giriş sayfası adresi (`state` ve PKCE değeriyle) Faustian'da yalnız hub'ın belleğinde durur. Ama ajan aracının kendi transkripti, örneğin Claude Code'un oturum dosyası, Faustian'ın değildir; adres orada kalabilir.
 - **Ajanın süreç ağacı, Linux (o29j8t):** Hub her bağlantının sürecine bakıp onun kullanıcının mı, bir ajanın mı olduğunu söyler (`hub.metrics`: `origin`, `agentOf`). Bunun iki bilinen sınırı var:

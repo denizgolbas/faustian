@@ -20,8 +20,8 @@
 //!
 //! `origin` is where the client's process is in the hub's process tree (`user`, `agent`,
 //! `unknown`; null until the hub said it) and `agentOf` the chat of that agent (o29j8t). `tree`
-//! is how the hub tells it, and `treeReason` why not by cgroup where it could (the hub's own keys,
-//! `ServeOpts::tree`; none where it has no way).
+//! is how the hub tells it, and `treeReason` why not by cgroup where it could (the hub's own notes,
+//! `Server::note`; none where it has no way).
 //!
 //! `queueBytes` counts queued and in-flight bytes (what the cap is compared with). Subscriptions,
 //! credits and per-chat items are not here: they belong to the items that bring subscriptions

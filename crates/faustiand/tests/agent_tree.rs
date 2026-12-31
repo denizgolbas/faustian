@@ -4,6 +4,8 @@
 //! `hub.metrics` (`tree`, and each client's `origin` and `agentOf`) and in `whoami`; nothing is
 //! refused by it yet. A CLI in the hub's own terminal and the hub's MCP endpoint are the user's.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use serde_json::{Value, json};
@@ -157,7 +159,11 @@ async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users()
     let home = root.path().to_string_lossy().into_owned();
     // Where the stand-in's processes dial ("dial-hub").
     std::fs::write(folder.join("hub-home"), &home).unwrap();
-    let c = HubClient::connect(opts(&root)).await.unwrap();
+    // The hub this CLI starts takes the window below as its proven one (only it opens a
+    // terminal, plan/19 3d).
+    let mut first = opts(&root);
+    let key = window::key_for(&mut first);
+    let c = HubClient::connect(first).await.unwrap();
     let _stop = StopOnPanic(c.link().hub().hub.and_then(|h| h.pid));
 
     let r = c
@@ -170,8 +176,7 @@ async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users()
     let chat = r["chat"].as_str().unwrap().to_string();
     answered(&c, &chat, "dial-hub").await;
     // A CLI in a terminal of the hub's own (the app's): opened by a window.
-    let mut w = opts(&root);
-    w.link.role = faustian_proto::Role::Ui;
+    let mut w = window::window(opts(&root), &key);
     w.link.name = "window".into();
     let window = HubClient::connect(w).await.unwrap();
     window
