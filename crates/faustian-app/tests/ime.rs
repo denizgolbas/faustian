@@ -131,17 +131,16 @@ struct Cell {
     /// Typed into the page all at once, not a key at a time (see `typed_into`).
     at_once: bool,
     /// Keys typed a key at a time, each once the page has had the one before (see
-    /// [`Paced`]); the others go at once.
-    paced: Option<Paced>,
+    /// [`Paced`]), in order; the others go at once.
+    paced: Vec<Paced>,
 }
 
-/// A cell's keys typed a key at a time (`typed_into`): those from `from` on but the last
-/// `rest`, which go at once after them (the Pause, or Escape and the Pause).
+/// A cell's keys `from..to` typed a key at a time (`typed_into`).
 #[cfg(any(target_os = "linux", windows))]
 #[derive(Debug, Clone, Copy)]
 struct Paced {
     from: usize,
-    rest: usize,
+    to: usize,
     /// Each key waits for the input method's own `input` of it, not for any event: the
     /// Japanese cells on Windows (969eq8). Microsoft IME gives each key of a reading one
     /// `compositionupdate` and one `input`, Return's commit too, where the page may get no
@@ -165,7 +164,7 @@ fn cells(input: Input) -> Vec<Cell> {
             corpus: Some(s.text.clone()),
             ends: None,
             at_once: false,
-            paced: None,
+            paced: Vec::new(),
         })
         .collect();
     if input.composes() {
@@ -180,7 +179,7 @@ fn cells(input: Input) -> Vec<Cell> {
                 corpus: None,
                 ends: None,
                 at_once: false,
-                paced: None,
+                paced: Vec::new(),
             });
         }
     }
@@ -210,16 +209,18 @@ fn cells(input: Input) -> Vec<Cell> {
     }
     // Japanese on Windows typed a key at a time, as a person types (969eq8): WebView2 with
     // Microsoft IME lost keys that came at once at 4 ms a key ([`Paced::ime`]). The cancel's
-    // Escape and Pause go together: a cancel that comes after the Pause is owed (`MARK`).
-    // Typing at once stays the "at once" cell's, Pinyin's (its platform red, `EXPECTED_RED`).
+    // Escape too: a Pause typed with it went into the input method while it cancelled (a key
+    // down with no code), and the reading was committed, not cancelled, 120 to 190 ms later
+    // (each ja cancel of runs 52966119509 to 52966127555). The Pause alone goes after the
+    // Escape's input; a cancel's end that comes after it is owed (`MARK`). Typing at once stays
+    // the "at once" cell's, Pinyin's (its platform red, `EXPECTED_RED`).
     if cfg!(windows) && input == Input::Japanese {
         for c in &mut cells {
-            let rest = if c.what == "cancel" { 2 } else { 1 };
-            c.paced = Some(Paced {
+            c.paced = vec![Paced {
                 from: 0,
-                rest,
+                to: c.keys.len() - 1,
                 ime: true,
-            });
+            }];
         }
     }
     // The five sentences typed at once, last: WebView2 with Microsoft Pinyin drops keys that
@@ -234,7 +235,7 @@ fn cells(input: Input) -> Vec<Cell> {
             corpus: Some(all.iter().map(|s| s.text.as_str()).collect()),
             ends: all.last().map(|s| s.text.clone()),
             at_once: true,
-            paced: None,
+            paced: Vec::new(),
         });
     }
     cells
@@ -498,8 +499,9 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// the next cell. A late text within a cell is noted in its mark as well (`late_ms`).
 ///
 /// A cancel is owed the same way (969eq8): a Pause that finds the reading still open after its
-/// Escape (Microsoft IME's cancel came 0 to 1 ms before the Pause in runs 52961255875 to
-/// 52961263830, and not before it in 52932052434) takes the mark with the box kept
+/// Escape (Microsoft IME's cancel came 0 to 1 ms before a Pause typed with it in runs
+/// 52961255875 to 52961263830, and not before it in 52932052434; the Escape is now typed on its
+/// own, `cells`, and its end may still come after the Pause) takes the mark with the box kept
 /// (`cancel_owed`); the reading's end puts the box's text in it (`late_ms`) and empties the
 /// box, and a key that comes first finds the cancel never came (`never`). A key down with no
 /// code that the input method took after the Escape, seen in the cancels that did not come
@@ -709,18 +711,20 @@ fn typed_into(
             let marked = match &c.ends {
                 None => {
                     // A paced key the page never had is the cell's own red, as a lost mark is.
-                    let typed = match c.paced {
-                        Some(p) => {
-                            let (at_once, rest) = c.keys.split_at(p.from);
-                            let (rest, last) = rest.split_at(rest.len() - p.rest);
-                            os.type_keys(at_once)?;
-                            paced(rest, p.ime).and_then(|by| {
-                                seen_by = by;
-                                os.type_keys(last)
+                    let mut typed = Ok(());
+                    let mut at = 0;
+                    seen_by.clear();
+                    for p in &c.paced {
+                        typed = typed
+                            .and_then(|()| match &c.keys[at..p.from] {
+                                [] => Ok(()),
+                                keys => os.type_keys(keys),
                             })
-                        }
-                        None => os.type_keys(&c.keys),
-                    };
+                            .and_then(|()| paced(&c.keys[p.from..p.to], p.ime))
+                            .map(|by| seen_by.extend(by));
+                        at = p.to;
+                    }
+                    let typed = typed.and_then(|()| os.type_keys(&c.keys[at..]));
                     typed.and_then(|()| wait(seen).map_err(|e| e.to_string()))
                 }
                 // Lost keys leave its end unreached: no full wait for it.
@@ -880,10 +884,13 @@ fn sent_verdict(
     wrong
 }
 
-/// The composer's Japanese send cells, one for each sentence: its keys (the sentence committed)
-/// at once, and Return right after, as a person sends what they have just committed; from that
-/// Return on a key at a time, each once the page has had the one before (the open reading and
-/// its Return), and Pause.
+/// The composer's Japanese send cells, one for each sentence: the sentence a key at a time,
+/// each after the input method's input of the one before ([`Paced::ime`]; at once, a key of
+/// it was lost: "きょうあいい天気ですね。" sent in run 52956175389, 969eq8), its commit's
+/// Return and the Return that sends right after, as a person sends what they have just
+/// committed (the commit is not waited for: a send before it is the app's to get right,
+/// lc6y6p); from that Return on a key at a time, each once the page has had the one before
+/// (the open reading and its Return), and Pause.
 /// WebView2 dropped a key of that reading typed at once while the page took in the message
 /// ("にほご", runs 52802828512 and 52813361519), where a person does not type so fast; the
 /// "at once" cell keeps WebView2's dropped keys in the matrix. On Windows only: IBus in
@@ -902,6 +909,7 @@ fn send_cells() -> Vec<Cell> {
             keys.push(Key::Return);
             keys.extend(ja.open_reading());
             keys.extend([Key::Return, Key::Pause]);
+            let pause = keys.len() - 1;
             Cell {
                 input: ja,
                 what: format!("send {}", n + 1),
@@ -909,11 +917,22 @@ fn send_cells() -> Vec<Cell> {
                 corpus: None,
                 ends: None,
                 at_once: false,
-                paced: cfg!(windows).then_some(Paced {
-                    from: send,
-                    rest: 1,
-                    ime: false,
-                }),
+                paced: if cfg!(windows) {
+                    vec![
+                        Paced {
+                            from: 0,
+                            to: send - 1,
+                            ime: true,
+                        },
+                        Paced {
+                            from: send,
+                            to: pause,
+                            ime: false,
+                        },
+                    ]
+                } else {
+                    Vec::new()
+                },
             }
         })
         .collect()
