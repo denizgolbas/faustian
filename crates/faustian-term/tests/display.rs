@@ -31,7 +31,10 @@ fn what_is_fed_shows_line_by_line_and_reaches_a_viewer() {
 #[test]
 fn it_takes_no_input_and_a_size_for_its_screen_only() {
     let t = display();
-    assert!(t.write(b"rm -rf ~\r").is_err(), "a display terminal takes no input");
+    assert!(
+        t.write(b"rm -rf ~\r").is_err(),
+        "a display terminal takes no input"
+    );
     t.resize(Size { cols: 80, rows: 24 }).unwrap();
     assert_eq!(t.size(), Size { cols: 80, rows: 24 });
     assert_eq!(t.snapshot().size, Size { cols: 80, rows: 24 });
@@ -49,7 +52,10 @@ fn its_end_reaches_the_viewers_and_nothing_is_shown_after_it() {
     };
     t.end(exit.clone());
     assert_eq!(t.exit(), Some(exit.clone()));
-    assert_eq!(v.recv_timeout(Duration::from_secs(1)), Ok(Output::Exit(exit.clone())));
+    assert_eq!(
+        v.recv_timeout(Duration::from_secs(1)),
+        Ok(Output::Exit(exit.clone()))
+    );
     t.feed(b"late");
     assert_eq!(t.offset(), 0, "nothing is shown once it ended");
     t.end(Exit {

@@ -1401,7 +1401,12 @@ async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
     // "sleep 30" began last and has not ended: the tab says it, and that it is busy with it.
     let row = agent_row(&app, &chat, |r| r["busy"] == true).await;
     assert_eq!(
-        (&row["program"], &row["command"], row.get("pid"), row.get("exit")),
+        (
+            &row["program"],
+            &row["command"],
+            row.get("pid"),
+            row.get("exit")
+        ),
         (&json!("sleep"), &json!("sleep"), None, None),
         "{row}"
     );
@@ -1417,7 +1422,10 @@ async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
             "{line:?} on its screen:\n{shown}"
         );
     }
-    assert!(!shown.contains("[exit 0]"), "a command that ended well: no line\n{shown}");
+    assert!(
+        !shown.contains("[exit 0]"),
+        "a command that ended well: no line\n{shown}"
+    );
 
     // Read-only: no input, no rerun; none is opened by hand.
     for (op, args) in [
@@ -1427,7 +1435,10 @@ async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
         match app.call_raw(op, args).await {
             Err(LinkError::Hub { code, detail, .. }) => assert_eq!(
                 (code, detail.map(|d| d["code"].clone())),
-                (Some(ErrorCode::Refused), Some(json!("agent_term_read_only"))),
+                (
+                    Some(ErrorCode::Refused),
+                    Some(json!("agent_term_read_only"))
+                ),
                 "{op}"
             ),
             other => panic!("{op}: {other:?}"),
@@ -1454,7 +1465,11 @@ async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
         .collect();
     assert_eq!(
         outputs,
-        [("pnpm test", "3 passed\n"), ("false", "boom\n"), ("sleep 30", "")]
+        [
+            ("pnpm test", "3 passed\n"),
+            ("false", "boom\n"),
+            ("sleep 30", "")
+        ]
     );
 
     // A size is its screen's only: what the snapshot wraps at; it takes no input still.
@@ -1480,7 +1495,9 @@ async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
     assert_eq!((row.get("pid"), &row["cols"]), (None, &json!(5)), "{row}");
 
     // Closed, it goes; the chat's next command shows in a new one, empty before it.
-    app.call_raw("term.close", json!({"term": term})).await.unwrap();
+    app.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
     let list = app.call_raw("term.list", json!({})).await.unwrap();
     assert_eq!(list["terms"], json!([]), "{list}");
     match app.subscribe(subscription(&term, None)).await {
@@ -1500,7 +1517,10 @@ async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
         .unwrap();
     let shown = screen(&first);
     assert_eq!(
-        shown.lines().filter(|l| l.trim_end() == "$ pnpm test").count(),
+        shown
+            .lines()
+            .filter(|l| l.trim_end() == "$ pnpm test")
+            .count(),
         1,
         "only what came after:\n{shown}"
     );

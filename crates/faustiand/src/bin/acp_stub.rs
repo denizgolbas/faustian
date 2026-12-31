@@ -783,11 +783,9 @@ fn main() {
                         } else {
                             (json!({"claudeCode": {"toolName": "Bash"}}), json!([]))
                         };
-                        up(
-                            json!({"sessionUpdate": "tool_call", "toolCallId": tool,
+                        up(json!({"sessionUpdate": "tool_call", "toolCallId": tool,
                             "title": "Terminal", "kind": "execute", "status": "pending",
-                            "rawInput": {}, "content": content, "_meta": meta}),
-                        );
+                            "rawInput": {}, "content": content, "_meta": meta}));
                         up(
                             json!({"sessionUpdate": "tool_call_update", "toolCallId": tool,
                             "title": format!("`{command}`"), "rawInput": {"command": command}}),

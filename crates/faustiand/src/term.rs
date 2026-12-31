@@ -131,11 +131,20 @@ struct AgentShown {
     ended: std::collections::VecDeque<String>,
     /// Nothing shown yet, or what was shown ends its line.
     at_line_start: bool,
+    /// What each command not ended yet printed so far, to show only the new part of a whole
+    /// output said after it (`terminal_output`); `None` past [`SAID_MAX`] bytes.
+    said: HashMap<String, Option<String>>,
 }
+
+/// The most of a command's output an agent terminal keeps to compare a whole output said
+/// after it with ([`AgentShown::said`]).
+const SAID_MAX: usize = 64 * 1024;
 
 /// One tool call's part of an agent's commands ([`Terms::agent_show`]): its adapter's
 /// `_meta.terminal_info` (it is a command: `begins`), `terminal_output_delta` (`text`, what it
-/// printed since) and `terminal_exit` (`exit`: its code, or `None` when it is not known).
+/// printed since), `terminal_output` (`text` with `whole`: all it printed so far, in place of
+/// what was said before; Claude's adapter ends a command whose output came in deltas so) and
+/// `terminal_exit` (`exit`: its code, or `None` when it is not known).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AgentPiece {
     /// The tool call's terminal id.
@@ -144,6 +153,8 @@ pub struct AgentPiece {
     pub command: String,
     pub begins: bool,
     pub text: Option<String>,
+    /// `text` is all the command printed so far (`terminal_output`), not what it printed since.
+    pub whole: bool,
     /// What was typed into it (Codex's adapter says it, `terminal_input`): shown faint, as an
     /// echo; nothing is ever typed here.
     pub input: Option<String>,
@@ -156,7 +167,10 @@ const ENDED_KEPT: usize = 64;
 /// The purpose of an agent's terminal ([`Terms::agent_show`]).
 pub const AGENT: &str = "agent";
 /// An agent terminal's size until a window gives it one (`term.resize`).
-const AGENT_SIZE: Size = Size { cols: 120, rows: 30 };
+const AGENT_SIZE: Size = Size {
+    cols: 120,
+    rows: 30,
+};
 
 /// What a terminal is opened with.
 #[derive(Clone)]
@@ -677,7 +691,38 @@ impl Terms {
                 .unwrap_or_else(|| p.command.clone());
             let shown = &mut e.agent;
             let typed = p.input.as_deref().filter(|t| !t.is_empty());
-            let has_text = p.text.as_ref().is_some_and(|t| !t.is_empty()) || typed.is_some();
+            // What of its output is new: a whole output shows only what follows what was shown
+            // of it; one that does not follow it is shown whole again, under a faint line.
+            let (text, again) = match p.text.as_deref() {
+                None => (None, false),
+                Some(t) if !p.whole => {
+                    let said = shown
+                        .said
+                        .entry(p.id.clone())
+                        .or_insert(Some(String::new()));
+                    if let Some(s) = said {
+                        s.push_str(t);
+                        if s.len() > SAID_MAX {
+                            *said = None;
+                        }
+                    }
+                    (Some(t.to_string()), false)
+                }
+                Some(w) => {
+                    let before = shown
+                        .said
+                        .insert(p.id.clone(), (w.len() <= SAID_MAX).then(|| w.to_string()));
+                    match before.as_ref().map(Option::as_deref) {
+                        None | Some(Some("")) => (Some(w.to_string()), false),
+                        Some(Some(s)) if w.starts_with(s) => {
+                            (Some(w[s.len()..].to_string()), false)
+                        }
+                        _ => (Some(w.to_string()), true),
+                    }
+                }
+            };
+            let text = text.filter(|t| !t.is_empty() || again);
+            let has_text = text.is_some() || typed.is_some();
             let bad_end = p.exit.is_some_and(|code| code != Some(0));
             if (has_text || bad_end) && shown.last.as_deref() != Some(p.id.as_str()) {
                 if !shown.at_line_start {
@@ -700,7 +745,14 @@ impl Terms {
                 out.push_str(&format!("\x1b[2m{plain}\x1b[0m"));
                 shown.at_line_start = plain.ends_with('\n');
             }
-            if let Some(text) = p.text.as_deref().filter(|t| !t.is_empty()) {
+            if again {
+                if !shown.at_line_start {
+                    out.push('\n');
+                }
+                out.push_str("\x1b[2m[whole output]\x1b[0m\n");
+                shown.at_line_start = true;
+            }
+            if let Some(text) = text.as_deref().filter(|t| !t.is_empty()) {
                 out.push_str(text);
                 shown.at_line_start = text.ends_with('\n');
             }
@@ -715,6 +767,7 @@ impl Terms {
                     }
                     shown.at_line_start = true;
                 }
+                shown.said.remove(&p.id);
                 let before = shown.running.len();
                 shown.running.retain(|(id, _)| *id != p.id);
                 changed |= shown.running.len() != before;
@@ -746,6 +799,7 @@ impl Terms {
                 return;
             };
             e.agent.running.clear();
+            e.agent.said.clear();
             e.terminal.clone()
         };
         if t.exit().is_some() {
@@ -1059,7 +1113,11 @@ impl Forward {
 
 /// A display terminal for an agent's commands, with the scrollback of a terminal's.
 fn display(size: Size) -> Terminal {
-    Terminal::display(size, faustian_term::RING_BYTES, faustian_term::HISTORY_LINES)
+    Terminal::display(
+        size,
+        faustian_term::RING_BYTES,
+        faustian_term::HISTORY_LINES,
+    )
 }
 
 /// `term.input` or `term.rerun` on an agent's terminal.
@@ -1204,7 +1262,10 @@ mod tests {
     fn lines(terms: &Terms, term: &str) -> Vec<String> {
         let t = terms.lock().terms[term].terminal.clone();
         let lines = t.snapshot().lines;
-        let end = lines.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1);
+        let end = lines
+            .iter()
+            .rposition(|l| !l.is_empty())
+            .map_or(0, |i| i + 1);
         lines[..end].to_vec()
     }
 
@@ -1239,7 +1300,12 @@ mod tests {
         let row = &agent_rows(&terms)[0];
         let term = row["term"].as_str().unwrap().to_string();
         assert_eq!(
-            (&row["chat"], &row["title"], &row["busy"], row.get("program")),
+            (
+                &row["chat"],
+                &row["title"],
+                &row["busy"],
+                row.get("program")
+            ),
             (&json!("c1"), &json!("Ödeme"), &json!(true), None)
         );
         // Its input comes after: the tab says it now.
@@ -1304,7 +1370,10 @@ mod tests {
         assert_eq!(agent_rows(&terms)[0]["title"], "Benim");
         terms.agent_ended("c1");
         let row = &agent_rows(&terms)[0];
-        assert!(row.get("exit").is_some() && row.get("busy").is_none(), "{row}");
+        assert!(
+            row.get("exit").is_some() && row.get("busy").is_none(),
+            "{row}"
+        );
         assert_eq!(terms.running(), 0, "an agent terminal keeps no hub");
         terms.agent_show("c1", "Ödeme", &[text("d", "again\n")]);
         let rows = agent_rows(&terms);
@@ -1312,6 +1381,25 @@ mod tests {
         assert_eq!(rows[0]["term"], json!(term));
         assert!(rows[0].get("exit").is_none());
         assert_eq!(lines(&terms, &term), ["$", "again"]);
+
+        // A whole output after its pieces (Claude's): only what follows them; one that does
+        // not follow them, whole again under a faint line.
+        let whole = |id: &str, t: &str| AgentPiece {
+            text: Some(t.into()),
+            whole: true,
+            ..piece(id, "")
+        };
+        terms.agent_show(
+            "c1",
+            "Ödeme",
+            &[text("d", "x1\n"), whole("d", "again\nx1\nx2\n")],
+        );
+        assert_eq!(lines(&terms, &term), ["$", "again", "x1", "x2"]);
+        terms.agent_show("c1", "Ödeme", &[whole("d", "other\n")]);
+        assert_eq!(
+            lines(&terms, &term),
+            ["$", "again", "x1", "x2", "[whole output]", "other"]
+        );
 
         // What Codex says was typed in: shown, faint, its line breaks as lines.
         terms.agent_show(
@@ -1322,7 +1410,10 @@ mod tests {
                 ..piece("d", "")
             }],
         );
-        assert_eq!(lines(&terms, &term), ["$", "again", "y"]);
+        assert_eq!(
+            lines(&terms, &term),
+            ["$", "again", "x1", "x2", "[whole output]", "other", "y"]
+        );
 
         // Another chat's: its own terminal.
         terms.agent_show("c2", "Fatura", &[text("e", "x")]);
@@ -1334,7 +1425,10 @@ mod tests {
     fn an_agent_terminals_program_is_its_commands_first_word() {
         assert_eq!(program_of("pnpm test").as_deref(), Some("pnpm"));
         assert_eq!(program_of("  /usr/bin/env  x").as_deref(), Some("env"));
-        assert_eq!(program_of(r"C:\tools\cargo.exe build").as_deref(), Some("cargo.exe"));
+        assert_eq!(
+            program_of(r"C:\tools\cargo.exe build").as_deref(),
+            Some("cargo.exe")
+        );
         assert_eq!(program_of("\"git\" status").as_deref(), Some("git"));
         assert_eq!(program_of("   "), None);
         assert_eq!(title_of("Ödeme", "a\nb"), "Ödeme · a b");

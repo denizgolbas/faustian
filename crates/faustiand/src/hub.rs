@@ -949,7 +949,10 @@ fn agent_piece(e: &Entry, id: &str, u: &Value) -> Option<crate::term::AgentPiece
         id: term.to_string(),
         command,
         begins: info.is_object(),
-        text: text.map(str::to_string),
+        text: text.map(|t| match t {
+            crate::tools::Said::More(t) | crate::tools::Said::Whole(t) => t.to_string(),
+        }),
+        whole: matches!(text, Some(crate::tools::Said::Whole(_))),
         input: typed.map(str::to_string),
         exit: exit.is_object().then(|| exit["exit_code"].as_i64()),
     })
