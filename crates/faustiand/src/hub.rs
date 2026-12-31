@@ -119,6 +119,8 @@ use crate::tools;
 mod chat_mcp;
 mod finished;
 mod lines;
+mod owner;
+pub(crate) use owner::CARD_OPS;
 mod renew;
 mod sleeper;
 mod team_ops;
@@ -468,6 +470,8 @@ pub struct Hub {
     events: Mutex<crate::events::Events>,
     /// The terminals (`term.*`, [`crate::term`]).
     terms: crate::term::Terms,
+    /// The owner cards open, and the proven window they go to ([`owner`]).
+    owner: Mutex<owner::Cards>,
     /// Held while chats are written or deleted (before `chats`), so a save does not bring back
     /// the file of a chat deleted meanwhile.
     saving: Mutex<()>,
@@ -1544,6 +1548,72 @@ pub(crate) fn owner_decision(op: &str, args: &Map<String, Value>) -> bool {
     }
 }
 
+/// A server's key argument (`key`), as `mcpServers.list` gives it; else `mcp_unknown_key`.
+fn mcp_key_arg(args: &Map<String, Value>) -> Result<String, HubError> {
+    let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+    if crate::mcp::servers::is_key(key) {
+        Ok(key.to_string())
+    } else {
+        Err(mcp_bad(
+            "mcp_unknown_key",
+            "Not an MCP server's key (mcpServers.list's key).",
+        ))
+    }
+}
+
+/// [`mcp_key_arg`] of a server added in Faustian: one from elsewhere is `mcp_not_own {key}`.
+fn mcp_own_key_arg(args: &Map<String, Value>) -> Result<String, HubError> {
+    let key = mcp_key_arg(args)?;
+    if key.starts_with("faustian:") {
+        return Ok(key);
+    }
+    Err(refused(
+        ErrorCode::Refused,
+        Notice::new(
+            "mcp_not_own",
+            json!({"key": key}),
+            "Only a server added in Faustian is changed or taken away here; turn this one off, or change it in its own file.",
+        ),
+    ))
+}
+
+/// A bad MCP server argument: its code and words.
+fn mcp_bad(code: &'static str, text: &str) -> HubError {
+    refused(ErrorCode::BadArgs, Notice::new(code, json!({}), text))
+}
+
+fn mcp_nothing_set() -> HubError {
+    mcp_bad(
+        "mcp_nothing_set",
+        "Say what to change: enabled, accounts, sourceAccounts or onlyChats; for an edit, command, args, env, url, headers or what to unset.",
+    )
+}
+
+/// A server that cannot be added ([`crate::mcp::servers::added`]), in its words.
+fn mcp_unfit(why: crate::mcp::servers::Unfit) -> HubError {
+    use crate::mcp::servers::Unfit;
+    let text = match why {
+        Unfit::Name => "A server's name is letters, digits, _, . and - only.",
+        Unfit::Command => "Write the command that starts the server.",
+        Unfit::Url => "Write an address starting with http:// or https://.",
+        Unfit::Scope => "A project's folder is a whole path.",
+    };
+    mcp_bad(why.code(), text)
+}
+
+/// A server not changed in place ([`crate::mcp::servers::edited`]), in its words.
+fn mcp_unchanged(why: crate::mcp::servers::Unchanged) -> HubError {
+    use crate::mcp::servers::Unchanged;
+    match why {
+        Unchanged::NotThere => mcp_bad(
+            "mcp_unknown_key",
+            "No server added in Faustian has this key (mcpServers.list's key).",
+        ),
+        Unchanged::Nothing => mcp_nothing_set(),
+        Unchanged::Unfit(u) => mcp_unfit(u),
+    }
+}
+
 /// The home whose MCP settings the hub reads ([`crate::mcp::servers`]): the user's, when the
 /// root is one of its Faustian folders (`~/.faustian-preview`, `~/.faustian`), or a home inside
 /// the root (a test's hub, [`faustian_hub_client::HubProgram::own_home`]). Any other root reads
@@ -1939,6 +2009,7 @@ impl Hub {
                     }),
                 )
             },
+            owner: Mutex::default(),
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
             changed: tokio::sync::Notify::new(),
@@ -5773,6 +5844,17 @@ impl Handler for Hub {
             conn.reply(call.id, r);
             return;
         }
+        // What only the owner allows: the proven window does it, the user's terminal asks the
+        // owner on a card ([`owner`]), and anyone else is refused.
+        if owner::card_op(&call.op) && !(conn.role() == Role::Ui && conn.proven_ui()) {
+            if conn.role() == Role::Cli && rules == crate::tree::Rules::User {
+                return me.terminal_asks(conn, call.id, &call.op, args);
+            }
+            return conn.reply(
+                call.id,
+                Err(refused(ErrorCode::Refused, proven_window_only(&call.op))),
+            );
+        }
         let r = match call.op.as_str() {
             "whoami" => Ok(whoami(conn, rules != crate::tree::Rules::Unchecked)),
             "limits.list" => self.limits_list(&args),
@@ -5882,7 +5964,7 @@ impl Handler for Hub {
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.mcpRefresh" => me.mcp_refresh(&args),
             "chat.mcp" => return self.chat_mcp(conn, call.id, &args),
-            "chat.mcpSet" => me.chat_mcp_set(conn, &args),
+            op if owner::card_op(op) => me.card_do(op, &args),
             "chat.signin" => self.answer_sign_in(conn, &args),
             "chat.forget" => self.forget_chat(&args),
             "chat.team" => self.set_team(&args),
@@ -5951,7 +6033,8 @@ impl Handler for Hub {
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
             op if op.starts_with("mcpClients.") => self.mcp_clients(conn, op, &args),
             "mcpServers.list" => return self.mcp_servers_list(conn, call.id, &args),
-            op if op.starts_with("mcpServers.") => self.mcp_servers_edit(conn, op, &args),
+            "owner.cards" => proven_window(conn, &call.op).map(|()| self.owner_cards()),
+            "owner.answer" => proven_window(conn, &call.op).and_then(|()| self.owner_answer(&args)),
             // The hub's terminals are the proven window's only (plan/19 §3, 3d).
             op if op.starts_with("term.") => match proven_window(conn, op) {
                 Ok(()) => return self.terms.call(conn, call.id, op, &args),
@@ -5989,6 +6072,7 @@ impl Handler for Hub {
         if let Some(token) = conn.token() {
             self.arc().client_link_opened(conn, token);
         }
+        self.owner_opened(conn);
     }
 
     fn closed(&self, conn: &Conn) {
@@ -6001,6 +6085,7 @@ impl Handler for Hub {
         }
         self.events.lock().unwrap().closed(conn);
         self.terms.closed(conn);
+        self.owner_closed(conn);
     }
 }
 
@@ -6110,58 +6195,23 @@ impl Hub {
         done.map_err(bad)
     }
 
-    /// `mcpServers.set | add | remove`: a server's choices (on or off, its accounts), a server
-    /// added in Faustian, or one of those taken away (v2's `choose`, `add`, `remove`). The proven
-    /// window's only (refused `proven_window_only`). Written to the root's `mcp.json`, v2's
-    /// format, for the user only and whole or not at all; while the root has none, v2's is read
-    /// and never written (R1). Then `mcpServers.changed {key}`. The answer, the event and the log
-    /// have the server's key, never a setting of it. A chat's servers change at its next session.
-    fn mcp_servers_edit(
-        &self,
-        conn: &Conn,
-        op: &str,
-        args: &Map<String, Value>,
-    ) -> Result<Value, HubError> {
+    /// `mcpServers.set | add | edit | remove`: a server's choices (on or off, its accounts), a
+    /// server added in Faustian, one of those changed in place or taken away (v2's `choose`,
+    /// `add`, `remove`; `edit` is 98k3ly's). Done as asked: the proven window's call, or one the
+    /// owner allowed on an owner card ([`owner`]); the gate is the caller's. Written to the root's
+    /// `mcp.json`, v2's format, for the user only and whole or not at all; while the root has
+    /// none, v2's is read and never written (R1). Then `mcpServers.changed {key}`. The answer, the
+    /// event and the log have the server's key, never a setting of it. A chat's servers change at
+    /// its next session.
+    fn mcp_servers_now(&self, op: &str, args: &Map<String, Value>) -> Result<Value, HubError> {
         use crate::mcp::servers;
-        proven_window(conn, op)?;
-        let bad = |code: &'static str, text: &str| {
-            refused(ErrorCode::BadArgs, Notice::new(code, json!({}), text))
-        };
-        let key_arg = || -> Result<String, HubError> {
-            let key = args.get("key").and_then(Value::as_str).unwrap_or("");
-            if servers::is_key(key) {
-                Ok(key.to_string())
-            } else {
-                Err(bad(
-                    "mcp_unknown_key",
-                    "Not an MCP server's key (mcpServers.list's key).",
-                ))
-            }
-        };
         // One change at a time: each reads the file the one before wrote.
         static WRITES: Mutex<()> = Mutex::new(());
         let _one = WRITES.lock().unwrap_or_else(|e| e.into_inner());
-        let home = servers_home(places::home().as_deref(), &self.root);
-        let at = servers::Places {
-            home: home.as_deref(),
-            root: &self.root,
-        };
-        let mut data = servers::for_write(&at, &servers::read_file).map_err(|file| {
-            refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "mcp_file_unreadable",
-                    json!({"file": file.to_string_lossy()}),
-                    format!(
-                        "{} cannot be read as MCP settings, so it is left as it is; mend or move it first.",
-                        file.display()
-                    ),
-                ),
-            )
-        })?;
+        let mut data = self.mcp_servers_file()?;
         let (key, what) = match op {
             "mcpServers.set" => {
-                let key = key_arg()?;
+                let key = mcp_key_arg(args)?;
                 let enabled = args.get("enabled").and_then(Value::as_bool);
                 let only_chats = args.get("onlyChats").and_then(Value::as_bool);
                 // `sourceAccounts`: back to its source's; else the ones picked, when said.
@@ -6178,42 +6228,22 @@ impl Hub {
                     })
                 };
                 if enabled.is_none() && accounts.is_none() && only_chats.is_none() {
-                    return Err(bad(
-                        "mcp_nothing_set",
-                        "Say enabled, accounts, sourceAccounts or onlyChats.",
-                    ));
+                    return Err(mcp_nothing_set());
                 }
                 servers::choose(&mut data, &key, enabled, accounts, only_chats);
                 (key, "changed")
             }
             "mcpServers.add" => {
-                let server = servers::added(args).map_err(|why| {
-                    let text = match why {
-                        servers::Unfit::Name => {
-                            "A server's name is letters, digits, _, . and - only."
-                        }
-                        servers::Unfit::Command => "Write the command that starts the server.",
-                        servers::Unfit::Url => {
-                            "Write an address starting with http:// or https://."
-                        }
-                        servers::Unfit::Scope => "A project's folder is a whole path.",
-                    };
-                    bad(why.code(), text)
-                })?;
+                let server = servers::added(args).map_err(mcp_unfit)?;
                 (servers::add(&mut data, server), "added")
             }
+            "mcpServers.edit" => {
+                let key = mcp_own_key_arg(args)?;
+                let server = servers::edited(&data, &key, args).map_err(mcp_unchanged)?;
+                (servers::add(&mut data, server), "edited")
+            }
             "mcpServers.remove" => {
-                let key = key_arg()?;
-                if !key.starts_with("faustian:") {
-                    return Err(refused(
-                        ErrorCode::Refused,
-                        Notice::new(
-                            "mcp_not_own",
-                            json!({"key": key}),
-                            "Only a server added in Faustian is taken away here; turn this one off, or take it out of its own file.",
-                        ),
-                    ));
-                }
+                let key = mcp_own_key_arg(args)?;
                 if !servers::remove(&mut data, &key) {
                     return Ok(json!({"key": key}));
                 }
@@ -6245,10 +6275,50 @@ impl Hub {
         Ok(json!({"key": key}))
     }
 
+    /// The MCP servers' file as a write starts from it ([`crate::mcp::servers::for_write`]); one
+    /// that cannot be read as settings is left as it is (`mcp_file_unreadable {file}`).
+    fn mcp_servers_file(&self) -> Result<Value, HubError> {
+        use crate::mcp::servers;
+        let home = servers_home(places::home().as_deref(), &self.root);
+        let at = servers::Places {
+            home: home.as_deref(),
+            root: &self.root,
+        };
+        servers::for_write(&at, &servers::read_file).map_err(|file| {
+            refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "mcp_file_unreadable",
+                    json!({"file": file.to_string_lossy()}),
+                    format!(
+                        "{} cannot be read as MCP settings, so it is left as it is; mend or move it first.",
+                        file.display()
+                    ),
+                ),
+            )
+        })
+    }
+
     /// `mcpServers.list`: the MCP servers the agents may be given ([`crate::mcp::servers`]),
     /// for the open chats' folders and those asked for, each as [`crate::mcp::servers::row`]
     /// says it (never a key's value). The files are read off the hub's own threads.
     fn mcp_servers_list(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let view = self.mcp_servers_view(args);
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            let answer = view
+                .await
+                .map_err(|e| HubError::new(ErrorCode::Internal, e.to_string()));
+            conn.reply(id, answer);
+        });
+    }
+
+    /// [`Hub::mcp_servers_list`]'s answer, read off the hub's threads (an outside MCP client's
+    /// `list_mcp_servers` too).
+    pub(super) fn mcp_servers_view(
+        &self,
+        args: &Map<String, Value>,
+    ) -> tokio::task::JoinHandle<Value> {
         let mut folders: Vec<String> = self
             .chats
             .lock()
@@ -6267,11 +6337,7 @@ impl Hub {
                 .map(str::to_string),
         );
         let root = self.root.clone();
-        let conn = conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let rows = mcp_servers_rows(&root, &folders);
-            conn.reply(id, Ok(json!({"servers": rows})));
-        });
+        tokio::task::spawn_blocking(move || json!({"servers": mcp_servers_rows(&root, &folders)}))
     }
 
     /// `reach.set {reach?, mayStart?, mayCreateProjects?}`: the user's only. Refused

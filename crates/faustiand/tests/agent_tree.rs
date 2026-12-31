@@ -395,7 +395,9 @@ fn said(a: &Value) -> String {
 /// hub's own socket, where the caller is the owner, a process in an agent's tree only reads.
 /// What else an agent does goes through its team tools, where its rules are; refused here
 /// `agent_tree`, as a CLI and as a window that only read the cookie, whatever the role would
-/// let it. The proven window's ops keep their own refusal (`proven_window_only`). A project it
+/// let it. The proven window's ops keep their own refusal (`proven_window_only`); what the
+/// user's terminal asks the owner for on an owner card (98k3ly) an agent gets `agent_tree` for,
+/// and no card opens. A project it
 /// makes goes as its `create_project` makes one: never the home or Faustian's data, its own
 /// folder yes, made by it (v2's workitems-agents).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -433,6 +435,9 @@ async fn what_an_agent_starts_only_reads_on_the_hubs_socket_and_makes_a_project_
             {"op": "project.create", "args": {"folder": home, "title": "No"}},
             {"op": "project.create",
                 "args": {"folder": folder.join("sub").to_string_lossy(), "title": "Ours"}},
+            {"op": "mcpServers.add", "args": {"name": "x", "command": "x-mcp"}},
+            {"op": "mcpServers.list", "args": {}},
+            {"op": "chat.mcpSet", "args": {"chat": "nope", "key": "faustian::x", "on": false}},
         ]),
     );
     ask(
@@ -477,8 +482,18 @@ async fn what_an_agent_starts_only_reads_on_the_hubs_socket_and_makes_a_project_
             "project_create_home",
             "project_create_data",
             "ok",
+            // What the user's terminal asks the owner for on a card (98k3ly): no card for an
+            // agent, the agent's refusal.
+            "agent_tree",
+            "agent_tree",
+            "agent_tree",
         ],
         "{cli:?}"
+    );
+    assert_eq!(
+        window.call_raw("owner.cards", json!({})).await.unwrap(),
+        json!({"cards": []}),
+        "an agent opens no owner card"
     );
     assert_eq!(cli[1]["code"], "agent_tree");
     let ours = &cli[8]["data"];
@@ -567,6 +582,7 @@ async fn only_the_proven_window_turns_the_tree_check_off_and_then_whose_process_
             {"op": "chat.rename", "args": {"chat": "nope", "nickname": "x"}},
             {"op": "project.create",
                 "args": {"folder": folder.join("sub").to_string_lossy(), "title": "No"}},
+            {"op": "mcpServers.add", "args": {"name": "x", "command": "x-mcp"}},
         ]),
     );
     let r = c
@@ -589,6 +605,8 @@ async fn only_the_proven_window_turns_the_tree_check_off_and_then_whose_process_
     );
     assert_ne!(said(&cli[1]), "agent_tree", "{cli:?}");
     assert_eq!(said(&cli[2]), "project_create_ui_only", "{cli:?}");
+    // Nor does the CLI ask the owner on a card then (98k3ly): unchecked, it may be an agent's.
+    assert_eq!(said(&cli[3]), "proven_window_only", "{cli:?}");
     // The user's terminal too, as before the check.
     match c
         .call_raw(

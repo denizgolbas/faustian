@@ -1385,6 +1385,87 @@ pub struct ChatMcpChanged {
     pub chat: String,
 }
 
+/// Event `owner.card`.
+/// event owner.card (events.subscribe): an owner card opened, may be allowed now (armed, a second after it opened), or ended (98k3ly, plan/19 §3 "Sahip kartı"). The card as owner.cards gives it, and its state; never a key's value. Sent to the proven window only: no agent, no CLI and no other client learns of a card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerCard {
+    pub card: String,
+    /// gone: its asker went, or the proven window did.
+    pub state: OwnerCardState,
+    pub op: String,
+    pub by: OwnerCardBy,
+    pub what: serde_json::Map<String, serde_json::Value>,
+    #[serde(rename = "openedMs")]
+    pub opened_ms: f64,
+    #[serde(rename = "expiresMs")]
+    pub expires_ms: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OwnerCardState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "armed")]
+    Armed,
+    #[serde(rename = "allowed")]
+    Allowed,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "expired")]
+    Expired,
+    #[serde(rename = "gone")]
+    Gone,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl OwnerCardState {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            OwnerCardState::Open => "open",
+            OwnerCardState::Armed => "armed",
+            OwnerCardState::Allowed => "allowed",
+            OwnerCardState::Rejected => "rejected",
+            OwnerCardState::Expired => "expired",
+            OwnerCardState::Gone => "gone",
+            OwnerCardState::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OwnerCardByKind {
+    #[serde(rename = "terminal")]
+    Terminal,
+    #[serde(rename = "client")]
+    Client,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl OwnerCardByKind {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            OwnerCardByKind::Terminal => "terminal",
+            OwnerCardByKind::Client => "client",
+            OwnerCardByKind::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerCardBy {
+    pub kind: OwnerCardByKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// Event `term.list`.
 /// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename, to a name it did not have), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2535,6 +2616,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("reach.changed", "ReachChanged"),
     ("mcpServers.changed", "McpServersChanged"),
     ("chat.mcpChanged", "ChatMcpChanged"),
+    ("owner.card", "OwnerCard"),
     ("term.list", "TermList"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),
