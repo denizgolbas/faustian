@@ -251,6 +251,18 @@ fn the_op_table_is_complete() {
             o.description
         );
     }
+    // Every op granted `ui` alone is the proven window's too (plan/19 §3; 3d: the terminals and
+    // the editor's claims among them), and says so; crates/faustiand/tests/proven_window.rs
+    // calls each.
+    for o in faustian_proto::OPS.iter().filter(|o| o.grant == "ui") {
+        assert!(
+            o.description.contains("proven_window_only")
+                && o.description.contains("the window that started the hub"),
+            "{}: {}",
+            o.name,
+            o.description
+        );
+    }
     // Only the app takes a project off the list, its files kept (dvvkc0).
     let forget = op("project.forget").unwrap();
     assert!(forget.tool.is_none() && !forget.agents);

@@ -73,6 +73,9 @@ pub struct AgentSpec {
     /// The adapter was taken from v2's install (`~/.faustian/adapters`, read only): shown once
     /// with its own code, the agent runs anyway; `None` otherwise.
     pub adapter_fallback: Option<AdapterFallback>,
+    /// Linux: the `cgroup.procs` of the cgroup the agent's process goes into before it runs
+    /// anything (o29j8t: the hub knows its processes by it). The start fails when it cannot.
+    pub cgroup: Option<PathBuf>,
 }
 
 /// The adapter taken from v2's install, read only ([`AgentSpec::adapter_fallback`]).
@@ -109,6 +112,7 @@ impl AgentSpec {
             notes: Vec::new(),
             version: None,
             adapter_fallback: None,
+            cgroup: None,
         }
     }
 }

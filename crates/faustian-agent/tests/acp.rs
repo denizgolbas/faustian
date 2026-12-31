@@ -381,6 +381,20 @@ fn text_of(events: &[AgentEvent]) -> String {
 
 // ------------------------------------------------------------------ tests
 
+/// Linux (o29j8t): an agent given a cgroup writes itself into it before it runs anything; one
+/// whose cgroup cannot be written does not start, rather than run outside it.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_agent_whose_cgroup_cannot_be_written_does_not_start() {
+    let mut s = spec(false);
+    s.cgroup = Some("/nonexistent-o29j8t/cgroup.procs".into());
+    let started = Agent::start(s, PermissionPolicy::Reject).await;
+    let Err(AgentError::Spawn(e)) = started else {
+        panic!("started, or failed otherwise");
+    };
+    assert_eq!(e.kind(), std::io::ErrorKind::NotFound, "{e}");
+}
+
 /// Claude's adapter says who its process is signed in as (`_auth/status_update`): an `Auth`
 /// event with its kind and label only (no e-mail); one with no kind is none.
 #[tokio::test]

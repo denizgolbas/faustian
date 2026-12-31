@@ -9,8 +9,11 @@ description = "srgfc4 (Ü0 scope): the hub process. Life cycle from faustian-hub
 [features]
 # TEST ONLY: `FAUSTIAN_TEST_GENUINE=<pid,…>` makes those processes "the app" to the hub's
 # verifier (faustian_hub_wire::verify::Fixed), so a test can see a fresh window's key given and
-# look for it where it must not be. A shipped build leaves it off and the variable does nothing.
-test-verifier = []
+# look for it where it must not be; `FAUSTIAN_TEST_GENUINE=hub-exe` makes every process that runs
+# the hub's own executable the app (verify::SameExe), as a signed install's verifier would, for a
+# test build of the app (its `automation`). A shipped build leaves it off: it has neither the
+# variable nor the code.
+test-verifier = ["faustian-hub-wire/test-verifier"]
 
 [[bin]]
 name = "faustiand"
@@ -60,9 +63,21 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The hub's own cgroup (o29j8t, tree.rs): systemd's user manager is asked for it on the session
+# bus. zbus 6.10 (RUSTSEC-2026-0740 fixed) is in Cargo.lock already, by GPUI's Linux platform.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "6.10", default-features = false, features = ["tokio"] }
+
 [target.'cfg(windows)'.dependencies]
-# The hub's stdin after the window's key was read on it (daemon::stdin_to_null).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+# The hub's stdin after the window's key was read on it (daemon::stdin_to_null); the hidden
+# window the end of the session reaches (session_end, yhlmru).
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 tempfile = "3"
@@ -71,5 +86,9 @@ tokio = { version = "1", features = ["test-util"] }
 
 # The terminal tests end a failed test's hub (tests/term.rs HubGuard).
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
 

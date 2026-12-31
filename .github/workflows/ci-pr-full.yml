@@ -92,6 +92,11 @@ jobs:
           sudo apt-get install -yq --no-install-recommends \
             libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
             xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+      # The hub takes a cgroup of its own from the user's systemd (o29j8t, faustiand's tree.rs);
+      # a runner has none until linger starts it. tests/agent_tree.rs requires that way on CI.
+      - name: Linux user session for the hub's cgroup (systemd --user, linger)
+        if: runner.os == 'Linux'
+        run: ci/user-session.sh
       # The Windows runner's screen is 1024 x 768: the app's window tests ask for a 1280 x 800
       # window, which does not fit it ("the shell page did not get the window's 1280 px"). The
       # same step as faustian-app.yml's windows job: a refusal is said and the job goes on.
@@ -277,6 +282,11 @@ jobs:
           sudo apt-get install -yq --no-install-recommends \
             libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
             xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+      # The hub takes a cgroup of its own from the user's systemd (o29j8t, faustiand's tree.rs);
+      # a runner has none until linger starts it. tests/agent_tree.rs requires that way on CI.
+      - name: Linux user session for the hub's cgroup (systemd --user, linger)
+        if: steps.tests.outputs.filter != ''
+        run: ci/user-session.sh
       - name: stress, plain then with every core busy
         if: steps.tests.outputs.filter != ''
         env:

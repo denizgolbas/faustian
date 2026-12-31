@@ -261,7 +261,7 @@ fn reset(snapshot: &Value) -> Option<Envelope> {
 /// `term.state` for a terminal that did not open, with why when the hub said a reason the page
 /// words: `sign_in_no_claude` (no Claude Code to sign in with) and the command that installs it;
 /// `sign_in_no_program` (no program of another tool) and the tool's name, and the one whose
-/// program it runs on.
+/// program it runs on; `proven_window_only` (this window did not start the hub, plan/19 3d).
 fn failed(e: &LinkError) -> Envelope {
     let mut b = json!({ "state": "failed" });
     let LinkError::Hub {
@@ -279,6 +279,7 @@ fn failed(e: &LinkError) -> Envelope {
                 b["command"] = json!(command);
             }
         }
+        Some("proven_window_only") => b["why"] = json!("proven_window_only"),
         Some("sign_in_no_program") => {
             if let Some(tool) = cut(&detail["args"]["name"], 64) {
                 b["why"] = json!("sign_in_no_program");
@@ -1299,6 +1300,11 @@ mod tests {
             failed(&refused("sign_in_no_program", deepseek)).b.unwrap(),
             json!({"state": "failed", "why": "sign_in_no_program", "tool": "DeepSeek",
                    "via": "OpenCode"})
+        );
+        // This window did not start the hub (plan/19 3d): why, for the drawer to say it.
+        assert_eq!(
+            failed(&refused("proven_window_only", json!({}))).b.unwrap(),
+            json!({"state": "failed", "why": "proven_window_only"})
         );
         assert_eq!(
             failed(&LinkError::Timeout("slow".into())).b.unwrap(),

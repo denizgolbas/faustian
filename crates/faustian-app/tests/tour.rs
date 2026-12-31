@@ -1919,11 +1919,14 @@ fn team_tour(w: &Words) {
         let name = d.shell(
             "return document.querySelector('#root .inbox .list > .it.on').getAttribute('aria-label');",
         )?;
+        // Its avatar's letters first, then its name: what the row shows, in its order (WCAG
+        // 2.5.3, label in name; mciqm9).
         assert!(
-            name.as_str()
-                .is_some_and(|n| n.starts_with(&format!("{c3}, "))
-                    && n.contains(sh(w.lang, "Sohbet 1 başlattı"))
-                    && !n.contains('↳')),
+            name.as_str().is_some_and(|n| n
+                .split_once(", ")
+                .is_some_and(|(_, rest)| rest.starts_with(&format!("{c3}, ")))
+                && n.contains(sh(w.lang, "Sohbet 1 başlattı"))
+                && !n.contains('↳')),
             "{name}"
         );
         text_in(d, "chat", "#log > .notice", w.started)?;

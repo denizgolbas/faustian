@@ -6025,7 +6025,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's MCP sign-in card only"),
-        description: "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page is gone (its agent ended, or the hub started again) is expired: state expired, no url; the card says to try again with /mcp. No such card: NOT_FOUND; one answered already: CONFLICT.",
+        description: "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page is gone (its agent ended, or the hub started again) is expired: state expired, no url; the card says to try again with /mcp. No such card: NOT_FOUND; one answered already: CONFLICT. Only the window that started the hub (the proven window) may answer it: any other connection, a ui without the window's key too, is refused proven_window_only (plan/19 §3, 3b).",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The sign-in card's id." },
@@ -9028,7 +9028,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: Some("changes"),
         cli: Cli::None("internal: sent by the app for its open buffers"),
-        description: "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes.",
+        description: "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "paths", kind: "array", required: true, cli: false, description: "The files." },
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
@@ -9050,7 +9050,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: Some("changes"),
         cli: Cli::None("internal: sent by the app when buffers close"),
-        description: "The app closed these buffers: decisions on the paths go through a lease again.",
+        description: "The app closed these buffers: decisions on the paths go through a lease again. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "paths", kind: "array", required: true, cli: false, description: "The files." },
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
@@ -9072,7 +9072,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Start a terminal in the hub (HUB-33): the user's login shell, or cmd with args, on a PTY (ConPTY on Windows), in cwd (the home by default). It runs as long as the hub, whether or not a window watches: the app can close and open again. The environment is the hub's with the user's program folders on PATH (an app started from the desktop gets a short one), without Faustian's own variables, plus env.",
+        description: "Start a terminal in the hub (HUB-33): the user's login shell, or cmd with args, on a PTY (ConPTY on Windows), in cwd (the home by default). It runs as long as the hub, whether or not a window watches: the app can close and open again. The environment is the hub's with the user's program folders on PATH (an app started from the desktop gets a short one), without Faustian's own variables, plus env. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "cmd", kind: "string", required: false, cli: false, description: "The program; the user's login shell when absent." },
             ArgInfo { name: "args", kind: "array", required: false, cli: false, description: "" },
@@ -9101,7 +9101,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "The hub's terminals, open or ended (an ended one stays until term.close).",
+        description: "The hub's terminals, open or ended (an ended one stays until term.close). Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[],
         has_data: true,
     },
@@ -9120,7 +9120,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Watch a terminal: the result has where to start (a snapshot, or with since the bytes missed while they are still in its 8 MB ring), then term.output events carry its output in order (binary frames on a framed connection), term.gap a fresh snapshot when the watcher fell more than 2 MB behind, term.exit how it ended. Each event's seq is the output offset it reaches, so a reconnect resumes with since = the last seq. The hub answers the program's terminal queries itself: a watcher's emulator must not.",
+        description: "Watch a terminal: the result has where to start (a snapshot, or with since the bytes missed while they are still in its 8 MB ring), then term.output events carry its output in order (binary frames on a framed connection), term.gap a fresh snapshot when the watcher fell more than 2 MB behind, term.exit how it ended. Each event's seq is the output offset it reaches, so a reconnect resumes with since = the last seq. The hub answers the program's terminal queries itself: a watcher's emulator must not. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume from this output offset." },
@@ -9142,7 +9142,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Stop watching (term.subscribe); the terminal goes on.",
+        description: "Stop watching (term.subscribe); the terminal goes on. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "sub", kind: "string", required: true, cli: false, description: "" },
         ],
@@ -9163,7 +9163,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Type into a terminal: keys or pasted text, as the emulator gives them.",
+        description: "Type into a terminal: keys or pasted text, as the emulator gives them. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "data", kind: "string", required: true, cli: false, description: "" },
@@ -9185,7 +9185,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Change a terminal's size; with several watchers the last one wins.",
+        description: "Change a terminal's size; with several watchers the last one wins. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
@@ -9208,7 +9208,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list.",
+        description: "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
         ],
@@ -9229,7 +9229,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel (its Run again); the CLI's term commands come with HUB-36"),
-        description: "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND.",
+        description: "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "cols", kind: "integer", required: false, cli: false, description: "" },
@@ -9252,7 +9252,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"),
-        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "title", kind: "string", required: true, cli: false, description: "The new name; empty for the one it was opened with." },
