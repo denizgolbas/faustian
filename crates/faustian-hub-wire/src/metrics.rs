@@ -14,15 +14,14 @@
 //!                  "bytesIn": 210, "msgsIn": 3, "droppedIn": 0,
 //!                  "bytesOut": 5242880, "piecesOut": 21, "msgsOut": 4, "chunkedOut": 1 } ],
 //!   "totals": { "clients": 1, "queueBytes": 1048576 },
-//!   "tree": "cgroup", "treeReason": null, "treeCheck": true,
+//!   "tree": "cgroup", "treeReason": null,
 //!   "closed": [ { "id": "c2", "role": "cli", "name": "…", "code": "TOO_SLOW", "connectedMs": 31000 } ] }
 //! ```
 //!
 //! `origin` is where the client's process is in the hub's process tree (`user`, `agent`,
 //! `unknown`; null until the hub said it) and `agentOf` the chat of that agent (o29j8t). `tree`
-//! is how the hub tells it, `treeReason` why not by cgroup where it could, and `treeCheck` whether
-//! that decides a connection's rules (`agents.treeCheck`; the hub's own notes, `Server::note`;
-//! none where it has no way).
+//! is how the hub tells it, and `treeReason` why not by cgroup where it could (the hub's own notes,
+//! `Server::note`; none where it has no way).
 //!
 //! `queueBytes` counts queued and in-flight bytes (what the cap is compared with). Subscriptions,
 //! credits and per-chat items are not here: they belong to the items that bring subscriptions
