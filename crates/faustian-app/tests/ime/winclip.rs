@@ -104,6 +104,10 @@ pub struct Keys;
 
 impl Keys {
     pub fn press(&self, k: Key) -> Result<(), String> {
+        super::winkeys::traced(&format!("{k:?}"), || self.press_untraced(k))
+    }
+
+    fn press_untraced(&self, k: Key) -> Result<(), String> {
         match k {
             Key::Ctrl(c) if c.is_ascii_alphabetic() => chord(
                 VIRTUAL_KEY(c.to_ascii_uppercase() as u16),

@@ -142,7 +142,23 @@ static TRACE_LEFT: AtomicU32 = AtomicU32::new(0);
 /// Scratch trace (0f6oi8): the next Pauses (and language requests) written, from GPUI's field's
 /// start.
 pub fn trace_next_pauses() {
-    TRACE_LEFT.store(4, Ordering::Relaxed);
+    TRACE_LEFT.store(8, Ordering::Relaxed);
+}
+
+/// Scratch trace (qlbceb): a clipboard cell's key, written before and after it is sent while the
+/// trace's budget lasts.
+pub fn traced(what: &str, press: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    let trace = TRACE_LEFT
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+        .is_ok();
+    if trace {
+        eprintln!("harness {what}: before, {}", front_and_focus());
+    }
+    let sent = press();
+    if trace {
+        eprintln!("harness {what}: sent, {}", front_and_focus());
+    }
+    sent
 }
 
 /// Scratch trace (0f6oi8): the performance counter in ms, as the field writes it.
