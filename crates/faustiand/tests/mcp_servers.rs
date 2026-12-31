@@ -402,6 +402,45 @@ async fn refusal(c: &HubClient, op: &str, args: Value) -> String {
     }
 }
 
+/// The next `owner.card` in `state`: its data.
+async fn card(events: &mut EventStream, state: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let StreamItem::Event(ev) = events.next().await.expect("the stream goes on")
+                && ev.event == "owner.card"
+                && ev.data["state"] == state
+            {
+                return Value::Object(ev.data);
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("owner.card {state} in time"))
+}
+
+/// What the user's terminal asks for it asks the owner on an owner card (98k3ly): the card
+/// comes to the window (`events`, the window's), which rejects it; the terminal's refusal.
+async fn rejected_on_card(
+    cli: &HubClient,
+    app: &HubClient,
+    events: &mut EventStream,
+    op: &str,
+    args: Value,
+) -> String {
+    let answered = async {
+        let open = card(events, "open").await;
+        assert_eq!(open["op"], op);
+        assert_eq!(open["by"], json!({"kind": "terminal"}));
+        app.call_raw(
+            "owner.answer",
+            json!({"card": open["card"], "allow": false}),
+        )
+        .await
+        .unwrap();
+    };
+    tokio::join!(refusal(cli, op, args), answered).0
+}
+
 /// The servers mcpServers.list gives, by key.
 async fn listed(c: &HubClient) -> Value {
     c.call_raw("mcpServers.list", json!({})).await.unwrap()
@@ -453,7 +492,8 @@ async fn the_window_alone_turns_adds_and_removes_servers_and_no_key_comes_back()
     let mine = json!({"name": "mine", "type": "http", "url": "https://mine.example/mcp",
         "headers": [{"name": "Authorization", "value": KEYS[0]}]});
 
-    // Not the CLI's, nor a window's that did not start the hub: the proven window's only.
+    // Not a window's that did not start the hub: the proven window's only. The CLI asks the
+    // owner on a card, and the window rejects it here.
     for (op, args) in [
         (
             "mcpServers.set",
@@ -462,13 +502,16 @@ async fn the_window_alone_turns_adds_and_removes_servers_and_no_key_comes_back()
         ("mcpServers.add", mine.clone()),
         ("mcpServers.remove", json!({"key": "faustian::old"})),
     ] {
-        for (who, c) in [("the CLI", &cli), ("a ui with no window key", &unproven)] {
-            assert_eq!(
-                refusal(c, op, args.clone()).await,
-                "proven_window_only",
-                "{op}, {who}"
-            );
-        }
+        assert_eq!(
+            refusal(&unproven, op, args.clone()).await,
+            "proven_window_only",
+            "{op}, a ui with no window key"
+        );
+        assert_eq!(
+            rejected_on_card(&cli, &app, &mut events, op, args).await,
+            "owner_card_rejected",
+            "{op}, the CLI"
+        );
     }
     let own = root.path().join("mcp.json");
     assert!(!own.exists(), "nothing written for a refused change");
@@ -709,8 +752,8 @@ async fn a_chat_turns_a_server_off_for_itself_or_is_given_one_kept_for_the_chats
     // "solo" goes only to the chats it is given to: given to none by itself.
     let only = json!({"key": "faustian::solo", "onlyChats": true});
     assert_eq!(
-        refusal(&cli, "mcpServers.set", only.clone()).await,
-        "proven_window_only"
+        rejected_on_card(&cli, &app, &mut events, "mcpServers.set", only.clone()).await,
+        "owner_card_rejected"
     );
     app.call_raw("mcpServers.set", only).await.unwrap();
     assert_eq!(changed(&mut events).await, json!({"key": "faustian::solo"}));
@@ -754,11 +797,11 @@ async fn a_chat_turns_a_server_off_for_itself_or_is_given_one_kept_for_the_chats
     );
     assert_eq!(seen_row(&seen, "builtin::faustian")["running"], true);
 
-    // The proven window's only; a key that is not a server's is refused.
+    // The proven window's, or the owner's on a card; a key that is not a server's is refused.
     let off = json!({"chat": chat, "key": "faustian::own", "on": false});
     assert_eq!(
-        refusal(&cli, "chat.mcpSet", off.clone()).await,
-        "proven_window_only"
+        rejected_on_card(&cli, &app, &mut events, "chat.mcpSet", off.clone()).await,
+        "owner_card_rejected"
     );
     assert_eq!(
         refusal(
@@ -1019,4 +1062,135 @@ async fn an_agent_that_cannot_take_up_its_session_keeps_its_servers_and_says_why
     assert_eq!((&own["on"], &own["running"]), (&json!(true), &json!(true)));
     assert_eq!(seen["pending"], false);
     stop(app, &root).await;
+}
+
+/// 98k3ly box 5: what only the owner allows, asked for from the user's terminal, waits for the
+/// owner on an owner card in the window that started the hub (plan/19 §3 "Sahip kartı"). The card
+/// says who asked and what it would do, never a key's value; only that window answers it, an
+/// allow once it is armed; one asker has one card open; with the window gone there is none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_users_terminal_asks_the_owner_on_a_card_that_only_the_window_answers() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let mut first = opts(&root, faustian_proto::Role::Cli);
+    let key = window::key_for(&mut first);
+    let cli = HubClient::connect(first).await.unwrap();
+    let app = HubClient::connect(window::window(opts(&root, faustian_proto::Role::Ui), &key))
+        .await
+        .unwrap();
+    let cli2 = HubClient::connect(opts(&root, faustian_proto::Role::Cli))
+        .await
+        .unwrap();
+    let unproven = HubClient::connect(opts(&root, faustian_proto::Role::Ui))
+        .await
+        .unwrap();
+    let (_, mut events) = app
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+    let mut said = Vec::new();
+    let mine = json!({"name": "mine", "command": "mine-mcp", "args": ["--api-key", KEYS[4]],
+        "env": [{"name": "TOKEN", "value": KEYS[0]}]});
+
+    let window = async {
+        // The card: who asked, and what it would add with its key's value hidden.
+        let open = card(&mut events, "open").await;
+        said.push(open.to_string());
+        assert_eq!(open["op"], "mcpServers.add");
+        assert_eq!(open["by"], json!({"kind": "terminal"}));
+        assert_eq!(open["what"]["name"], "mine");
+        assert_eq!(open["what"]["envKeys"], json!(["TOKEN"]));
+        assert_eq!(open["what"]["target"], "mine-mcp --api-key ••••");
+        let id = open["card"].clone();
+        // One card at a time for the terminal: its other connection is told one waits.
+        assert_eq!(
+            refusal(
+                &cli2,
+                "mcpServers.set",
+                json!({"key": "faustian::mine", "enabled": false})
+            )
+            .await,
+            "owner_card_pending"
+        );
+        // Neither the CLI nor a window that did not start the hub sees or answers it.
+        for c in [&cli2, &unproven] {
+            assert_eq!(
+                refusal(c, "owner.cards", json!({})).await,
+                "proven_window_only"
+            );
+            assert_eq!(
+                refusal(c, "owner.answer", json!({"card": id, "allow": true})).await,
+                "proven_window_only"
+            );
+        }
+        let cards = app.call_raw("owner.cards", json!({})).await.unwrap();
+        said.push(cards.to_string());
+        assert_eq!(cards["cards"][0]["card"], id);
+        // Allowed once it may be.
+        card(&mut events, "armed").await;
+        assert_eq!(
+            app.call_raw("owner.answer", json!({"card": id, "allow": true}))
+                .await
+                .unwrap(),
+            json!({"card": id, "allowed": true})
+        );
+        said.push(card(&mut events, "allowed").await.to_string());
+    };
+    let (asked, ()) = tokio::join!(cli.call_raw("mcpServers.add", mine), window);
+    assert_eq!(asked.unwrap(), json!({"key": "faustian::mine"}));
+    assert_eq!(changed(&mut events).await, json!({"key": "faustian::mine"}));
+    let list = listed(&app).await;
+    said.push(list.to_string());
+    assert_eq!(
+        row(&list, "faustian::mine").unwrap()["envKeys"],
+        json!(["TOKEN"])
+    );
+    let file = std::fs::read_to_string(root.path().join("mcp.json")).unwrap();
+    assert!(file.contains(KEYS[0]), "the value in the file alone");
+
+    // Changed in place: a variable named is set, the others keep their values, one is taken
+    // away by name.
+    app.call_raw(
+        "mcpServers.edit",
+        json!({"key": "faustian::mine", "env": [{"name": "MODE", "value": "fast"}]}),
+    )
+    .await
+    .unwrap();
+    let file: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.path().join("mcp.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        file["servers"][0]["env"],
+        json!({"MODE": "fast", "TOKEN": KEYS[0]})
+    );
+    app.call_raw(
+        "mcpServers.edit",
+        json!({"key": "faustian::mine", "unsetEnv": ["TOKEN"]}),
+    )
+    .await
+    .unwrap();
+    let file = std::fs::read_to_string(root.path().join("mcp.json")).unwrap();
+    assert!(!file.contains(KEYS[0]), "taken away");
+
+    // The window goes while a card waits: the terminal is told, and no card opens after it.
+    let window_goes = async {
+        card(&mut events, "open").await;
+        app.close().await;
+    };
+    let remove = json!({"key": "faustian::mine"});
+    let (gone, ()) = tokio::join!(
+        refusal(&cli, "mcpServers.remove", remove.clone()),
+        window_goes
+    );
+    assert_eq!(gone, "owner_card_no_window");
+    assert_eq!(
+        refusal(&cli, "mcpServers.remove", remove).await,
+        "owner_card_no_window"
+    );
+    for s in &said {
+        for k in KEYS {
+            assert!(!s.contains(k), "{k} in {s}");
+        }
+    }
+    log_has_only_names(&root, "faustiand: mcp server added: faustian::mine");
 }

@@ -249,8 +249,9 @@ pub enum Gate<'a> {
 
 /// The agent's rules on the hub's own socket (o29j8t): for the user (or with the check off)
 /// every call goes on; for an agent's process, or one not told, only reads do
-/// ([`agent_may_here`]), the proven window's ops meet their own refusal, an agent's
-/// `project.create` goes its tool's way, and everything else is refused: an agent does it with
+/// ([`agent_may_here`]), the proven window's ops meet their own refusal ([`window_op`]; an op
+/// asked for on an owner card is none of them), an agent's `project.create` goes its tool's
+/// way, and everything else is refused: an agent does it with
 /// its team tools, where its rules are, or not at all. An agent stops no hub (`hub.stop` is no
 /// op of the table's).
 pub fn gate<'a>(
@@ -271,6 +272,9 @@ pub fn gate<'a>(
 /// `ui` ops of the table (`tests/proven_window.rs` scans them), an item's decisions, and the
 /// ones whose handler asks for the proven window first. A limit is not here: only its
 /// loosening is the window's, and an agent sets none on this socket (its way is `set_limit`).
+/// Nor is an op the owner allows on an owner card ([`crate::hub::CARD_OPS`], 98k3ly): the user's
+/// terminal asks for it there, so an agent's process is refused it as any other (`agent_tree`)
+/// and opens no card.
 pub fn window_op(op: &str, args: &serde_json::Map<String, serde_json::Value>) -> bool {
     use serde_json::Value;
     let ui = faustian_proto::OPS
@@ -279,8 +283,12 @@ pub fn window_op(op: &str, args: &serde_json::Map<String, serde_json::Value>) ->
     let auto = op == "chat.setOption"
         && (args.contains_key("autoApprove")
             || args.get("option").and_then(Value::as_str) == Some("autoApprove"));
-    ui || auto
-        || crate::hub::owner_decision(op, args)
+    !crate::hub::CARD_OPS.contains(&op) && (ui || auto || window_named(op, args))
+}
+
+/// [`window_op`]'s ops by name (and an item's decisions by their arguments).
+fn window_named(op: &str, args: &serde_json::Map<String, serde_json::Value>) -> bool {
+    crate::hub::owner_decision(op, args)
         || matches!(
             op,
             "item.answer"
@@ -290,13 +298,11 @@ pub fn window_op(op: &str, args: &serde_json::Map<String, serde_json::Value>) ->
                 | "accounts.signIn"
                 | "chat.autoApprove"
                 | "chat.signin"
-                | "chat.mcpSet"
                 | "editor.claim"
                 | "editor.release"
         )
         || op.starts_with("term.")
         || op.starts_with("mcpClients.")
-        || (op.starts_with("mcpServers.") && op != "mcpServers.list")
 }
 
 /// Whether an agent's (or an unknown) connection may call `op` on the hub's own socket: an op
@@ -1225,5 +1231,22 @@ mod tests {
             }
         }
         assert!(team_refuses > 0 && own_way > 0);
+    }
+
+    /// 98k3ly: what the user's terminal asks the owner for on an owner card is no proven-window
+    /// op, so an agent's process, or one not told, gets the agent's refusal and opens no card;
+    /// the user's goes on (to the card), the gate unchecked too.
+    #[test]
+    fn an_op_asked_on_an_owner_card_is_refused_to_an_agents_process_and_opens_no_card() {
+        let none = serde_json::Map::new();
+        for op in crate::hub::CARD_OPS {
+            assert!(!window_op(op, &none), "{op}");
+            for rules in [Rules::Agent(Some("c")), Rules::Agent(None), Rules::Unknown] {
+                assert_eq!(gate(rules, op, &none), Gate::Refuse, "{op} {rules:?}");
+            }
+            for rules in [Rules::User, Rules::Unchecked] {
+                assert_eq!(gate(rules, op, &none), Gate::Pass, "{op} {rules:?}");
+            }
+        }
     }
 }

@@ -120,6 +120,32 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - `agents.treeCheck`'i kapatmak gevşetmedir, yalnız kanıtlı pencere yapar. Kapalıyken davranış kontrolden önceki gibidir: yalnız bağlantının rolü belirler, terminal proje yapamaz (`project_create_ui_only`). `hub.metrics`'te `treeCheck`, `whoami`'de `checked` yazar.
   - Kapı zincir yolunda da (`tree: chain`, `treeReason` dolu ya da macOS) zincirin cevabıyla çalışır.
 
+### Sahip kartı (98k3ly)
+
+Yalnız sahibin izin verdiği bir işi kanıtlı pencere dışından isteyen, işi hemen yaptıramaz; sahibe kanıtlı pencerede bir kart açılır (`hub/owner.rs`). Kart hub düzeyindedir, bir sohbete bağlı değildir. Bugün MCP sunucularının değişiklikleri kullanır; §3c'deki terminalden gevşetme ve z0a793'teki CLI'dan madde kararları da aynı kartı kullanacak.
+
+- **Kartlı işler:** `mcpServers.add`, `mcpServers.edit`, `mcpServers.set`, `mcpServers.remove`, `chat.mcpSet`. İzinleri `mcpServers`'tır (ajanlara hiç verilmez). Kanıtlı pencere bunları eskisi gibi hemen yapar.
+- **Kim kart açar:**
+  - Kullanıcının terminali: hub soketinde `cli` rolü, süreci kullanıcının ve `agents.treeCheck` açık.
+  - `mcpServers` izni olan dış MCP istemcisi. İzin varsayılan kapalıdır. Açmak `mcpClients.update` ile olur, o da yalnız kanıtlı pencerenin işidir. İzinli istemci yine kart alır.
+- **Kim açamaz:**
+  - Ajanın süreci ya da süreci belirlenemeyen bağlantı: `agent_tree` / `origin_unknown`, kart açılmaz. Ajan sahibe kart yağdırıp onay koparamaz. Bu işlemler kartlı olduğundan ajanın sürecine artık `proven_window_only` değil, ajan reddi gider.
+  - Kanıtsız pencere ve `agents.treeCheck` kapalıyken CLI: `proven_window_only`. Kontrol kapalıyken CLI'ın ajanın olup olmadığı bilinmez, bu yüzden kart da açılmaz.
+- **Kartta yazanlar:** kim istedi (`by: {kind: terminal}` ya da `{kind: client, name}`), işlem ve ne yapacağı (`what`): anahtarlar, adlar ve anahtar gibi görünen yeri gizlenmiş hedef. Değer hiçbir zaman yazmaz. Kart yalnız kanıtlı pencereye gider (`owner.card` olayı, `owner.cards`).
+- **Cevap:** kartı yalnız kanıtlı pencere cevaplar (`owner.answer`). CLI, kanıtsız pencere ve dış istemci `proven_window_only` alır.
+  - Kart açıldıktan sonraki ilk 1 saniyede gelen onay sayılmaz (`owner_card_not_armed`), kart açık kalır. `owner.card` kartın onaylanabilir olduğunu `armed` ile söyler; pencere düğmeyi o zaman açar. Başka bir şeye gelen tıklama kartı onaylamaz.
+  - Onaylanırsa iş istendiği gibi, o anki değerlerle yeniden denetlenip yapılır; isteyen cevabını alır.
+  - Ret `owner_card_rejected`. 2 dakika cevapsızlık `owner_card_expired`. Kanıtlı pencere açık değilse kart açılmaz, açıkken pencere giderse kart biter: `owner_card_no_window`. İsteyen terminal bağlantısını kapatırsa kart da gider.
+- **Tek kart:** her isteyenin (kullanıcının terminali bir isteyendir, her dış istemci ayrı bir isteyendir) aynı anda tek açık kartı olur. İkinci istek `owner_card_pending` alır.
+- **Düzenleme:** `mcpServers.edit` yalnız Faustian'da eklenmiş sunucuyu yerinde değiştirir. Verilen ayarlanır, verilmeyen kalır. Adı verilmeyen env ve header değeri eskisi olarak kalır (değerler hiç geri okunamaz). `unsetEnv` ve `unsetHeaders` adıyla siler.
+- **Okuma:** `mcpServers.list` ve `chat.mcp` dış istemciye `read` izniyle açıktır (`list_mcp_servers`, `list_chat_mcp_servers`). Ajana açık değildir. Satırlarda değer yoktur.
+- **CLI sözcükleri** (`faustian mcp list/add/edit/remove/enable/disable`, `faustian chat mcp`) CLI çekirdeğiyle (egt6g1) gelir. Bugünkü testler `cli` rolündeki bağlantıyla koşar.
+- **Testler:**
+  - `hub::owner` birim testleri: erken onay, 1 saniyede kurulma, tek kart, 2 dakika, pencerenin gitmesi; saat durdurularak.
+  - `mcp_servers.rs`: terminalin kartı, yalnız pencerenin cevabı, düzenleme ve pencerenin gitmesi.
+  - `mcp_clients.rs`: dış istemci izinle ve kartla değiştirir, okumada değer yok.
+  - `agent_tree.rs`: ajanın süreci `agent_tree` alır ve kart açılmaz; kontrol kapalıyken CLI `proven_window_only` alır.
+
 ## 4. Bilinen sınırlar (şimdilik çözülmüyor)
 
 - **Reddi kapı denetlemez:** Kanıtsız bir istemci bekleyen izin sorularını reddedebilir. Bu bir izin vermez, ama ajanın işini durdurabilir. Bilerek seçildi (3b): ret ajana bir şey yaptırmaz ve `faustiand ask` de kendiliğinden reddeder.

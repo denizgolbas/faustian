@@ -38,11 +38,11 @@ fn wants(kinds: Option<&[String]>, event: &str) -> bool {
 }
 
 /// Whether a connection of `role` (`proven`: the proven window, plan/19 §3) gets `event`: the
-/// terminals' only the proven window, as the `term.*` ops are only its (an agent subscribing to
+/// terminals' and the owner cards' (`owner.card`, 98k3ly) only the proven window, as the `term.*` ops are only its (an agent subscribing to
 /// every event learns of no terminal, nor does a `ui` without the window's key, 3d);
 /// `projects.created`, the notice that tells the user (v2's `projectByAgent`), a window only.
 fn may_see(role: Role, proven: bool, event: &str) -> bool {
-    if event.starts_with("term.") {
+    if event.starts_with("term.") || event.starts_with("owner.") {
         return role == Role::Ui && proven;
     }
     event != "projects.created" || role == Role::Ui
@@ -164,6 +164,12 @@ impl Events {
         self.push("mcpServers.changed", data);
     }
 
+    /// An owner card opened, may be allowed now, or ended (`owner.card`, [`crate::hub`]'s
+    /// owner cards): the card and its state, never a key's value. The proven window's only.
+    pub fn owner_card(&mut self, data: Map<String, Value>) {
+        self.push("owner.card", data);
+    }
+
     /// Chat `key`'s own MCP choices changed (`chat.mcpSet`): `{chat}` only. What its session
     /// runs comes in its own deltas (its state, its MCP line, its sign-in cards).
     pub fn chat_mcp(&mut self, key: &str) {
@@ -281,6 +287,19 @@ mod tests {
             for proven in [false, true] {
                 assert_eq!(
                     may_see(role, proven, "term.list"),
+                    role == Role::Ui && proven,
+                    "{role:?} proven {proven}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_proven_window_hears_of_an_owner_card() {
+        for role in [Role::Ui, Role::Cli, Role::Client, Role::Mcp, Role::Runner] {
+            for proven in [false, true] {
+                assert_eq!(
+                    may_see(role, proven, "owner.card"),
                     role == Role::Ui && proven,
                     "{role:?} proven {proven}"
                 );
