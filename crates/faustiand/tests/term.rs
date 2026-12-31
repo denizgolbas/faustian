@@ -1399,7 +1399,11 @@ async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
     let chat = r["chat"].as_str().unwrap().to_string();
 
     // "sleep 30" began last and has not ended: the tab says it, and that it is busy with it.
-    let row = agent_row(&app, &chat, |r| r["busy"] == true).await;
+    // Busy from its first tool call on; the third one running means the first two are shown.
+    let row = agent_row(&app, &chat, |r| {
+        r["busy"] == true && r["program"] == "sleep"
+    })
+    .await;
     assert_eq!(
         (
             &row["program"],
@@ -1508,7 +1512,10 @@ async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
     app.call_raw("chat.send", json!({"chat": chat, "text": "run-term"}))
         .await
         .unwrap();
-    let again = agent_row(&app, &chat, |r| r["busy"] == true).await;
+    let again = agent_row(&app, &chat, |r| {
+        r["busy"] == true && r["program"] == "sleep"
+    })
+    .await;
     let term_again = again["term"].as_str().unwrap().to_string();
     assert_ne!(term_again, term, "a new one");
     let (first, _events) = app
