@@ -611,3 +611,72 @@ async fn only_the_proven_window_turns_the_tree_check_off_and_then_whose_process_
     assert_eq!(m["treeCheck"], true);
     c.call_raw("hub.stop", json!({})).await.ok();
 }
+
+/// Every op of the table, called by a process an agent left (as the CLI, with no arguments),
+/// meets what the gate says of it (`faustiand::tree::gate`): a read goes on (as the
+/// connection's own calls do: `whoami`, `hub.metrics`, the subscriptions), the proven window's
+/// meets `proven_window_only`, `project.create` goes the agent's tool's way, and every other
+/// gets `agent_tree`. An op added to the table is in here by itself. Those the table lets
+/// agents call with neither a tool nor an `ITEM:` line of theirs are answered by no socket of
+/// the hub yet: the user is told so too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_op_of_the_table_from_an_agents_process_meets_the_gate() {
+    use faustiand::tree::{Gate, Rules, agents_with_no_way, gate};
+    let dir = scratch();
+    let root = Root::new(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let home = root.path().to_string_lossy().into_owned();
+    std::fs::write(folder.join("hub-home"), &home).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let _stop = StopOnPanic(c.link().hub().hub.and_then(|h| h.pid));
+    let calls: Vec<Value> = faustian_proto::OPS
+        .iter()
+        .map(|o| json!({"op": o.name, "args": {}}))
+        .collect();
+    ask(&folder, "tree-direct", "cli", Value::Array(calls));
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "dial-hub"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    answered(&c, &chat, "dial-hub").await;
+    let answers = answers_of(&folder, "tree-direct").await;
+    assert_eq!(answers.len(), faustian_proto::OPS.len());
+    let none = serde_json::Map::new();
+    let mut wrong = Vec::new();
+    for (op, a) in faustian_proto::OPS.iter().zip(&answers) {
+        assert_eq!(a["op"], op.name);
+        let code = said(a);
+        let fits = match gate(Rules::Agent(Some(&chat)), op.name, &none) {
+            Gate::Pass => code != "agent_tree" && code != "origin_unknown",
+            Gate::Window => code == "proven_window_only",
+            Gate::OwnWay(_) => code.starts_with("project_create"),
+            Gate::Refuse => code == "agent_tree",
+        };
+        if !fits {
+            wrong.push(format!("{}: {a}", op.name));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "not as the gate says:\n{}",
+        wrong.join("\n")
+    );
+    for op in faustian_proto::OPS.iter().filter(|o| agents_with_no_way(o)) {
+        match c.call_raw(op.name, json!({})).await {
+            Err(faustian_link::LinkError::Hub { code, .. }) => assert_eq!(
+                code,
+                Some(faustian_proto::ErrorCode::UnknownOp),
+                "{} is answered: which way is the agent's?",
+                op.name
+            ),
+            Ok(v) => panic!("{} is answered: {v}", op.name),
+            Err(e) => panic!("{}: {e}", op.name),
+        }
+    }
+    c.call_raw("hub.stop", json!({})).await.ok();
+}

@@ -114,7 +114,9 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - Ajanın ağacından gelen `project.create`, ajanın `create_project` aracıyla aynı yoldan geçer (`mayCreateProjects`, klasör kuralları; ev klasörü `project_create_home`, Faustian'ın verisi `project_create_data`). Kullanıcının terminali projeyi her yerde kullanıcı olarak yapar (`createdBy: user`; v2 workitems-agents).
   - Kanıtlı pencere, süreci ne derse desin kullanıcınındır: kanıtı ağaçtan güçlüdür.
   - Kanıtlı pencerenin işleri (`ui` işlemleri, madde kararları, `reach.set`, `mcpClients.*`, `accounts.signIn`, `project.commit`, `chat.autoApprove` …) ajanın sürecine de kendi reddini verir (`proven_window_only`); iki ret karışmaz.
-  - Kapı yeni bir yasak koymaz: ajanın burada yapamadığı her işlemi team soketinde de yapamaz, ya da orada kendi aracıyla yapar (`tree.rs` tablo testi).
+  - Kapı yeni bir yasak koymaz. Ajanın burada yapamadığı her işlem ya team soketinde de reddedilir, ya da ajan onu kendi yolundan yapar: ekip aracı ya da `ITEM:` satırları. Tabloda ajana açık olup ikisi de olmayanları hub henüz hiçbir soketten cevaplamaz (`tree.rs` ve `agent_tree.rs` tablo testleri, tablonun her satırı için).
+  - Ajan hub'ı durduramaz: `hub.stop` tabloda yok, ajanın sürecine reddedilir.
+  - Bağlantının kendi işlemleri (`whoami`, `hub.status`, `hub.metrics`, olay ve sohbet abonelikleri) tabloda okuma işlemidir, ajanın sürecine de açıktır. hello, auth ve ping işlem değil, protokolün kendisidir; kapıya girmez.
   - `agents.treeCheck`'i kapatmak gevşetmedir, yalnız kanıtlı pencere yapar. Kapalıyken davranış kontrolden önceki gibidir: yalnız bağlantının rolü belirler, terminal proje yapamaz (`project_create_ui_only`). `hub.metrics`'te `treeCheck`, `whoami`'de `checked` yazar.
   - Kapı zincir yolunda da (`tree: chain`, `treeReason` dolu ya da macOS) zincirin cevabıyla çalışır.
 

@@ -1483,44 +1483,11 @@ fn proven_window(conn: &Conn, op: &str) -> Result<(), HubError> {
     Err(refused(ErrorCode::Refused, proven_window_only(op)))
 }
 
-/// Whether `op` (with `args`) is the proven window's only, whoever calls it (plan/19 §3): the
-/// `ui` ops of the table (`tests/proven_window.rs` scans them), an item's decisions, and the
-/// ones whose handler asks [`proven_window`] first. An agent's process calling one meets that
-/// refusal (`proven_window_only`), not the agent's ([`Hub::agent_gate`]): the two are never
-/// mixed. A limit is not here: only its loosening is the window's, and an agent sets none on
-/// this socket (its way is `set_limit`).
-fn proven_window_op(op: &str, args: &Map<String, Value>) -> bool {
-    let ui = faustian_proto::OPS
-        .iter()
-        .any(|o| o.name == op && o.grant == "ui");
-    let auto = op == "chat.setOption"
-        && (args.contains_key("autoApprove")
-            || args.get("option").and_then(Value::as_str) == Some("autoApprove"));
-    ui || auto
-        || owner_decision(op, args)
-        || matches!(
-            op,
-            "item.answer"
-                | "project.commit"
-                | "reach.set"
-                | "reach.unlink"
-                | "accounts.signIn"
-                | "chat.autoApprove"
-                | "chat.signin"
-                | "chat.mcpSet"
-                | "editor.claim"
-                | "editor.release"
-        )
-        || op.starts_with("term.")
-        || op.starts_with("mcpClients.")
-        || (op.starts_with("mcpServers.") && op != "mcpServers.list")
-}
-
 /// An item's decision, the owner's (vcr45a, plan/19-pencere-kaniti-tr.md §3): accepting,
 /// reopening and dropping it, by its own op or by `item.setStatus` to that status. Any other
 /// status (done, toReview, running, todo) decides nothing and stays open to the CLI. An agent's
 /// own ways (its team tools, its `ITEM:` lines) keep their own rules.
-fn owner_decision(op: &str, args: &Map<String, Value>) -> bool {
+pub(crate) fn owner_decision(op: &str, args: &Map<String, Value>) -> bool {
     match op {
         "item.accept" | "item.reopen" | "item.drop" => true,
         "item.setStatus" => matches!(
@@ -1712,14 +1679,15 @@ fn tree_refusal(op: &str, rules: crate::tree::Rules) -> Notice {
             let text = if tr {
                 format!(
                     "Bu bağlantı bir ajanın süreç ağacından geliyor; ajan {op} yapamaz. Ajan \
-                     bunu kendi araçlarıyla (team) yapar; kullanıcı terminalinden ya da Faustian \
-                     penceresinden yapın."
+                     bunu kendi araçlarıyla (team) yapar. Komutu ajanın açtığı bir kabukta siz \
+                     çalıştırdıysanız kendi terminalinizden ya da Faustian penceresinden yapın."
                 )
             } else {
                 format!(
                     "This connection comes from an agent's process tree; an agent may not do \
-                     {op} here. An agent does this with its own (team) tools; do it from the \
-                     user's terminal or the Faustian window."
+                     {op} here. An agent does this with its own (team) tools. If you ran this in \
+                     a shell an agent opened, do it from your own terminal or the Faustian \
+                     window."
                 )
             };
             Notice::new("agent_tree", json!({"op": op, "chat": chat}), text)
@@ -3146,23 +3114,16 @@ impl Hub {
         op: &str,
         args: &Map<String, Value>,
     ) -> Option<Result<Value, HubError>> {
-        use crate::tree::Rules;
-        if matches!(rules, Rules::Unchecked | Rules::User)
-            || crate::tree::agent_may_here(op)
-            || proven_window_op(op, args)
-        {
-            return None;
-        }
-        if op == "project.create"
-            && let Rules::Agent(Some(chat)) = rules
-        {
-            return Some(match self.team_create_project(chat, args) {
+        use crate::tree::Gate;
+        match crate::tree::gate(rules, op, args) {
+            Gate::Pass | Gate::Window => None,
+            Gate::OwnWay(chat) => Some(match self.team_create_project(chat, args) {
                 Ok(team_ops::Answer::Now(v)) => Ok(v),
                 Ok(_) => Err(HubError::new(ErrorCode::Failed, "no answer")),
                 Err(n) => Err(refused(ErrorCode::Refused, n)),
-            });
+            }),
+            Gate::Refuse => Some(Err(refused(ErrorCode::Refused, tree_refusal(op, rules)))),
         }
-        Some(Err(refused(ErrorCode::Refused, tree_refusal(op, rules))))
     }
 
     /// One of the projects' ops ([`crate::projects::call`]), read and written off the hub's

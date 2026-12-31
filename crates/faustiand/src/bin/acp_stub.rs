@@ -1519,13 +1519,24 @@ fn stay(home: &str, name: &str) {
             let mut answers = Vec::new();
             for call in asked["calls"].as_array().into_iter().flatten() {
                 let op = call["op"].as_str().unwrap_or_default();
-                let answer = match c.call_raw(op, call["args"].clone()).await {
-                    Ok(data) => serde_json::json!({"op": op, "ok": true, "data": data}),
-                    Err(faustian_link::LinkError::Hub {
+                // One the hub keeps open (a subscription, a wait) is not waited for long.
+                let called = tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    c.call_raw(op, call["args"].clone()),
+                )
+                .await;
+                let answer = match called {
+                    Ok(Ok(data)) => serde_json::json!({"op": op, "ok": true, "data": data}),
+                    Ok(Err(faustian_link::LinkError::Hub {
                         message, detail, ..
-                    }) => serde_json::json!({"op": op, "ok": false,
+                    })) => serde_json::json!({"op": op, "ok": false,
                         "code": detail.and_then(|d| d.get("code").cloned()), "message": message}),
-                    Err(e) => serde_json::json!({"op": op, "ok": false, "message": e.to_string()}),
+                    Ok(Err(e)) => {
+                        serde_json::json!({"op": op, "ok": false, "message": e.to_string()})
+                    }
+                    Err(_) => {
+                        serde_json::json!({"op": op, "ok": false, "message": "no answer in 5 s"})
+                    }
                 };
                 answers.push(answer);
             }
