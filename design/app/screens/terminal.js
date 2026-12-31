@@ -1,5 +1,7 @@
 /* 16 · Terminal: taşınabilir alt çekmece (plan/13: çekmece taşınır). Kullanıcı terminalleri, ajan terminalleri
-   (salt okunur, "Devral"), uzak bilgisayar (bağlantı yolu görünür) ve konteyner terminali (Docker birinci sınıf).
+   (salt okunur, m8yolw), uzak bilgisayar (bağlantı yolu görünür) ve konteyner terminali (Docker birinci sınıf).
+   Ajan terminali: sohbet başına bir sekme; ajanın kendisi çalıştırdığı komutlar "$ komut" başlığıyla, başarısız
+   olanın çıkışı "[exit N]" ile görünür. Yazılamaz, yeniden çalıştırılamaz; devralma (⌥⌘T) dazsx9'u bekliyor.
    Tuşlar VS Code ile aynı: ⌃` aç/kapat, ⌃⇧` yeni, ⌘\ böl. */
 (function () {
   const { t, ic, k, btn, ib, st, av, D } = F;
@@ -12,7 +14,7 @@
   function tabs(list, extra = '') {
     if (!list.length) return '<span class="grow"></span>';
     const icon = { user: 'terminal', agent: 'lock', remote: 'laptop', docker: 'docker' };
-    return `<div role="tablist" aria-label="${t('Terminaller', 'Terminals')}" class="dr-tabs">${list.map(([kind, label, x = {}]) => `<button type="button" role="tab" class="dr-tab ${x.c || ''}" aria-selected="${x.sel ? 'true' : 'false'}">${kind === 'agent' && x.a ? av(x.a, 'xs') : ic(icon[kind], 'xs tx-2')}<span class="ell">${label}</span>${x.dot ? `<span class="dot ${x.dot}" aria-hidden="true"></span><span class="sr-only">, ${x.dotText}</span>` : ''}${kind === 'agent' ? `<span class="sr-only">, ${t('salt okunur', 'read-only')}</span>` : ''}</button>`).join('')}${extra}</div>`;
+    return `<div role="tablist" aria-label="${t('Terminaller', 'Terminals')}" class="dr-tabs">${list.map(([kind, label, x = {}]) => `<button type="button" role="tab" class="dr-tab ${x.c || ''}" aria-selected="${x.sel ? 'true' : 'false'}">${kind === 'agent' && x.a ? av(x.a, 'xs') + ic('lock', 'xs tx-2') : ic(icon[kind], 'xs tx-2')}<span class="ell">${label}</span>${x.dot ? `<span class="dot ${x.dot}" aria-hidden="true"></span><span class="sr-only">, ${x.dotText}</span>` : ''}${kind === 'agent' ? `<span class="sr-only">, ${t('salt okunur', 'read-only')}</span>` : ''}</button>`).join('')}${extra}</div>`;
   }
   const TABS = () => [
     ['user', 'zsh · kumbara', { sel: true }],
@@ -48,16 +50,40 @@
     o('', `14:21:12 [vite] <span class="tw">${t('uyarı', 'warning')}</span> src/sepet/sepet.ts:21 ${t('kullanılmayan içe aktarma: olay', 'unused import: olay')}`),
     o('', `<span class="tcur"></span>`),
   ].join('');
-  const agentLines = () => [
-    o('', `${P('~/kod/kumbara')}pnpm test --filter api -- odeme`),
+  /** Ajanın bir komutu, hub'ın yazdığı gibi: kalın "$ komut" başlığı (istem yolu yok, kabuk yok). */
+  const cmd = c => o('tcmd', `$ ${c}`);
+  const lintLines = () => [
+    cmd('pnpm lint src/sepet'),
+    o('', ` <span class="terr">✗</span> src/sepet/sepet.ts:21  ${t('kullanılmayan içe aktarma: olay', 'unused import: olay')}`),
+    o('tx2', '[exit 1]'),
+  ];
+  const testLines = (done) => [
+    cmd('pnpm test --filter api -- odeme'),
     o('tx2', ` RUN  v3.2  ~/kod/kumbara/api`),
     o('', ` <span class="tok">✓</span> odeme.test.ts &gt; ${t('indirim toplamı yuvarlar', 'discount total rounds')} <span class="tx2">4 ms</span>`),
     o('', ` <span class="tok">✓</span> odeme.test.ts &gt; ${t('KDV toplamdan hesaplanır', 'VAT from the total')} <span class="tx2">2 ms</span>`),
     o('', ` <span class="tok">✓</span> odeme.test.ts &gt; ${t('süresi dolan kupon', 'expired coupon')} <span class="tx2">1 ms</span>`),
-    o('', ` <span class="tin">⟳</span> sepet.test.ts &gt; ${t('1 kuruş sapma', 'one-cent drift')}…`),
-  ].join('');
+    done
+      ? o('', ` <span class="tok">✓</span> sepet.test.ts &gt; ${t('1 kuruş sapma', 'one-cent drift')} <span class="tx2">3 ms</span>`)
+      : o('', ` <span class="tin">⟳</span> sepet.test.ts &gt; ${t('1 kuruş sapma', 'one-cent drift')}…`),
+  ].concat(done ? [o('', ` Tests  <span class="tok">4 passed</span> (4)`)] : []);
+  const agentLines = () => lintLines().concat(testLines(false)).join('');
 
-  const agentBanner = () => `<div class="term-ro" role="note">${ic('lock', 'xs')}<span>${t('Ajanın terminali · salt okunur. Devralırsan ajan bu komutu bırakır, sen yazarsın.', 'The agent\'s terminal · read-only. If you take over, the agent lets go of this command and you type.')}</span>${btn(t('Devral', 'Take over'), { sm: true, kbd: '⌥⌘T' })}</div>`;
+  /** Ajan terminalinin bandı: neden yazılamadığı ve ne yapılacağı. Düğmesi yok (devralma dazsx9'u bekliyor). */
+  const agentBanner = (ended) => `<div class="term-ro" role="note">${ic('lock', 'xs')}<span>${ended
+    ? t(`Ajan kapandı · bu terminal yalnız gösterdiklerini tutar. Kendi işin için yeni terminal aç <span class="nowrap">(${k('⌃⇧`')}).</span>`, `The agent ended · this terminal only keeps what it showed. For your own work, open a new terminal <span class="nowrap">(${k('⌃⇧`')}).</span>`)
+    : t(`Ajanın terminali · salt okunur. Komutları ajan kendisi çalıştırıyor; kendi işin için yeni terminal aç <span class="nowrap">(${k('⌃⇧`')}).</span>`, `The agent's terminal · read-only. The agent runs these commands itself; for your own work, open a new terminal <span class="nowrap">(${k('⌃⇧`')}).</span>`)}</span></div>`;
+  /** Ajan bölmesinin başlığındaki kilit: ekran okuyucuya da söylenir. */
+  const roTag = () => `<span class="tag">${ic('lock', 'xs')}${t('Salt okunur', 'Read-only')}</span>`;
+  /** Ajan bölmesi. state: run | ended | fresh. */
+  function agentTerm(state, o2 = {}) {
+    const meta = { run: 'pnpm test --filter api -- odeme', ended: 'pnpm test --filter api -- odeme', fresh: 'git status -sb' }[state];
+    const status = state === 'ended' ? st('idle', t('Ajan kapandı', 'Agent ended')) : st('run', t('Çalışıyor', 'Running'));
+    const lines = state === 'fresh'
+      ? [cmd('git status -sb'), o('', `## <span class="tok">ajan/odeme-akisi</span>...origin/ajan/odeme-akisi [ahead 3]`), o('', ' M src/sepet/sepet.ts'), o('', ' M src/para/yuvarla.ts')].join('')
+      : state === 'ended' ? lintLines().concat(testLines(true)).join('') : agentLines();
+    return term(Object.assign({ title: D.chat('odeme').name, c: 'c1', icon: av(A('odeme'), 'xs'), meta, status: roTag() + status, ro: true, banner: agentBanner(state === 'ended'), lines }, o2));
+  }
 
   /** Üst alan: Kod editörü (yan sohbetsiz). */
   function upper(narrow) {
@@ -78,7 +104,7 @@
     return frame(drawer({
       grid: 'grid-template-columns: 1fr 1fr',
       body: term({ title: 'zsh · kumbara', meta: '~/kod/kumbara', focus: true, lines: userLines(), acts: ib('more', t('Terminal menüsü', 'Terminal menu'), { sm: true, popup: 'menu' }) })
-        + term({ title: D.chat('odeme').name, c: 'c1', icon: av(A('odeme'), 'xs'), meta: 'pnpm test · ajan/odeme-akisi', status: st('run', t('Çalışıyor', 'Running')), ro: true, banner: agentBanner(), lines: agentLines() }),
+        + agentTerm('run'),
     }));
   }
 
@@ -153,7 +179,7 @@
       max: true, tabs: tabsList, more: `<button type="button" class="btn ghost sm" style="align-self:center">+8<span class="sr-only"> ${t('terminal daha', 'more terminals')}</span></button>`,
       grid: 'grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr',
       body: term({ title: 'zsh · kumbara', meta: '~/kod/kumbara', focus: true, lines: t3 })
-        + term({ title: D.chat('odeme').name, c: 'c1', icon: av(A('odeme'), 'xs'), meta: 'pnpm test', status: st('run', t('Çalışıyor', 'Running')), ro: true, banner: agentBanner(), lines: agentLines() })
+        + agentTerm('run')
         + term({ title: 'kumbara-db', icon: ic('docker', 'xs tx-2'), meta: `postgres:17 · ${t('konteyner', 'container')}`, status: `<span class="tag ok">${t('sağlıklı', 'healthy')}</span>`, lines: dbLines })
         + term({ title: 'ofis-linux', icon: ic('laptop', 'xs tx-2'), meta: t('yol: iroh doğrudan', 'route: iroh direct'), status: `<span class="tag info">iroh</span>`, lines: remote }),
     }), { max: true, meta: t('Çekmece büyütüldü · 14 terminal · 3\'ü ajanların · 4 bölme', 'Drawer maximised · 14 terminals · 3 by agents · 4 panes'), bell: 9, rail: { chats: D.CHATS.concat(D.MANY), counts: { bekleyenler: 9, inceleme: 23 } } });
@@ -164,14 +190,41 @@
       side: true, grid: 'grid-template-rows: 1fr 1fr', tabs: TABS().slice(0, 2),
       more: `<button type="button" class="btn ghost sm" style="align-self:center">+2<span class="sr-only"> ${t('terminal daha', 'more terminals')}</span></button>`,
       body: term({ title: 'zsh · kumbara', meta: '~/kod/kumbara', focus: true, lines: userLines() })
-        + term({ title: D.chat('odeme').name, c: 'c1', icon: av(A('odeme'), 'xs'), meta: 'pnpm test', status: st('run', t('Çalışıyor', 'Running')), ro: true, banner: agentBanner(), lines: agentLines() }),
+        + agentTerm('run'),
     }), { side: true, meta: t('Çekmece sağda · yeri pencere başına saklanır', 'Drawer on the right · position is saved per window') });
+  }
+
+  const agentTab = (dot) => ['agent', t('Ödeme akışı · ', 'Checkout flow · ') + dot[0], Object.assign({ a: A('odeme'), sel: true }, dot[1])];
+
+  /** Ajan sekmesi seçili, ajanın komutu sürüyor (busy). */
+  function agentRun() {
+    return frame(drawer({
+      tabs: [['user', 'zsh · kumbara', {}], agentTab(['pnpm test', { dot: 'run c1', dotText: t('çalışıyor', 'running') }]), ['remote', 'ofis-linux', {}]],
+      body: agentTerm('run', { focus: true }),
+    }), { meta: t('Ajanın terminali · salt okunur · komut sürüyor', 'The agent\'s terminal · read-only · a command is running') });
+  }
+
+  /** Ajan kapandı: sekme çıkışıyla kalır, kapatılana kadar. */
+  function agentEnded() {
+    return frame(drawer({
+      tabs: [['user', 'zsh · kumbara', {}], agentTab(['pnpm test', { dot: 'idle', dotText: t('ajan kapandı', 'agent ended') }]), ['remote', 'ofis-linux', {}]],
+      body: agentTerm('ended', { focus: true, acts: ib('x', t('Terminali kapat', 'Close terminal'), { sm: true }) }),
+    }), { meta: t('Ajan kapandı · sekme kapatılana kadar kalır', 'The agent ended · the tab stays until it is closed') });
+  }
+
+  /** Kapatılan ajan terminali, ajanın sonraki komutuyla yeni ve boş açılır. */
+  function agentAgain() {
+    return frame(drawer({
+      tabs: [['user', 'zsh · kumbara', {}], agentTab(['git status', { dot: 'run c1', dotText: t('çalışıyor', 'running') }]), ['remote', 'ofis-linux', {}]],
+      body: agentTerm('fresh', { focus: true }),
+    }), { meta: t('Ajan terminali yeniden açıldı · yalnız kapattıktan sonraki komutlar', 'The agent\'s terminal opened again · only the commands after it was closed') })
+      + F.note(t('Kapatılan ajan terminali, ajanın sonraki komutunda yeni bir sekme olarak boş açılır. Önceki çıktı geri gelmez; sohbetteki araç kartlarında durur.', 'A closed agent terminal opens again, empty, as a new tab with the agent\'s next command. Earlier output does not come back; it stays in the chat\'s tool cards.'), 'left:720px;top:780px;max-width:420px');
   }
 
   F.screen({
     id: 'terminal', no: '16', title: ['Terminal', 'Terminal'],
-    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'sag'],
-    extra: { sag: ['Çekmece sağda', 'Drawer on the right'] },
+    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'sag', 'ajan', 'ajan-bitti', 'ajan-yeniden'],
+    extra: { sag: ['Çekmece sağda', 'Drawer on the right'], ajan: ['Ajan komutu sürüyor', 'Agent command running'], 'ajan-bitti': ['Ajan kapandı', 'Agent ended'], 'ajan-yeniden': ['Kapatılıp yeniden açıldı', 'Closed, then opened again'] },
     css: F.codeView.CSS + `
       .tup { flex: 1; min-height: 0; display: flex; }
       .tup .kwrap { flex: 1; padding-bottom: 0; }
@@ -198,11 +251,13 @@
       .tout { flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px; font: var(--t-code)/var(--lh-code) var(--font-mono); color: var(--tx-1); white-space: pre; }
       .tout .tx2 { color: var(--tx-2); }
       .tp { color: var(--a2); } .tq { color: var(--ember-ink); } .tu { color: var(--info); text-decoration: underline; }
+      .tcmd { font-weight: 700; } .tcmd ~ .tcmd { margin-top: 4px; }
+      .tout .kbd, .term-ro .kbd { vertical-align: 1px; }
       .tok { color: var(--ok); } .terr { color: var(--err); } .tin { color: var(--info); } .tw { color: var(--halt); }
       .tcur { display: inline-block; width: 8px; height: 15px; background: var(--tx-1); vertical-align: -2px; }
       .drawer .empty { padding: var(--s4); }
       .drawer.side .dr-tab { flex: 0 1 auto; min-width: 0; }
     `,
-    render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, cok: many, sag: side })[s](),
+    render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, cok: many, sag: side, ajan: agentRun, 'ajan-bitti': agentEnded, 'ajan-yeniden': agentAgain })[s](),
   });
 })();
