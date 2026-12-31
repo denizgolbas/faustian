@@ -1142,29 +1142,31 @@ const EXPECTED_RED: &[Red] = &[
         place: "gpui",
         cell: "cancel",
         lang: "ja",
-        kind: "app",
-        why: GPUI_X11_CANCEL,
+        kind: "platform",
+        why: IBUS_XIM_CANCEL,
         by: "8ibi5f",
     },
     Red {
         place: "gpui",
         cell: "cancel",
         lang: "zh",
-        kind: "app",
-        why: GPUI_X11_CANCEL,
+        kind: "platform",
+        why: IBUS_XIM_CANCEL,
         by: "8ibi5f",
     },
 ];
 
-/// Escape cancels the reading in IBus: the GTK view and both islands end empty. GPUI's field is
-/// not told so through GPUI's X11 input method client (XIM): the reading stays in it, marked.
-/// The field empties at an empty preedit (`faustian-ime-field`'s own test), so the cancel is
-/// lost on GPUI's side, the app's own to fix (8ibi5f). Hangul commits its syllable at Escape,
-/// so ko is green.
+/// Escape cancels the reading in IBus: the GTK view and both islands, on IBus's GTK module,
+/// end empty. GPUI's field is on IBus's XIM server (`ibus-daemon --xim`), and IBus 1.5.29's XIM
+/// server never tells an XIM client that Escape cancelled the reading: after the Escape it sends
+/// nothing (no empty preedit draw, no preedit done) until something else ends the reading, such
+/// as the next `ibus engine` (run 52949832171, 8ibi5f). GPUI passes on what XIM sends (the field
+/// empties at an empty preedit, its own test), so the reading stays marked. Hangul commits its
+/// syllable at Escape, so ko is green.
 #[cfg(target_os = "linux")]
-const GPUI_X11_CANCEL: &str = "Escape cancels the reading in IBus (the GTK view and both islands \
-     end empty), but GPUI 0.3.0's XIM client never tells the field: the reading stays marked. \
-     The field empties at an empty preedit (its own test); run 52760230536";
+const IBUS_XIM_CANCEL: &str = "IBus 1.5.29's XIM server never tells an XIM client that Escape \
+     cancelled the reading (no empty preedit draw, no preedit done), so GPUI's field keeps it \
+     marked; on IBus's GTK module the GTK view and both islands end empty; run 52949832171";
 
 /// The IME matrix's red cells on Windows (WebView2, TSF).
 #[cfg(windows)]
