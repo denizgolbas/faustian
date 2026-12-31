@@ -614,7 +614,7 @@ mod tests {
 
     /// A reading cancelled, as an input method says it (an empty preedit), leaves the field
     /// empty and nothing marked: the matrix's ja and zh `cancel` cells, red on X11, are not the
-    /// field's (IBus's XIM server sends no such preedit at Escape, run 52949832171).
+    /// field's.
     #[gpui::test]
     fn an_empty_preedit_takes_the_cancelled_reading_out(cx: &mut TestAppContext) {
         let (view, cx) = window(cx);
