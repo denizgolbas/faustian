@@ -23,6 +23,7 @@ use super::plan::Key;
 use super::xkeys::Keyboard;
 use serde_json::Value;
 use std::io::BufRead as _;
+#[cfg(windows)]
 use std::io::Write as _;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex};
@@ -30,8 +31,8 @@ use std::time::Duration;
 
 pub struct Field {
     child: std::process::Child,
-    /// Its commands (Windows: a cell that ends on its text; Linux: a mark that waits for the
-    /// reading to close).
+    /// Its commands (Windows: a cell that ends on its text); elsewhere kept open only.
+    #[cfg_attr(not(windows), allow(dead_code))]
     stdin: std::process::ChildStdin,
     /// Its lines, read by a thread of their own: a mark that does not come is an error after
     /// the driver's wait, not a run that hangs.
@@ -148,13 +149,6 @@ impl Field {
             return Err(format!("no key down in the field after {after} ({})", *n));
         }
         Ok(())
-    }
-
-    /// The next mark taken once no reading is open, not at its Pause: a cell whose end needs
-    /// the reading closed (a cancelled one, 8ibi5f).
-    #[cfg(target_os = "linux")]
-    pub fn closed(&mut self) -> Result<(), String> {
-        writeln!(self.stdin, "\"closed\"").map_err(|e| e.to_string())
     }
 
     /// A cell that ends on its text: its mark once `keys` keys have come, no reading is open
