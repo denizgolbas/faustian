@@ -153,6 +153,10 @@ impl Hub {
         // An agent for no chat: its processes are an agent's all the same (o29j8t).
         let slot = self.tree.slot(None);
         spec.cgroup = slot.procs.clone();
+        #[cfg(windows)]
+        {
+            spec.job = slot.job.clone();
+        }
         let started =
             tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Reject)).await;
         let (agent, mut events) = match started {

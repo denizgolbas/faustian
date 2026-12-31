@@ -3666,6 +3666,10 @@ impl Hub {
         // Its place in the hub's tree, its cgroup made first (o29j8t).
         let slot = self.tree.slot(Some(key.as_str()));
         spec.cgroup = slot.procs.clone();
+        #[cfg(windows)]
+        {
+            spec.job = slot.job.clone();
+        }
         let (agent, mut events) =
             match tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Ask)).await {
                 Ok(Ok(started)) => started,

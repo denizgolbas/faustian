@@ -525,7 +525,7 @@ async fn what_a_sleeping_chats_agent_left_behind_is_ended_and_nothing_else() {
         .unwrap();
     sleep_after(&c, 1).await;
     // The agent starts a server in a process group of its own: stopping the agent leaves it
-    // running.
+    // running (on Unix; on Windows the agent's job goes with it, the server too).
     let work = dir.path().join("left");
     let chat = start(&c, &work, "leave-server").await;
     // It is the account's own MCP server, as Claude Code would start it (the stand-in,
@@ -574,11 +574,17 @@ async fn what_a_sleeping_chats_agent_left_behind_is_ended_and_nothing_else() {
         .lines()
         .filter(|l| l.contains("sleep.leftover"))
         .collect();
-    assert!(
-        said.iter().any(|l| l.contains(&format!("\"pid\":{server}"))
-            && l.contains("left behind by a sleeping chat's agent")),
-        "{said:?}"
-    );
+    if cfg!(windows) {
+        // On Windows the agent's stop ends its job, and what it left with it (o29j8t): nothing
+        // is left for the sleeping chat's look to end or say.
+        assert!(said.is_empty(), "{said:?}");
+    } else {
+        assert!(
+            said.iter().any(|l| l.contains(&format!("\"pid\":{server}"))
+                && l.contains("left behind by a sleeping chat's agent")),
+            "{said:?}"
+        );
+    }
     for l in &said {
         assert!(!l.contains("--linger") && !l.contains(stub), "{l}");
         assert!(!l.contains(&format!("\"pid\":{other}")), "{l}");

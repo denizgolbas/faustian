@@ -24,7 +24,17 @@
 //!   chain way, and says so; nothing fails for it. Its known limit: the cgroups are the user's,
 //!   so an agent that writes its own pid into another one of them on purpose is out (plan/19
 //!   §4).
-//! - Not yet on macOS and Windows (o29j8t's next PRs): no origin is said there.
+//! - `job` (Windows): each agent starts in a job object of its own ([`faustian_agent::Job`]):
+//!   made suspended, put in it, then let run, so everything it ever starts is in it, whatever
+//!   it does to its parent or console. The job allows no breakaway (`CREATE_BREAKAWAY_FROM_JOB`
+//!   fails in it). A process in an agent's job (`IsProcessInJob`) is that agent's; any other the
+//!   user's (the hub's terminals are in jobs of their own, not an agent's). Inside a job of its
+//!   own (a console's, a CI runner's) the hub's agents' jobs are nested in it. Where a job
+//!   cannot be made (`job`) or the system will not put the agent in it (`nested`: a system
+//!   that does not nest jobs), the hub takes the chain way: the parents as Windows keeps them
+//!   (a parent whose pid was used again, started after its child, is no parent); a process
+//!   whose parent ended is the user's there.
+//! - Not yet on macOS (o29j8t's next PR): no origin is said there.
 //!
 //! This PR only says the origin; nothing is refused by it yet.
 
@@ -146,6 +156,8 @@ pub fn by_cgroup(text: &str, base: &str, chat_of: impl Fn(u64) -> Option<String>
 pub enum Mode {
     /// By the cgroup each agent starts in ([`by_cgroup`]).
     Cgroup,
+    /// By the job each agent starts in (Windows).
+    Job,
     /// By the chain of parents ([`by_chain`]).
     Chain,
     /// Not on this system yet: no origin is said.
@@ -157,6 +169,7 @@ impl Mode {
     pub fn as_str(self) -> Option<&'static str> {
         match self {
             Mode::Cgroup => Some("cgroup"),
+            Mode::Job => Some("job"),
             Mode::Chain => Some("chain"),
             Mode::None => None,
         }
@@ -188,6 +201,9 @@ struct Entry {
     chat: Option<String>,
     /// Its cgroup's folder (cgroup way), removed once its last process ended.
     dir: Option<PathBuf>,
+    /// Its job (job way), let go once its last process ended.
+    #[cfg(windows)]
+    job: Option<Arc<faustian_agent::Job>>,
     /// Once started.
     agent: Option<(Weak<Agent>, Known)>,
 }
@@ -200,12 +216,14 @@ impl Entry {
     }
 }
 
-/// An agent about to start ([`Tree::slot`]): its cgroup's `cgroup.procs` (cgroup way). Given
-/// up when dropped before [`Tree::started`].
+/// An agent about to start ([`Tree::slot`]): its cgroup's `cgroup.procs` (cgroup way), its job
+/// (job way). Given up when dropped before [`Tree::started`].
 pub struct Slot<'a> {
     tree: &'a Tree,
     id: u64,
     pub procs: Option<PathBuf>,
+    #[cfg(windows)]
+    pub job: Option<Arc<faustian_agent::Job>>,
     taken: bool,
 }
 
@@ -224,10 +242,13 @@ impl Drop for Slot<'_> {
 }
 
 impl Tree {
-    /// The chain way on Linux (no cgroup asked for), none elsewhere: a hub made in a test.
+    /// The chain way on Linux (no cgroup asked for), the job way on Windows, none elsewhere: a
+    /// hub made in a test.
     pub fn new() -> Self {
         let mode = if cfg!(target_os = "linux") {
             Mode::Chain
+        } else if cfg!(windows) {
+            Mode::Job
         } else {
             Mode::None
         };
@@ -236,7 +257,8 @@ impl Tree {
 
     /// This hub's, before it takes any connection or starts any agent: on Linux the hub moves
     /// into a cgroup of its own ([`cgroup::take`]) and each agent starts in one under it;
-    /// where it cannot, the chain way, with why.
+    /// where it cannot, the chain way, with why. On Windows the job way (nothing to take: each
+    /// agent's job is made as it starts).
     pub async fn take() -> Self {
         #[cfg(target_os = "linux")]
         return match cgroup::take().await {
@@ -276,7 +298,8 @@ impl Tree {
         ]
     }
 
-    /// The chain way from now on, and why (an agent's cgroup could not be made or written).
+    /// The chain way from now on, and why (an agent's cgroup or job could not be made or
+    /// taken).
     fn fall_back(&self, st: &mut State, why: &'static str) {
         st.mode = Mode::Chain;
         st.reason = Some(why);
@@ -312,16 +335,32 @@ impl Tree {
             }
         }
         let procs = dir.as_ref().map(|d| d.join("cgroup.procs"));
+        #[cfg(windows)]
+        let job = if st.mode == Mode::Job {
+            match faustian_agent::Job::new() {
+                Ok(j) => Some(Arc::new(j)),
+                Err(_) => {
+                    self.fall_back(&mut st, "job");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         st.agents.push(Entry {
             id,
             chat: chat.map(str::to_string),
             dir,
+            #[cfg(windows)]
+            job: job.clone(),
             agent: None,
         });
         Slot {
             tree: self,
             id,
             procs,
+            #[cfg(windows)]
+            job,
             taken: false,
         }
     }
@@ -331,6 +370,12 @@ impl Tree {
     pub fn started(&self, mut slot: Slot<'_>, agent: &Arc<Agent>) {
         slot.taken = true;
         let mut st = self.state.lock().unwrap();
+        // The system would not put it in its job: the chain way from now on (it is under the
+        // hub, as are the ones before it).
+        #[cfg(windows)]
+        if slot.job.is_some() && !agent.in_job() && st.mode == Mode::Job {
+            self.fall_back(&mut st, "nested");
+        }
         let Some(e) = st.agents.iter_mut().find(|e| e.id == slot.id) else {
             return;
         };
@@ -346,12 +391,16 @@ impl Tree {
         ));
     }
 
-    /// Agents that ended are let go; a cgroup is removed once nothing is left in it (until
-    /// then what is left in it is still that agent's).
+    /// Agents that ended are let go; a cgroup is removed, a job let go, once nothing is left in
+    /// it (until then what is left in it is still that agent's).
     fn sweep(st: &mut State) {
         st.agents.retain(|e| {
             if !e.ended() {
                 return true;
+            }
+            #[cfg(windows)]
+            if let Some(j) = &e.job {
+                return j.active() > 0;
             }
             match &e.dir {
                 Some(d) => std::fs::remove_dir(d)
@@ -386,6 +435,23 @@ impl Tree {
             };
             return Some(by_cgroup(&text, base, chat_of));
         }
+        #[cfg(windows)]
+        if st.mode == Mode::Job {
+            for e in &st.agents {
+                let Some(job) = &e.job else { continue };
+                match job.holds(peer) {
+                    Ok(true) => {
+                        return Some(Origin::Agent {
+                            chat: e.chat.clone(),
+                        });
+                    }
+                    Ok(false) => {}
+                    // Gone, or not this user's: what it was cannot be told.
+                    Err(_) => return Some(Origin::Unknown),
+                }
+            }
+            return Some(Origin::User);
+        }
         // An agent that ended is not looked for: its pid may be another process's by now.
         let known: Vec<Known> = st
             .agents
@@ -394,6 +460,12 @@ impl Tree {
             .filter_map(|e| e.agent.as_ref().map(|(_, k)| k.clone()))
             .collect();
         drop(st);
+        #[cfg(windows)]
+        {
+            let snap = win::Snapshot::take();
+            Some(by_chain(peer, self.hub, &known, |p| snap.read(p)))
+        }
+        #[cfg(not(windows))]
         Some(by_chain(peer, self.hub, &known, read))
     }
 }
@@ -407,10 +479,88 @@ impl Default for Tree {
 fn read(pid: u32) -> Option<ProcInfo> {
     #[cfg(target_os = "linux")]
     return read_proc(pid);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return win::Snapshot::take().read(pid);
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = pid;
         None
+    }
+}
+
+/// Windows' processes, for the chain way: parents as the system keeps them, and start times.
+#[cfg(windows)]
+mod win {
+    use super::ProcInfo;
+    use std::collections::HashMap;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{FILETIME, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::GetProcessTimes;
+
+    /// Each process's parent, as the system said it at one moment.
+    pub struct Snapshot(HashMap<u32, u32>);
+
+    impl Snapshot {
+        pub fn take() -> Snapshot {
+            let mut parents = HashMap::new();
+            // SAFETY: a snapshot of the processes, closed below; the entry is sized as asked.
+            unsafe {
+                let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+                if snap == INVALID_HANDLE_VALUE {
+                    return Snapshot(parents);
+                }
+                let mut e: PROCESSENTRY32W = std::mem::zeroed();
+                e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+                let mut more = Process32FirstW(snap, &mut e) != 0;
+                while more {
+                    parents.insert(e.th32ProcessID, e.th32ParentProcessID);
+                    more = Process32NextW(snap, &mut e) != 0;
+                }
+                windows_sys::Win32::Foundation::CloseHandle(snap);
+            }
+            Snapshot(parents)
+        }
+
+        /// `pid` as the chain walk reads it. Windows keeps a parent's pid after the parent
+        /// ended, and may give it to another process: a "parent" that started after its child
+        /// is not its parent, and one that is gone is none (left by its parent). No process
+        /// groups or sessions in this sense: none is said.
+        pub fn read(&self, pid: u32) -> Option<ProcInfo> {
+            let ppid = *self.0.get(&pid)?;
+            let start = started(pid)?;
+            let parent = started(ppid).is_some_and(|p| p <= start);
+            Some(ProcInfo {
+                ppid: if parent { ppid } else { 0 },
+                pgid: 0,
+                sid: 0,
+                start,
+            })
+        }
+    }
+
+    /// When `pid` started (100 ns since 1601), if it can be opened.
+    fn started(pid: u32) -> Option<u64> {
+        let p = faustian_agent::open_process(pid).ok()?;
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut made, mut ended, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: the handle is open; four out-pointers.
+        let ok = unsafe {
+            GetProcessTimes(
+                p.as_raw_handle() as _,
+                &mut made,
+                &mut ended,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        (ok != 0).then(|| (u64::from(made.dwHighDateTime) << 32) | u64::from(made.dwLowDateTime))
     }
 }
 

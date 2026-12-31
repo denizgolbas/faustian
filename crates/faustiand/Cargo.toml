@@ -70,12 +70,15 @@ zbus = { version = "6.10", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # The hub's stdin after the window's key was read on it (daemon::stdin_to_null); the hidden
-# window the end of the session reaches (session_end, yhlmru).
+# window the end of the session reaches (session_end, yhlmru); the parents and start times of
+# processes, for the chain way (tree, o29j8t).
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
@@ -88,6 +91,7 @@ tokio = { version = "1", features = ["test-util"] }
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_System_JobObjects",
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }

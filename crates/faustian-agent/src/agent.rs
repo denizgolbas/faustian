@@ -11,8 +11,10 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::AsyncWrite;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdin, Command};
+#[cfg(not(windows))]
+use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// The ACP version spoken.
@@ -758,6 +760,9 @@ pub struct Agent {
     init: Value,
     stopping: AtomicBool,
     killed: AtomicBool,
+    /// Windows: the job it runs in ([`AgentSpec::job`]), when it could be put in it.
+    #[cfg(windows)]
+    job: Option<Arc<crate::win::Job>>,
 }
 
 impl Agent {
@@ -767,37 +772,54 @@ impl Agent {
         spec: AgentSpec,
         policy: PermissionPolicy,
     ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentEvent>), AgentError> {
-        let mut cmd = Command::new(&spec.executable);
-        cmd.args(&spec.args)
-            .current_dir(&spec.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .env_clear();
+        // Only what the allow-list names, and what the spec sets on top.
+        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = Vec::new();
         for k in &spec.keep_env {
             if let Some(v) = std::env::var_os(k) {
-                cmd.env(k, v);
+                env.push((k.into(), v));
             }
         }
         for (k, v) in &spec.env {
-            cmd.env(k, v);
+            env.push((k.into(), v.into()));
         }
-        // Its own process group, so stopping it ends everything it started.
-        #[cfg(unix)]
-        cmd.process_group(0);
-        // Its cgroup, before it runs anything: what it starts is born in it (o29j8t).
-        #[cfg(target_os = "linux")]
-        if let Some(procs) = &spec.cgroup {
-            join_cgroup(&mut cmd, procs)?;
-        }
+        #[cfg(not(windows))]
+        let (pid, stdin, stdout, stderr, ended) = {
+            let mut cmd = Command::new(&spec.executable);
+            cmd.args(&spec.args)
+                .current_dir(&spec.cwd)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true)
+                .env_clear()
+                .envs(env);
+            // Its own process group, so stopping it ends everything it started.
+            cmd.process_group(0);
+            // Its cgroup, before it runs anything: what it starts is born in it (o29j8t).
+            #[cfg(target_os = "linux")]
+            if let Some(procs) = &spec.cgroup {
+                join_cgroup(&mut cmd, procs)?;
+            }
+            let mut child = cmd.spawn().map_err(AgentError::Spawn)?;
+            let pid = child.id();
+            let stdin = child.stdin.take().expect("piped stdin");
+            let stdout = child.stdout.take().expect("piped stdout");
+            let stderr = child.stderr.take().expect("piped stderr");
+            let ended = async move { child.wait().await.ok().and_then(|s| s.code()) };
+            (pid, stdin, stdout, stderr, ended)
+        };
+        // Started here: only its own pipes go to it, and it runs in its job from its first
+        // instruction (o29j8t, [`crate::win`]).
         #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: never a console window
-        let mut child = cmd.spawn().map_err(AgentError::Spawn)?;
-        let pid = child.id();
-        let stdin = child.stdin.take().expect("piped stdin");
-        let stdout = child.stdout.take().expect("piped stdout");
-        let stderr = child.stderr.take().expect("piped stderr");
+        let (pid, stdin, stdout, stderr, ended, job) = {
+            let s = crate::win::spawn(&spec, &env).map_err(AgentError::Spawn)?;
+            for pipe in [&s.stdin, &s.stdout, &s.stderr] {
+                // Its end is open already: this returns at once.
+                pipe.connect().await.map_err(AgentError::Spawn)?;
+            }
+            let ended = crate::win::wait(s.process);
+            (Some(s.pid), s.stdin, s.stdout, s.stderr, ended, s.job)
+        };
 
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (ev_tx, ev_rx) = mpsc::unbounded_channel();
@@ -821,7 +843,7 @@ impl Agent {
         {
             let shared = shared.clone();
             tokio::spawn(async move {
-                let code = child.wait().await.ok().and_then(|s| s.code());
+                let code = ended.await;
                 report_exit(&shared, code, [reader, stderr_reader]).await;
                 let _ = exit_tx.send(Some(code));
             });
@@ -834,6 +856,8 @@ impl Agent {
             init: Value::Null,
             stopping: AtomicBool::new(false),
             killed: AtomicBool::new(false),
+            #[cfg(windows)]
+            job,
         };
         agent.init = agent
             .shared
@@ -870,6 +894,24 @@ impl Agent {
     /// The process id it was started with.
     pub fn pid(&self) -> Option<u32> {
         self.pid
+    }
+
+    /// Windows: whether it runs in the job its spec gave ([`AgentSpec::job`]); not when there
+    /// was none, or the system would not put it in it.
+    #[cfg(windows)]
+    pub fn in_job(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// Kills it and everything it started: on Windows its job when it runs in one (what a
+    /// parent that ended left goes too), else its process group (Unix) or tree (Windows).
+    fn kill_tree(&self) {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+            return;
+        }
+        kill_tree(self.pid);
     }
 
     /// Opens a session working in `cwd` (`session/new`, with `opts`' MCP servers).
@@ -1087,7 +1129,7 @@ impl Agent {
                 .await
                 .is_ok();
             // What it started goes too, whether or not it ended by itself.
-            kill_tree(self.pid);
+            self.kill_tree();
             if !ended {
                 self.killed.store(true, Ordering::SeqCst);
             }
@@ -1106,12 +1148,12 @@ impl Drop for Agent {
     /// An agent dropped without [`Agent::shutdown`] is killed with everything it started.
     fn drop(&mut self) {
         if !self.stopping.load(Ordering::SeqCst) && !self.has_exited() {
-            kill_tree(self.pid);
+            self.kill_tree();
         }
     }
 }
 
-async fn write_lines(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<Out>) {
+async fn write_lines(mut stdin: impl AsyncWrite + Unpin, mut rx: mpsc::UnboundedReceiver<Out>) {
     while let Some(Out::Line(line)) = rx.recv().await {
         if stdin.write_all(line.as_bytes()).await.is_err()
             || stdin.write_all(b"\n").await.is_err()
