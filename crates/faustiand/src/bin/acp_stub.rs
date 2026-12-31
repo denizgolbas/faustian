@@ -109,8 +109,11 @@
 //! One containing "dial-hub" (o29j8t) leaves three processes that dial the hub as the CLI does
 //! (role `cli`, named `tree-direct`, `tree-orphan`, `tree-setsid`) and stay until it goes: one
 //! right under the stub, one whose parent ends at once (a double fork: it is left to init), and
-//! one of those that starts a session of its own first (on Unix). The hub's root is read from
-//! `hub-home` in its folder; its own pid goes in `agent.pid` there (a scratch folder only).
+//! one of those that starts a session of its own first (on Unix; on Windows one detached from
+//! its console in a process group of its own, asked first to break away from its job: whether
+//! Windows let it goes in `breakaway` in its folder, `refused` or `allowed`). The hub's root is
+//! read from `hub-home` in its folder; its own pid goes in `agent.pid` there (a scratch folder
+//! only).
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
@@ -1445,6 +1448,21 @@ fn dial() {
                     setsid();
                     Ok(())
                 });
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, and first CREATE_BREAKAWAY_FROM_JOB.
+                const AWAY: u32 = 0x0000_0008 | 0x0000_0200;
+                stays.creation_flags(AWAY | 0x0100_0000);
+                let broke = stays.spawn();
+                let dir = std::env::current_dir().unwrap_or_default();
+                let said = if broke.is_ok() { "allowed" } else { "refused" };
+                write_in_scratch(&dir.to_string_lossy(), "breakaway", said);
+                if broke.is_ok() {
+                    return;
+                }
+                stays.creation_flags(AWAY);
             }
             drop(stays.spawn());
         }

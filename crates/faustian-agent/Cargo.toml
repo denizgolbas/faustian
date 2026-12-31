@@ -19,6 +19,21 @@ tokio = { version = "1", features = ["rt-multi-thread", "process", "io-util", "s
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The agent's process started by hand: its own pipes only, in its job (o29j8t, src/win.rs).
+[target.'cfg(windows)'.dependencies]
+tokio = { version = "1", features = ["net"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
+
+# The fake agent looks for a handle of the test's (tests/acp.rs, o29j8t).
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }

@@ -3,6 +3,8 @@
 //! it (a double fork); the test's own CLI, outside every agent, is the user's. Said in
 //! `hub.metrics` (`tree`, and each client's `origin` and `agentOf`) and in `whoami`; nothing is
 //! refused by it yet. A CLI in the hub's own terminal and the hub's MCP endpoint are the user's.
+//! On Windows the agent's job lets nothing break away, also when the hub itself runs in a job
+//! that would (a console's, a CI runner's: the agents' jobs are nested in it).
 
 mod window;
 
@@ -152,6 +154,51 @@ async fn mcp_serve_pid(root: &Root) -> u64 {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users() {
+    whose_process(false).await;
+}
+
+/// Windows: the hub started inside a job of its own (as under a console or a CI runner's), one
+/// that lets its processes break away. Each agent's job is nested in it; what an agent starts is
+/// still the agent's, and cannot break away from it.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hub_inside_a_job_still_keeps_each_agent_in_its_own() {
+    inside_a_job_that_lets_go();
+    whose_process(true).await;
+}
+
+/// This test's process (and so the hub it starts) in a new job with
+/// `JOB_OBJECT_LIMIT_BREAKAWAY_OK`. For good: a process leaves no job.
+#[cfg(windows)]
+fn inside_a_job_that_lets_go() {
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: a new job, its limits set from a zeroed struct of the size given, this process put
+    // in it; the job handle is kept open (leaked) for as long as the process runs.
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        assert!(!job.is_null(), "{}", std::io::Error::last_os_error());
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        let set = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        assert_ne!(set, 0, "{}", std::io::Error::last_os_error());
+        let put = AssignProcessToJobObject(job, GetCurrentProcess());
+        assert_ne!(put, 0, "{}", std::io::Error::last_os_error());
+    }
+}
+
+/// The hub, an agent that leaves three processes dialing it, a terminal's CLI, the test's own:
+/// whose each is. `in_job`: the test's process is in a job already (Windows).
+async fn whose_process(in_job: bool) {
     let dir = scratch();
     let root = Root::new(dir.path().join("h"));
     let folder = dir.path().join("work");
@@ -209,6 +256,15 @@ async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users()
     if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
         assert_eq!(tree, Some("cgroup"), "treeReason {}", m["treeReason"]);
     }
+    // On Windows the job way is always there (jobs nest since Windows 8).
+    if cfg!(windows) {
+        assert_eq!(
+            tree,
+            Some("job"),
+            "treeReason {} (in a job: {in_job})",
+            m["treeReason"]
+        );
+    }
     match tree {
         Some("cgroup") => {
             assert_eq!(m["treeReason"], Value::Null);
@@ -216,14 +272,23 @@ async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users()
                 assert_eq!(origin(&m, n), agents, "{n}: born in the agent's cgroup");
             }
         }
+        Some("job") => {
+            assert_eq!(m["treeReason"], Value::Null);
+            for n in ["tree-direct", "tree-orphan", "tree-setsid"] {
+                assert_eq!(origin(&m, n), agents, "{n}: started in the agent's job");
+            }
+            assert_eq!(
+                std::fs::read_to_string(folder.join("breakaway")).unwrap(),
+                "refused",
+                "the agent's job lets nothing break away (in a job that would: {in_job})"
+            );
+        }
         Some("chain") => {
             assert!(m["treeReason"].is_string(), "why not the cgroup way: {m}");
             assert_eq!(origin(&m, "tree-direct"), agents, "right under the agent");
-            assert_eq!(
-                origin(&m, "tree-orphan"),
-                agents,
-                "left by its parent, in its group"
-            );
+            // Unix: left by its parent, in its group. Windows has no such groups.
+            let left = if cfg!(windows) { &user } else { &agents };
+            assert_eq!(&origin(&m, "tree-orphan"), left, "left by its parent");
             // The known limit of the chain (plan/19 §4): a session of its own, then left.
             assert_eq!(
                 origin(&m, "tree-setsid"),

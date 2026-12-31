@@ -16,6 +16,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const FAKE: &str = "FAUSTIAN_AGENT_TEST_FAKE";
 const STUBBORN: &str = "FAUSTIAN_AGENT_TEST_STUBBORN";
 const X: &str = "FAUSTIAN_AGENT_TEST_X";
+/// Windows: a handle of the test's (its value, `|`, the file it is of) the fake agent looks for.
+const HANDLE: &str = "FAUSTIAN_AGENT_TEST_HANDLE";
 
 // ------------------------------------------------------------------ the fake agent
 
@@ -40,6 +42,33 @@ fn chunk(sid: &str, kind: &str, text: &str) -> Value {
         sid,
         json!({"sessionUpdate": kind, "content": {"type": "text", "text": text}}),
     )
+}
+
+/// Windows: whether the test's handle ([`HANDLE`]) is open in this process on the test's file
+/// (`inherited`), and, so a `false` there means something, whether the same look finds the
+/// file on a handle of this process's own (`probe`). Null elsewhere, or when not asked.
+fn handle_seen() -> Value {
+    #[cfg(windows)]
+    if let Some(v) = std::env::var(HANDLE).ok()
+        && let Some((value, path)) = v.split_once('|')
+        && let Ok(value) = value.parse::<usize>()
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
+        let is_the_file = |h: usize| {
+            let mut buf = vec![0u16; 1024];
+            // SAFETY: any value may be asked about: one that is no handle (or no file's) fails.
+            let n = unsafe { GetFinalPathNameByHandleW(h as _, buf.as_mut_ptr(), 1024, 0) };
+            n > 0
+                && (n as usize) < buf.len()
+                && String::from_utf16_lossy(&buf[..n as usize]).to_lowercase()
+                    == path.to_lowercase()
+        };
+        let own = std::fs::File::open(path).ok();
+        let probe = own.is_some_and(|f| is_the_file(f.as_raw_handle() as usize));
+        return json!({"inherited": is_the_file(value), "probe": probe});
+    }
+    Value::Null
 }
 
 /// Not a test of its own: the fake agent, when started by `spec()`.
@@ -89,7 +118,8 @@ fn fake_agent() {
                     update(
                         "s1",
                         json!({"sessionUpdate": "x_seen", "init": init, "new": params,
-                               "env": names, "x": std::env::var(X).ok()}),
+                               "env": names, "x": std::env::var(X).ok(),
+                               "handle": handle_seen()}),
                     ),
                 );
             }
@@ -393,6 +423,72 @@ async fn an_agent_whose_cgroup_cannot_be_written_does_not_start() {
         panic!("started, or failed otherwise");
     };
     assert_eq!(e.kind(), std::io::ErrorKind::NotFound, "{e}");
+}
+
+/// Windows (o29j8t): the agent gets its three pipes and no other handle of its parent's, not
+/// even an inheritable one (the hub's own standard handles are; the window's key came on one).
+#[cfg(windows)]
+#[tokio::test]
+async fn an_agent_inherits_no_handle_but_its_own_pipes() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-hubs-own");
+    let file = std::fs::File::create(&path).unwrap();
+    let h = file.as_raw_handle();
+    // SAFETY: the handle is open (the file is held to the end of the test).
+    let set = unsafe { SetHandleInformation(h as _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+    assert_ne!(set, 0, "{}", std::io::Error::last_os_error());
+    let path = std::fs::canonicalize(&path).unwrap();
+    let mut s = spec(false);
+    s.env
+        .push((HANDLE.into(), format!("{}|{}", h as usize, path.display())));
+    let (agent, mut events) = Agent::start(s, PermissionPolicy::Reject).await.unwrap();
+    let opts = SessionOpts {
+        persist: false,
+        ..SessionOpts::default()
+    };
+    agent.new_session(dir.path(), &opts).await.unwrap();
+    let Some(AgentEvent::Other { update: seen, .. }) = events.recv().await else {
+        panic!()
+    };
+    assert_eq!(
+        seen["handle"],
+        json!({"inherited": false, "probe": true}),
+        "{seen}"
+    );
+    agent.shutdown().await;
+    drop(file);
+}
+
+/// Windows (o29j8t): an agent given a job runs in it from the start, and its stop ends the job.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_agent_runs_in_the_job_its_spec_gives() {
+    let job = std::sync::Arc::new(faustian_agent::Job::new().unwrap());
+    let mut s = spec(false);
+    s.job = Some(job.clone());
+    let (agent, _events) = Agent::start(s, PermissionPolicy::Reject).await.unwrap();
+    assert!(agent.in_job());
+    let pid = agent.pid().unwrap();
+    assert!(job.holds(pid).unwrap(), "the agent is in its job");
+    assert!(!job.holds(std::process::id()).unwrap(), "the test is not");
+    agent.shutdown().await;
+    assert!(agent.has_exited());
+}
+
+/// Windows: a batch file is not started as an agent (`cmd.exe` would read its arguments again).
+#[cfg(windows)]
+#[tokio::test]
+async fn a_batch_file_is_not_started_as_an_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let bat = dir.path().join("agent.cmd");
+    std::fs::write(&bat, "@echo off\r\n").unwrap();
+    let s = AgentSpec::new(&bat, dir.path());
+    let Err(AgentError::Spawn(e)) = Agent::start(s, PermissionPolicy::Reject).await else {
+        panic!("started, or failed otherwise");
+    };
+    assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput, "{e}");
 }
 
 /// Claude's adapter says who its process is signed in as (`_auth/status_update`): an `Auth`
