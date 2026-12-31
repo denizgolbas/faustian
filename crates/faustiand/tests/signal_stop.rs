@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 mod guard;
+mod kept;
 
 fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
@@ -36,19 +37,23 @@ async fn lines_said(c: &HubClient, chat: &str) -> usize {
 
 /// Five times: a hub whose three agents stream an answer (a line each 50 ms, so the hub is busy
 /// with what they say all the while) gets one SIGTERM, and is gone within 5 s, its agents with
-/// it.
+/// it. Its chats are kept whole, with what the agents had said ([`kept::kept`]).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_sigterm_ends_a_hub_whose_agents_are_at_work() {
     for round in 0..5 {
         let dir = scratch();
         let root = Root::from_flag(dir.path().join("h"));
-        let mut opts = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
-        opts.starter.program = Some(
-            HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
-                .own_home()
-                .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
-        );
-        let c = HubClient::connect(opts).await.unwrap();
+        let opts = || {
+            let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+            o.starter.program = Some(
+                HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+                    .own_home()
+                    .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+                    .env("FAUSTIAN_SAVE_TICK_MS", kept::SAVE_TICK_MS),
+            );
+            o
+        };
+        let c = HubClient::connect(opts()).await.unwrap();
         let hub = faustian_hub_life::hub_json::read(&root.hub_json())
             .unwrap()
             .expect("hub.json")
@@ -92,6 +97,10 @@ async fn one_sigterm_ends_a_hub_whose_agents_are_at_work() {
             .map(|p| std::fs::read_to_string(p).unwrap().trim().parse().unwrap())
             .collect();
 
+        // Past the first line, which is written as the answer begins: the rest only the stop
+        // writes.
+        let seen = kept::said_lines(&c, &chats).await;
+
         let sent = Instant::now();
         // SAFETY: a signal to the hub this test started.
         unsafe { libc::kill(hub as libc::pid_t, libc::SIGTERM) };
@@ -110,5 +119,6 @@ async fn one_sigterm_ends_a_hub_whose_agents_are_at_work() {
             assert!(!pid_alive(*a), "round {round}: agent {a} outlived its hub");
         }
         drop(c);
+        kept::kept(&root, opts(), &chats, &seen, &format!("round {round}")).await;
     }
 }
