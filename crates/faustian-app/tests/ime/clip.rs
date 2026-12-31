@@ -12,8 +12,8 @@
 //! - Windows: the test owns the clipboard and reads it through Win32 (`ime/winclip.rs`), and a
 //!   RichEdit control is the reference (`ime/winkeys.rs`); keys through `SendInput`.
 //!
-//! The boxes are [`Place`]s: the reference's, each island's page box, and on Linux GPUI's own
-//! text field alone in a window (`super::field`, y78ybh D), with what it has of the cells: copy,
+//! The boxes are [`Place`]s: the reference's, each island's page box, and GPUI's own text field
+//! alone in a window (`super::field`, y78ybh D), with what it has of the cells: copy,
 //! cut and paste in the four languages, Shift+Insert, rich text, a picture and a file (it has no
 //! undo and no menu).
 //!
@@ -23,7 +23,6 @@
 
 use super::Red;
 use super::driven::{self, Driven};
-#[cfg(target_os = "linux")]
 use super::field::Field;
 #[cfg(target_os = "linux")]
 use super::nested::WebPage;
@@ -59,9 +58,20 @@ struct Cell {
 #[cfg(target_os = "linux")]
 const EXPECTED_RED: &[Red] = &[];
 
-/// The red cells of the clipboard matrix on Windows (WebView2), as [`Red`].
+/// The red cells of the clipboard matrix on Windows (WebView2), as [`Red`]. GPUI's field takes a
+/// pasted file as its path: GPUI's own `ClipboardItem::text()`, where Linux leaves it empty; one
+/// behaviour is to be chosen (cd5cck).
 #[cfg(windows)]
-const EXPECTED_RED: &[Red] = &[];
+const EXPECTED_RED: &[Red] = &[Red {
+    place: "gpui",
+    cell: "uris",
+    lang: "*",
+    kind: "app",
+    why: "GPUI 0.3.0 ClipboardItem::text() falls back to file paths (platform.rs:3427); Windows \
+          reads CF_HDROP as ExternalPaths; Linux leaves it empty; behaviour to be chosen, \
+          cd5cck; run 52796071144",
+    by: "cd5cck",
+}];
 
 /// The reference box, as the verdicts name it.
 #[cfg(target_os = "linux")]
@@ -609,14 +619,16 @@ impl Place for TestPage<'_> {
 
 /// GPUI's own text field alone in a window ([`Field`]): it says what it holds at Shift+Pause and
 /// keeps it (a copy and a cut take what the paste before them left); at a Pause it empties
-/// itself too, so a Pause and its line are its clearing.
-#[cfg(target_os = "linux")]
+/// itself too, so a Pause and its line are its clearing. On Windows, where GPUI gives Pause no
+/// key, the field's own thread makes it F24 for GPUI, the IME matrix's path.
+#[cfg(any(target_os = "linux", windows))]
 struct Gpui<'a> {
     field: &'a mut Field,
-    kb: Keyboard,
+    /// The keys of its clearing, as the cells'.
+    kb: Box<dyn Keys>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 impl Place for Gpui<'_> {
     fn name(&self) -> &'static str {
         "gpui"
@@ -625,7 +637,8 @@ impl Place for Gpui<'_> {
         false
     }
     fn clear(&mut self, _end: &mut dyn End) -> Result<(), String> {
-        self.field.mark(&self.kb).map(drop)
+        self.kb.press(Key::Pause)?;
+        self.field.line().map(drop)
     }
     fn held(&mut self, _end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String> {
         kb.press(Key::ShiftPause)?;
@@ -635,7 +648,6 @@ impl Place for Gpui<'_> {
 
 /// The cells of GPUI's field, in order: for each sentence, pasted in, copied out, cut; then
 /// Shift+Insert, rich text, a picture and a file pasted.
-#[cfg(target_os = "linux")]
 fn field_cells() -> Vec<Cell> {
     let mut list: Vec<Cell> = Vec::new();
     for (lang, text) in sentences() {
@@ -655,25 +667,49 @@ fn field_cells() -> Vec<Cell> {
     list
 }
 
-/// Every cell of GPUI's field done, once the app is closed: its window given the focus before
-/// each cell, as the reference's. A cell that cannot finish ends them, as in an island.
+/// The field's window given the keyboard: the X input focus (Linux), the foreground (Windows).
 #[cfg(target_os = "linux")]
+fn field_front(window: isize) -> Result<(), String> {
+    Keyboard::new()?.focus(window as u32)
+}
+#[cfg(windows)]
+fn field_front(window: isize) -> Result<(), String> {
+    super::winkeys::to_the_front(window).map_err(|e| format!("GPUI's field {e}"))
+}
+
+/// Where the keyboard was when a cell of GPUI's field did not finish (Windows: the foreground
+/// window and the layout), for the run's account of it.
+#[cfg(windows)]
+fn keyboard_now() -> String {
+    format!(
+        " (the foreground window {}, the layout {})",
+        super::winkeys::foreground(),
+        super::winkeys::Keyboard::active()
+    )
+}
+#[cfg(target_os = "linux")]
+fn keyboard_now() -> String {
+    String::new()
+}
+
+/// Every cell of GPUI's field done, once the app is closed: its window given the keyboard
+/// before each cell, as the reference's. A cell that cannot finish ends them, as in an island.
 fn field_done(end: &mut dyn End, pops: &Receiver<Popup>) -> Vec<Value> {
     let mut held = Vec::new();
     let done = (|| -> Result<(), String> {
-        us_layout()?;
+        // Linux: the US layout set, as for the islands, before the field's window maps.
+        let kb = end.island_keys()?;
         let mut field = Field::start(&end.own_windows())?;
-        let xid = field.window as u32;
-        let kb = Keyboard::new()?;
+        let window = field.window;
         let mut p = Gpui {
             field: &mut field,
-            kb: Keyboard::new()?,
+            kb: end.island_keys()?,
         };
         for c in field_cells() {
-            match kb.focus(xid).and_then(|()| run(&c, &mut p, end, &kb, pops)) {
+            match field_front(window).and_then(|()| run(&c, &mut p, end, kb.as_ref(), pops)) {
                 Ok(v) => held.push(v),
                 Err(e) => {
-                    held.push(json!({ "error": e }));
+                    held.push(json!({ "error": format!("{e}{}", keyboard_now()) }));
                     break;
                 }
             }
@@ -1208,7 +1244,6 @@ fn clipboard_cells() {
         }
         Ok(())
     });
-    #[cfg(target_os = "linux")]
     done.push(("gpui", false, field_done(end, &pops)));
 
     let mut table = Vec::new();
@@ -1216,7 +1251,6 @@ fn clipboard_cells() {
     let (mut green, mut app_red, mut platform_red, mut test_red) = (0, 0, 0, 0);
     for (place, composer, held) in &done {
         let theirs = match *place {
-            #[cfg(target_os = "linux")]
             "gpui" => field_cells(),
             _ => cells(*composer),
         };
@@ -1309,7 +1343,9 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
 /// UI-S1.8, Windows, WebView2): the same cells as on Linux, the clipboard written and read
 /// through Win32 by the test; the cut undone is held to the control's own undo; Shift+Insert
 /// pastes the clipboard (Windows has no other selection); the context menu is the web view's
-/// own (the control has none), its picture next to the run's clip.json.
+/// own (the control has none), its picture next to the run's clip.json. GPUI's own text field
+/// then does what it has of these, as on Linux (y78ybh D3), its mark the same Pause the IME
+/// matrix's field gets.
 #[cfg(windows)]
 #[test]
 fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_rich_edit() {

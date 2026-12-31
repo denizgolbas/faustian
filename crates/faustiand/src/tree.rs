@@ -5,14 +5,17 @@
 //! ([`faustian_hub_wire::Origin`]): the user's, an agent's (and which chat's), or not known.
 //!
 //! How, by system ([`Tree::mode`], `hub.metrics`' `tree`):
-//! - `chain` (Linux when the cgroup way cannot be had): the process's ancestors, from it up to the hub ([`by_chain`]). Under an agent the
+//! - `chain` (macOS; Linux when the cgroup way cannot be had): the process's ancestors, from it
+//!   up to the hub ([`by_chain`]). Under an agent the
 //!   hub started (the same pid and start time) it is that agent's; under the hub but no agent
 //!   (the hub's terminals, its own helpers) the user's. One no longer under the hub (a parent
 //!   that ended left it to init or a subreaper) is an agent's still when it is in an agent's
 //!   process group, or in the hub's own session (the hub leads one: the app starts it with
 //!   `setsid`; the agents stay in it, the terminals each start one of their own). Only a
 //!   process that both starts a session of its own and is left by its parent gets out; that is
-//!   the known limit of this way (plan/19 §4).
+//!   the known limit of this way (plan/19 §4). A session of its own alone does not: its parent
+//!   is still there to walk up. On macOS this is the way (no reason is said): the system has no
+//!   process container a user's program can be put in for good.
 //! - `cgroup` (Linux, cgroup v2): before it takes any connection or starts any agent, the hub
 //!   moves into a cgroup of its own ([`Tree::take`]: the one it is in when it was delegated to
 //!   it, else a scope systemd's user manager makes for it, asked on its user bus) and into a leaf of
@@ -34,7 +37,7 @@
 //!   that does not nest jobs), the hub takes the chain way: the parents as Windows keeps them
 //!   (a parent whose pid was used again, started after its child, is no parent); a process
 //!   whose parent ended is the user's there.
-//! - Not yet on macOS (o29j8t's next PR): no origin is said there.
+//! - Other systems: none; no origin is said there.
 //!
 //! This PR only says the origin; nothing is refused by it yet.
 
@@ -45,6 +48,8 @@ use std::sync::{Arc, Mutex, Weak};
 
 /// How far up a chain is followed: deeper than any real one, so a loop in a bad read ends.
 const MAX_DEPTH: usize = 512;
+/// Init's pid: the top of every chain, never read.
+const INIT: u32 = 1;
 
 /// A process as the chain walk reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +95,9 @@ pub fn by_chain(
         {
             return agent(a);
         }
-        if info.ppid == 0 || info.ppid == pid {
+        // Init (launchd on macOS, which a user's process cannot read) is the top: what is
+        // under it was left by its parent, or never under the hub.
+        if info.ppid == 0 || info.ppid == pid || info.ppid == INIT {
             break;
         }
         pid = info.ppid;
@@ -109,6 +116,30 @@ pub fn by_chain(
         return Origin::Agent { chat: None };
     }
     Origin::User
+}
+
+/// A process as macOS says it (`proc_pidinfo`'s BSD info, and its session by `getsid`). The
+/// start time in microseconds.
+#[cfg(target_os = "macos")]
+pub fn read_proc(pid: u32) -> Option<ProcInfo> {
+    let pid = libc::pid_t::try_from(pid).ok()?;
+    // SAFETY: zeroed is a valid proc_bsdinfo.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: the buffer is `size` bytes; the call writes at most that.
+    let got =
+        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    if got != size {
+        return None;
+    }
+    // SAFETY: getsid has no memory preconditions.
+    let sid = unsafe { libc::getsid(pid) };
+    Some(ProcInfo {
+        ppid: info.pbi_ppid,
+        pgid: info.pbi_pgid,
+        sid: u32::try_from(sid).ok()?,
+        start: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec,
+    })
 }
 
 /// A process as Linux says it (`/proc/<pid>/stat`).
@@ -242,10 +273,10 @@ impl Drop for Slot<'_> {
 }
 
 impl Tree {
-    /// The chain way on Linux (no cgroup asked for), the job way on Windows, none elsewhere: a
-    /// hub made in a test.
+    /// The chain way on Linux (no cgroup asked for) and macOS, the job way on Windows, none
+    /// elsewhere: a hub made in a test.
     pub fn new() -> Self {
-        let mode = if cfg!(target_os = "linux") {
+        let mode = if cfg!(any(target_os = "linux", target_os = "macos")) {
             Mode::Chain
         } else if cfg!(windows) {
             Mode::Job
@@ -477,11 +508,11 @@ impl Default for Tree {
 }
 
 fn read(pid: u32) -> Option<ProcInfo> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     return read_proc(pid);
     #[cfg(windows)]
     return win::Snapshot::take().read(pid);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = pid;
         None
@@ -813,6 +844,10 @@ mod tests {
             Origin::Agent { chat: None }
         );
         assert_eq!(by_chain(250, 100, &agents, read), Origin::User);
+        // Init itself is not read (launchd cannot be by a user's process on macOS): the same.
+        let unread = |p: u32| (p != 1).then(|| t.get(&p).copied()).flatten();
+        assert_eq!(by_chain(230, 100, &agents, unread), of("c1"));
+        assert_eq!(by_chain(250, 100, &agents, unread), Origin::User);
     }
 
     #[test]
@@ -894,6 +929,25 @@ mod tests {
             Origin::Unknown,
             "cgroup v1 only"
         );
+    }
+
+    /// macOS: a process as the system says it, this one's matching what it says of itself.
+    /// (launchd, root's, cannot be read by a user's process: the walk stops under it.)
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_says_a_processs_parent_group_session_and_start() {
+        let me = read_proc(std::process::id()).expect("this process");
+        // SAFETY: these calls have no memory preconditions.
+        let (ppid, pgid, sid) = unsafe { (libc::getppid(), libc::getpgrp(), libc::getsid(0)) };
+        assert_eq!(
+            (me.ppid, me.pgid, me.sid),
+            (ppid as u32, pgid as u32, sid as u32)
+        );
+        assert!(me.start > 0);
+        assert_eq!(read_proc(std::process::id()).unwrap().start, me.start);
+        let parent = read_proc(me.ppid).expect("its parent, the same user's");
+        assert!(parent.start <= me.start);
+        assert_eq!(read_proc(u32::MAX), None, "no such process");
     }
 
     #[test]

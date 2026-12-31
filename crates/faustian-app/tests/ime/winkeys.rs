@@ -119,7 +119,7 @@ impl Layouts {
 }
 
 /// The foreground window, as words: its title and process.
-fn foreground() -> String {
+pub fn foreground() -> String {
     // SAFETY: plain queries of the foreground window.
     unsafe {
         let top = GetForegroundWindow();
