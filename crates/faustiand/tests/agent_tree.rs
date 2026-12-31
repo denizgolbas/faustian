@@ -425,7 +425,7 @@ async fn what_an_agent_starts_only_reads_on_the_hubs_socket_and_makes_a_project_
             {"op": "whoami", "args": {}},
             {"op": "chat.rename", "args": {"chat": "nope", "nickname": "x"}},
             {"op": "agent.start", "args": start},
-            {"op": "hub.stop", "args": {}},
+            {"op": "limits.set", "args": {"key": "agents.nestedStart", "choice": "no"}},
             {"op": "project.create", "args": {"folder": "~", "title": "No"}},
             {"op": "project.create", "args": {"folder": home, "title": "No"}},
             {"op": "project.create",
