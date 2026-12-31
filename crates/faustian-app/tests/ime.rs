@@ -208,14 +208,12 @@ fn cells(input: Input) -> Vec<Cell> {
         }
     }
     // Japanese on Windows typed a key at a time, as a person types (969eq8): WebView2 with
-    // Microsoft IME lost keys that came at once at 4 ms a key ([`Paced::ime`]). The cancel's
-    // Escape too: a Pause typed with it went into the input method while it cancelled (a key
-    // down with no code), and the reading was committed, not cancelled, 120 to 190 ms later
-    // (each ja cancel of runs 52966119509 to 52966127555). The Pause alone goes after the
-    // Escape's input; a cancel's end that comes after it is owed (`MARK`). Typing at once stays
-    // the "at once" cell's, Pinyin's (its platform red, `EXPECTED_RED`).
+    // Microsoft IME lost keys that came at once at 4 ms a key ([`Paced::ime`]). Typing at once
+    // stays the "at once" cell's, Pinyin's (its platform red, `EXPECTED_RED`). The cancel is
+    // typed at once still: with its Escape alone no cancel came to the page in 90 s (runs
+    // 52968458918 to 52968466465), which is its own question.
     if cfg!(windows) && input == Input::Japanese {
-        for c in &mut cells {
+        for c in cells.iter_mut().filter(|c| c.what != "cancel") {
             c.paced = vec![Paced {
                 from: 0,
                 to: c.keys.len() - 1,
@@ -498,21 +496,14 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// comes first finds the commit never came (`never`, `waited_ms`), and the box is emptied for
 /// the next cell. A late text within a cell is noted in its mark as well (`late_ms`).
 ///
-/// A cancel is owed the same way (969eq8): a Pause that finds the reading still open after its
-/// Escape (Microsoft IME's cancel came 0 to 1 ms before a Pause typed with it in runs
-/// 52961255875 to 52961263830, and not before it in 52932052434; the Escape is now typed on its
-/// own, `cells`, and its end may still come after the Pause) takes the mark with the box kept
-/// (`cancel_owed`); the reading's end puts the box's text in it (`late_ms`) and empties the
-/// box, and a key that comes first finds the cancel never came (`never`). A key down with no
-/// code that the input method took after the Escape, seen in the cancels that did not come
-/// (52932052434, 52762358093), is noted (`odd_after_escape`). The input method's events are
-/// counted for the paced keys (`__inputs`, `__imeSeen`, see `Paced::ime`).
+/// The input method's events are counted for the paced keys (`__inputs`, `__imeSeen`, see
+/// `Paced::ime`).
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
     window.__downs = 0; window.__composing = false; window.__ended = 0; window.__changes = 0; \
     window.__enterIn = false; window.__owed = null; window.__deferred = null; window.__late = null; \
-    window.__inputs = 0; window.__imeSeen = []; window.__escIn = false; window.__oddAfterEsc = false; window.__cancelOwed = false; \
+    window.__inputs = 0; window.__imeSeen = []; \
     const empty = (box) => { if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } }; \
     for (const t of ['keydown', 'compositionstart', 'compositionupdate', 'compositionend', 'input']) \
       document.addEventListener(t, (e) => { if (!(t === 'keydown' && pause(e))) window.__changes++; }, true); \
@@ -520,17 +511,12 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
     document.addEventListener('keydown', (e) => { if (pause(e)) return; if (e.keyCode === 229) window.__took++; \
       if (!/^(Shift|Control|Alt|Meta)/.test(e.code)) window.__downs++; \
       got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); \
-      if (e.key === 'Escape' || e.code === 'Escape') window.__escIn = true; \
-      else if (window.__escIn && e.keyCode === 229 && e.code === '') window.__oddAfterEsc = true; \
       if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) window.__enterIn = true; \
       const m = window.__deferred; \
-      if (m) { window.__deferred = null; window.__owed = null; window.__cancelOwed = false; m.never = true; m.waited_ms = Math.round(performance.now() - m.owed_at); empty(document.activeElement); } }, true); \
-    document.addEventListener('compositionstart', () => { window.__composing = true; window.__enterIn = false; window.__escIn = false; }, true); \
+      if (m) { window.__deferred = null; window.__owed = null; m.never = true; m.waited_ms = Math.round(performance.now() - m.owed_at); empty(document.activeElement); } }, true); \
+    document.addEventListener('compositionstart', () => { window.__composing = true; window.__enterIn = false; }, true); \
     document.addEventListener('compositionend', (e) => { window.__composing = false; window.__ended++; \
-      if (e.data === '' && window.__enterIn) window.__owed = { at: performance.now() }; window.__enterIn = false; \
-      const c = window.__cancelOwed ? window.__deferred : null; window.__cancelOwed = false; \
-      if (c) { window.__deferred = null; const box = document.activeElement; \
-        c.text = box && 'value' in box ? box.value : null; c.cancel_owed = false; c.late_ms = Math.round(performance.now() - c.owed_at); empty(box); } }, true); \
+      if (e.data === '' && window.__enterIn) window.__owed = { at: performance.now() }; window.__enterIn = false; }, true); \
     document.addEventListener('input', (e) => { \
       if (!window.__owed || !e.isTrusted || e.inputType === 'insertCompositionText') return; \
       const late = Math.round(performance.now() - window.__owed.at); window.__owed = null; \
@@ -551,15 +537,11 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
       const box = document.activeElement; const log = document.querySelector('#log'); \
       const m = { text: box && 'value' in box ? box.value : null, \
         log: log ? log.children.length : null, enter: window.__enter, got: window.__got, \
-        dialog: !!document.querySelector('.na-modal'), eaten, took: window.__took, late_ms: window.__late, \
-        odd_after_escape: window.__oddAfterEsc || null }; \
+        dialog: !!document.querySelector('.na-modal'), eaten, took: window.__took, late_ms: window.__late }; \
       window.__ime.push(m); \
       window.__enter = null; window.__got = []; window.__took = 0; window.__downs = 0; window.__ended = 0; window.__late = null; \
-      window.__imeSeen = []; window.__oddAfterEsc = false; \
-      if (window.__owed) { m.owed = true; m.owed_at = window.__owed.at; window.__deferred = m; } \
-      else if (window.__composing && window.__escIn) { m.cancel_owed = true; m.owed_at = performance.now(); window.__cancelOwed = true; window.__deferred = m; } \
-      else empty(box); \
-      window.__escIn = false; \
+      window.__imeSeen = []; \
+      if (window.__owed) { m.owed = true; m.owed_at = window.__owed.at; window.__deferred = m; } else empty(box); \
     }; \
     document.addEventListener('keydown', (e) => { if (pause(e)) window.__take(e.key !== 'Pause'); }, true); \
     } return window.__ime.length;";
@@ -808,30 +790,10 @@ fn typed_into(
     Ok(marks)
 }
 
-/// A commit or a cancel the input method owed at the cell's end (see `MARK`) that never came,
-/// or had not come when the cells ended: the text is lost, or the reading left, whatever the
-/// box held.
+/// A commit the input method owed at the cell's end (see `MARK`) that never came, or had not
+/// come when the cells ended: the text is lost, whatever the box held.
 #[cfg(any(target_os = "linux", windows))]
 fn owed(held: &serde_json::Value) -> Vec<String> {
-    let odd = if held["odd_after_escape"] == true {
-        " (after the Escape the input method took a key down with no code)"
-    } else {
-        ""
-    };
-    if held["cancel_owed"] == true {
-        return vec![if held["never"] == true {
-            format!(
-                "the input method's cancel never came: the reading was open after its Escape, \
-                 and it was not ended in the {} ms before the next key{odd}",
-                held["waited_ms"]
-            )
-        } else {
-            format!(
-                "the input method's cancel had not come when the cells ended: the reading was \
-                 open after its Escape{odd}"
-            )
-        }];
-    }
     if held["never"] == true {
         vec![format!(
             "the input method's commit never came: its Return ended the reading with no text, \
@@ -1454,7 +1416,7 @@ fn matrix() {
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],
                 "late_ms": h["late_ms"], "waited_ms": h["waited_ms"],
-                "odd_after_escape": h["odd_after_escape"], "paced": h["paced"],
+                "paced": h["paced"],
                 "pass": wrong.is_empty(), "wrong": wrong,
                 "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
             println!("{row}");
