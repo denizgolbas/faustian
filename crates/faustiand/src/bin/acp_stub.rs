@@ -1487,7 +1487,11 @@ unsafe extern "C" {
     fn setsid() -> i32;
 }
 
-/// Dials the hub at `home` as the CLI does and waits until the hub ends the connection.
+/// Dials the hub at `home` as the CLI does and waits until the hub ends the connection. When
+/// its folder (a scratch one) has `calls-<name>.json` (`{"role"?: "ui", "calls": [{op, args}]}`),
+/// it dials with that role (`ui` as one that only read the cookie) and makes those calls first,
+/// each one's answer in `answers-<name>.json` (`[{op, ok, data} | {op, ok, code, message}]`,
+/// written whole once all are made).
 fn stay(home: &str, name: &str) {
     use faustian_link::{StreamItem, Subscription};
     let Ok(rt) = tokio::runtime::Builder::new_current_thread()
@@ -1496,13 +1500,44 @@ fn stay(home: &str, name: &str) {
     else {
         return;
     };
+    let here = std::env::current_dir().unwrap_or_default();
+    let asked: Option<serde_json::Value> =
+        std::fs::read_to_string(here.join(format!("calls-{name}.json")))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok());
     rt.block_on(async {
         let mut o = faustian_hub_client::HubOpts::new(faustian_hub_life::Root::new(home), name);
-        o.link.role = faustian_proto::Role::Cli;
+        o.link.role = match asked.as_ref().map(|a| &a["role"]) {
+            Some(r) if r == "ui" => faustian_proto::Role::Ui,
+            _ => faustian_proto::Role::Cli,
+        };
         o.link.reconnect = None;
         let Ok(c) = faustian_hub_client::HubClient::connect(o).await else {
             return;
         };
+        if let Some(asked) = &asked {
+            let mut answers = Vec::new();
+            for call in asked["calls"].as_array().into_iter().flatten() {
+                let op = call["op"].as_str().unwrap_or_default();
+                let answer = match c.call_raw(op, call["args"].clone()).await {
+                    Ok(data) => serde_json::json!({"op": op, "ok": true, "data": data}),
+                    Err(faustian_link::LinkError::Hub {
+                        message, detail, ..
+                    }) => serde_json::json!({"op": op, "ok": false,
+                        "code": detail.and_then(|d| d.get("code").cloned()), "message": message}),
+                    Err(e) => serde_json::json!({"op": op, "ok": false, "message": e.to_string()}),
+                };
+                answers.push(answer);
+            }
+            // Whole or not at all: written aside, then put in its place.
+            let dir = here.to_string_lossy();
+            let body = serde_json::Value::Array(answers).to_string();
+            write_in_scratch(&dir, &format!("answers-{name}.part"), &body);
+            let _ = std::fs::rename(
+                here.join(format!("answers-{name}.part")),
+                here.join(format!("answers-{name}.json")),
+            );
+        }
         let Ok((_, mut events)) = c
             .link()
             .subscribe(Subscription::events(serde_json::Map::new()))

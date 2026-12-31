@@ -4483,11 +4483,14 @@ async fn an_agent_past_the_items_limits_waits_for_the_users_answer() {
 
 /// The app makes a project in a folder as v2 makes one: the same refusals and words, the same
 /// files (project.json, .gitattributes, the goal's item and its log, the runtime file), a
-/// personal project under the home folder, and a project taken off the list brought back.
+/// personal project under the home folder, and a project taken off the list brought back. The
+/// user's terminal makes one too, as the user.
 #[tokio::test(flavor = "multi_thread")]
 async fn projects_are_made_as_v2_makes_them() {
     answers_as_v2(&fixture().join("create"), 9).await;
-    // Only the app makes a project, for now: the CLI is refused, and nothing is made.
+    // The user's terminal makes one anywhere, as the user (v2's workitems-agents: "the terminal
+    // still creates a project anywhere, as the user"): its process is the user's (o29j8t; an
+    // agent's is tests/agent_tree.rs').
     let dir = scratch();
     let base = std::fs::canonicalize(dir.path()).unwrap();
     lay_out_set(&fixture().join("create"), &base);
@@ -4495,25 +4498,23 @@ async fn projects_are_made_as_v2_makes_them() {
     let mut o = opts(&root, &base.join("home"));
     o.link.role = Role::Cli;
     let cli = HubClient::connect(o).await.unwrap();
-    let folder = base.join("repo").to_string_lossy().into_owned();
-    match cli
+    let other = base.join("home/other");
+    std::fs::create_dir_all(&other).unwrap();
+    let made = cli
         .call_raw(
             "project.create",
-            json!({"folder": folder, "title": "From the CLI"}),
+            json!({"folder": other.to_string_lossy(), "title": "Mine"}),
         )
         .await
-    {
-        Err(LinkError::Hub { code, detail, .. }) => {
-            assert_eq!(code, Some(faustian_proto::ErrorCode::Refused));
-            assert_eq!(detail.unwrap()["code"], "project_create_ui_only");
-        }
-        other => panic!("the CLI made a project: {other:?}"),
-    }
+        .unwrap_or_else(|e| panic!("the user's terminal makes a project: {e:?}"));
+    assert_eq!(made["items"][0]["createdBy"], "user", "{made}");
     stop(cli, &root).await;
+    assert!(other.join(".faustian/project/project.json").exists());
     assert!(
         !base.join("repo/.faustian").exists(),
-        "the CLI made nothing"
+        "only where it was asked"
     );
+    let folder = base.join("repo").to_string_lossy().into_owned();
     // The app's refusals keep v2's words and carry a code, for the page to say them in its own.
     let app = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
