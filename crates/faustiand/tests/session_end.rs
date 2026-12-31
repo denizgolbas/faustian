@@ -6,6 +6,7 @@
 #![cfg(windows)]
 
 mod guard;
+mod kept;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -88,19 +89,24 @@ fn send(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, limit: Duration) -> Option<i
 /// Twice, a hub whose three agents stream an answer (a line each 50 ms) is told the session
 /// ends: by logging off (`ENDSESSION_LOGOFF`), then by the machine shutting down (no flag). It
 /// says yes to `WM_QUERYENDSESSION` (it never holds the session up), and after `WM_ENDSESSION`
-/// it is gone within 5 s, its agents with it, as on one SIGTERM elsewhere (5bzzdj).
+/// it is gone within 5 s, its agents with it, as on one SIGTERM elsewhere (5bzzdj). Its chats
+/// are kept whole, with what the agents had said ([`kept::kept`]).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_end_of_the_session_ends_a_hub_whose_agents_are_at_work() {
     for (round, how) in [("log off", ENDSESSION_LOGOFF as LPARAM), ("shut down", 0)] {
         let dir = scratch();
         let root = Root::from_flag(dir.path().join("h"));
-        let mut opts = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
-        opts.starter.program = Some(
-            HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
-                .own_home()
-                .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
-        );
-        let c = HubClient::connect(opts).await.unwrap();
+        let opts = || {
+            let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+            o.starter.program = Some(
+                HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+                    .own_home()
+                    .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+                    .env("FAUSTIAN_SAVE_TICK_MS", kept::SAVE_TICK_MS),
+            );
+            o
+        };
+        let c = HubClient::connect(opts()).await.unwrap();
         let hub = faustian_hub_life::hub_json::read(&root.hub_json())
             .unwrap()
             .expect("hub.json")
@@ -142,6 +148,10 @@ async fn the_end_of_the_session_ends_a_hub_whose_agents_are_at_work() {
             .iter()
             .map(|p| std::fs::read_to_string(p).unwrap().trim().parse().unwrap())
             .collect();
+
+        // Past the first line, which is written as the answer begins: the rest only the stop
+        // writes.
+        let seen = kept::said_lines(&c, &chats).await;
 
         let windows = session_windows(hub);
         assert_eq!(
@@ -190,5 +200,6 @@ async fn the_end_of_the_session_ends_a_hub_whose_agents_are_at_work() {
             assert!(!pid_alive(*a), "{round}: agent {a} outlived its hub");
         }
         drop(c);
+        kept::kept(&root, opts(), &chats, &seen, round).await;
     }
 }
