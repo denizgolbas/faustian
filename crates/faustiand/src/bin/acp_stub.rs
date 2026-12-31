@@ -93,6 +93,13 @@
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
+//! One containing "run-term" runs commands as Claude's adapter reports them to a client that
+//! asked for `_meta.terminal_output_delta` at `initialize` (m8yolw): each `tool_call` with
+//! `terminal_info` and a terminal mark for content, its input (`rawInput.command`) in an update
+//! after it, and its result with the output in `terminal_output_delta` and its
+//! `terminal_exit`: "pnpm test" printing "3 passed" (code 0), then "false" printing "boom"
+//! (code 1); then "sleep 30" begins and is not said to end (it runs until the agent ends). To a
+//! client that did not ask, the same commands as "run-tools"' (output in `content`, no `_meta`).
 //! One containing "long-edit" makes one edit of two diffs whose lines are not said: one of 700
 //! lines changed (too long for v2 to draw), one short.
 //! One containing "edit-here" edits `src/topla.py` in its own folder, said as the real path its
@@ -263,6 +270,8 @@ fn main() {
     // Whether the client takes notices (`clientCapabilities.session.notices`), as the adapter
     // looks.
     let mut notices = false;
+    // Whether the client asked for commands' output in `_meta` (`terminal_output_delta`).
+    let mut term_meta = false;
     // The MCP servers its session was given.
     let mut servers: Vec<Value> = Vec::new();
     // What its session has cost so far ("spend").
@@ -287,6 +296,8 @@ fn main() {
         match method {
             "initialize" => {
                 notices = m["params"]["clientCapabilities"]["session"]["notices"].is_object();
+                term_meta =
+                    m["params"]["clientCapabilities"]["_meta"]["terminal_output_delta"] == true;
                 let images = !here.to_string_lossy().contains("no-images");
                 let mut r = json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true,
                     "promptCapabilities": {"image": images}}});
@@ -759,6 +770,51 @@ fn main() {
                         send(
                             &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": plan(first)}}),
                         );
+                    }
+                }
+                if cue.contains("run-term") {
+                    for (tool, command, out, code) in [
+                        ("toolu_t1", "pnpm test", Some("3 passed\n"), Some(0)),
+                        ("toolu_t2", "false", Some("boom\n"), Some(1)),
+                        ("toolu_t3", "sleep 30", None, None),
+                    ] {
+                        let (meta, content) = if term_meta {
+                            (
+                                json!({"claudeCode": {"toolName": "Bash"},
+                                    "terminal_info": {"terminal_id": tool}}),
+                                json!([{"type": "terminal", "terminalId": tool}]),
+                            )
+                        } else {
+                            (json!({"claudeCode": {"toolName": "Bash"}}), json!([]))
+                        };
+                        up(json!({"sessionUpdate": "tool_call", "toolCallId": tool,
+                            "title": "Terminal", "kind": "execute", "status": "pending",
+                            "rawInput": {}, "content": content, "_meta": meta}));
+                        up(
+                            json!({"sessionUpdate": "tool_call_update", "toolCallId": tool,
+                            "title": format!("`{command}`"), "rawInput": {"command": command}}),
+                        );
+                        let (Some(out), Some(code)) = (out, code) else {
+                            continue;
+                        };
+                        let status = if code == 0 { "completed" } else { "failed" };
+                        if term_meta {
+                            up(
+                                json!({"sessionUpdate": "tool_call_update", "toolCallId": tool,
+                                "status": status,
+                                "content": [{"type": "terminal", "terminalId": tool}],
+                                "_meta": {"terminal_info": {"terminal_id": tool},
+                                    "terminal_output_delta": {"terminal_id": tool, "data": out},
+                                    "terminal_exit": {"terminal_id": tool, "exit_code": code,
+                                        "signal": null}}}),
+                            );
+                        } else {
+                            up(
+                                json!({"sessionUpdate": "tool_call_update", "toolCallId": tool,
+                                "status": status, "content": [{"type": "content", "content":
+                                    {"type": "text", "text": format!("```console\n{out}```")}}]}),
+                            );
+                        }
                     }
                 }
                 if cue.contains("run-tools") {

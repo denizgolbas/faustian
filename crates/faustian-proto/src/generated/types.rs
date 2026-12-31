@@ -2439,20 +2439,25 @@ pub struct ChangesUpdated {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TermInfo {
     pub term: String,
+    /// Its tab's name. An agent terminal's is the chat's name and the command that began last ("<chat> · <command>") unless term.rename gave it one.
     pub title: String,
+    /// user, signin (an account's sign-in card, accounts.signIn), or agent: a chat's agent's commands (m8yolw). The agent runs them itself (ACP terminal false); its adapter says what they printed in its tool calls' _meta (terminal_info, terminal_output_delta, terminal_exit), and the hub shows that here, one terminal per chat, each command under a "$ <command>" line and its end on a line when it did not end well ([exit <code>], [ended]). It is read-only (term.input and term.rerun are refused agent_term_read_only); it has no pid; it ends when the chat's agent does, and a later agent of the chat shows in it again, anew.
     pub purpose: TermInfoPurpose,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u64>,
     /// The account a sign-in terminal (purpose signin, accounts.signIn) signs in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
-    /// Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not; on Windows, which has no foreground: whether a process it started still runs). Not given once the program has ended.
+    /// The chat whose agent's commands an agent terminal (purpose agent) shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not; on Windows, which has no foreground: whether a process it started still runs). Not given once the program has ended. An agent terminal (purpose agent): whether one of its commands runs now, by what the agent said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy: Option<bool>,
-    /// With busy true: that program's name, when the system gives it.
+    /// With busy true: that program's name, when the system gives it. An agent terminal's: the program the command that began last runs, from its command line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
-    /// The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it.
+    /// The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it. An agent terminal's: as program, empty until its first command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     /// The terminals that share a tab side by side have the same group (term.open beside): the id of the first of them; a terminal opened on its own is its own group. It stays when another of the group is closed, and lasts as long as the hub.
@@ -2472,6 +2477,8 @@ pub enum TermInfoPurpose {
     User,
     #[serde(rename = "signin")]
     Signin,
+    #[serde(rename = "agent")]
+    Agent,
     /// A value this build does not know (a newer peer's). Writing it is an error, so it is
     /// never sent on as the word `Unknown`.
     #[serde(other, skip_serializing)]
@@ -2484,6 +2491,7 @@ impl TermInfoPurpose {
         match self {
             TermInfoPurpose::User => "user",
             TermInfoPurpose::Signin => "signin",
+            TermInfoPurpose::Agent => "agent",
             TermInfoPurpose::Unknown => "",
         }
     }

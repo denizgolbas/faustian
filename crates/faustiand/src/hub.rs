@@ -912,6 +912,52 @@ fn count_subagents(e: &mut Entry) {
         .count();
 }
 
+/// A tool call's part of its agent's commands, for the chat's agent terminal (m8yolw,
+/// [`crate::term::Terms::agent_show`]): what its adapter says in `_meta` (`terminal_info`: it is
+/// a command; `terminal_output_delta`; `terminal_input`, Codex's, shown only; `terminal_exit`),
+/// under the terminal id it gives (the tool call's own when none), with its command line (its
+/// `rawInput`'s, else its item's input).
+/// An update that says none of these, nor a command line, gives none.
+fn agent_piece(e: &Entry, id: &str, u: &Value) -> Option<crate::term::AgentPiece> {
+    let meta = &u["_meta"];
+    let (info, exit) = (&meta["terminal_info"], &meta["terminal_exit"]);
+    let text = crate::tools::terminal_text(u);
+    let typed = meta["terminal_input"]["data"].as_str();
+    let said = crate::tools::command_of(u);
+    if !info.is_object() && !exit.is_object() && text.is_none() && typed.is_none() && said.is_none()
+    {
+        return None;
+    }
+    let term = [
+        &info["terminal_id"],
+        &exit["terminal_id"],
+        &meta["terminal_output_delta"]["terminal_id"],
+        &meta["terminal_output"]["terminal_id"],
+        &meta["terminal_input"]["terminal_id"],
+    ]
+    .into_iter()
+    .find_map(Value::as_str)
+    .unwrap_or(id);
+    let command = said
+        .map(str::to_string)
+        .or_else(|| {
+            let n = *e.session.tools.get(id)?;
+            e.chat.items.get(n)?["input"].as_str().map(str::to_string)
+        })
+        .unwrap_or_default();
+    Some(crate::term::AgentPiece {
+        id: term.to_string(),
+        command,
+        begins: info.is_object(),
+        text: text.map(|t| match t {
+            crate::tools::Said::More(t) | crate::tools::Said::Whole(t) => t.to_string(),
+        }),
+        whole: matches!(text, Some(crate::tools::Said::Whole(_))),
+        input: typed.map(str::to_string),
+        exit: exit.is_object().then(|| exit["exit_code"].as_i64()),
+    })
+}
+
 /// Its tool calls still pending or in progress are over (a failed turn, an ended agent, a closed
 /// chat): failed, as v2 ends them.
 fn end_tools(e: &mut Entry) {
@@ -3725,6 +3771,19 @@ impl Hub {
                     me.on_agent(&k, ev);
                 }
             }
+            // Its process ended (or the hub let it go): the terminal its commands showed in ends
+            // with it (m8yolw), unless the chat's next agent shows in it already.
+            if let Some(me) = weak.upgrade() {
+                let next = me.with_chat(&k, |e| {
+                    e.session
+                        .agent
+                        .as_ref()
+                        .is_some_and(|a| !std::ptr::eq(Arc::as_ptr(a), mine.as_ptr()))
+                });
+                if next != Some(true) {
+                    me.terms.agent_ended(&k);
+                }
+            }
         });
         // Its MCP servers: Faustian's own, with a token for this session, and the others found
         // for its account and folder.
@@ -4625,6 +4684,9 @@ impl Hub {
         let rate_new = std::cell::Cell::new(false);
         // A message the agent did not take into its turn waits again: the turn may be over.
         let put_back_one = std::cell::Cell::new(false);
+        // What its commands printed, for the chat's agent terminal once the chat is let go
+        // (m8yolw), with the chat's name.
+        let shown: std::cell::RefCell<(String, Vec<crate::term::AgentPiece>)> = Default::default();
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -4747,6 +4809,11 @@ impl Hub {
                             mcp_signin::hide_in_update(&mut update, &urls);
                         }
                         let given = given.filter(|_| update["status"] != "failed");
+                        if let Some(piece) = agent_piece(e, &id, &update) {
+                            let mut shown = shown.borrow_mut();
+                            shown.0 = e.chat.nickname.clone();
+                            shown.1.push(piece);
+                        }
                         if let Some(n) = name
                             .as_deref()
                             .filter(|n| mcp_signin::auth_server(n).is_none())
@@ -5078,6 +5145,8 @@ impl Hub {
                 }
             })
             .unwrap_or(false);
+        let (nickname, pieces) = shown.into_inner();
+        self.terms.agent_show(key, &nickname, &pieces);
         if rate_new.get() {
             self.quota_heard(key);
             self.rate_heard();

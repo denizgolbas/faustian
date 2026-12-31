@@ -4632,7 +4632,7 @@ pub struct TermOpenArgs {
     /// Shown on its tab; the program's name by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// user (default) or signin (an account's sign-in card).
+    /// user (default) or signin (an account's sign-in card). An agent's terminal (agent) is the hub's own, opened by the agent's commands: BAD_ARGS here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<TermOpenArgsPurpose>,
     /// Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\), and has its group in term.list. NOT_FOUND when there is no such terminal.
@@ -9081,7 +9081,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
             ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
             ArgInfo { name: "title", kind: "string", required: false, cli: false, description: "Shown on its tab; the program's name by default." },
-            ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card)." },
+            ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card). An agent's terminal (agent) is the hub's own, opened by the agent's commands: BAD_ARGS here." },
             ArgInfo { name: "beside", kind: "string", required: false, cli: false, description: "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal." },
         ],
         has_data: true,
@@ -9101,7 +9101,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "The hub's terminals, open or ended (an ended one stays until term.close). Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "The hub's terminals, open or ended (an ended one stays until term.close), the chats' agent terminals (purpose agent) among them. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[],
         has_data: true,
     },
@@ -9163,7 +9163,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Type into a terminal: keys or pasted text, as the emulator gives them. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "Type into a terminal: keys or pasted text, as the emulator gives them. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal (purpose agent) shows what the agent's commands printed and takes no input: it is refused agent_term_read_only (REFUSED, detail {code, args: {op, term}}).",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "data", kind: "string", required: true, cli: false, description: "" },
@@ -9185,7 +9185,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Change a terminal's size; with several watchers the last one wins. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "Change a terminal's size; with several watchers the last one wins. An agent's terminal (purpose agent) has no program: only the screen its snapshots are taken from changes. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
@@ -9208,7 +9208,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal goes from the list; its agent's commands go on, and the next one it shows opens it again.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
         ],
@@ -9229,7 +9229,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel (its Run again); the CLI's term commands come with HUB-36"),
-        description: "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal (purpose agent) shows what the agent's commands printed and takes no input: it is refused agent_term_read_only (REFUSED, detail {code, args: {op, term}}).",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "cols", kind: "integer", required: false, cli: false, description: "" },

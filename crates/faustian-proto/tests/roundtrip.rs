@@ -2131,6 +2131,17 @@ fn term_ops_are_the_apps_alone_and_typed() {
         ) && busy.contains("Not given once the program has ended."),
         "{busy}"
     );
+    // m8yolw: a chat's agent terminal, its chat named, no pid (the agent runs its commands);
+    // read-only, which term.input and term.rerun say with their refusal.
+    let agent = serde_json::json!({"terms": [{"term": "t3", "title": "Ödeme · pnpm test",
+        "command": "pnpm", "purpose": "agent", "chat": "hub:4", "group": "t3", "cols": 120,
+        "rows": 30, "offset": 41, "busy": true, "program": "pnpm"}]});
+    same::<faustian_proto::generated::ops::TermListData>(&agent, "term.list, an agent's");
+    assert_eq!(check_data("term.list", Some(&agent)), "");
+    for name in ["term.input", "term.rerun"] {
+        let said = op(name).unwrap().description;
+        assert!(said.contains("agent_term_read_only"), "{name}: {said}");
+    }
     let long = serde_json::json!({"terms": [{"term": "t1", "title": "", "purpose": "user",
         "cols": 1, "rows": 1, "offset": 0, "busy": true, "program": "x".repeat(65)}]});
     assert_ne!(

@@ -7,8 +7,12 @@
 //! (codex-acp 2.13.0) sends it to every client that is not JetBrains AIR in
 //! `terminal_output_delta` pieces and never in `content`; Claude Code's does so once a client asks
 //! for `_meta.terminal_output_delta` (m8yolw), leaving only a `{type: "terminal"}` mark in
-//! `content`. Each `terminal_output_delta` (or `terminal_output`) `data` is added to `output`,
-//! and a `content` of terminal marks alone leaves `output` as it is.
+//! `content`. Each `terminal_output_delta` `data` is added to `output`; a `terminal_output`
+//! `data` is the command's whole output so far and takes the place of `output` (Claude's
+//! adapter sends it so: a foreground command whose output was streamed in deltas ends with its
+//! whole output there, `withStreamedTerminal`; Codex's sends a client that asked for
+//! `terminal_output_delta` only deltas). A `content` of terminal marks alone leaves `output` as
+//! it is.
 
 use serde_json::{Map, Value, json};
 
@@ -113,13 +117,19 @@ pub fn merge(item: &mut Map<String, Value>, u: &Value) {
             set("output", json!(cut(&output.join("\n"))));
         }
     }
-    if let Some(data) = terminal_text(u) {
-        let now = item.get("output").and_then(Value::as_str).unwrap_or("");
-        // Once cut, what comes after is left out with the rest.
-        if now.chars().count() <= OUTPUT_MAX {
-            let whole = format!("{now}{data}");
-            item.insert("output".into(), json!(cut(&whole)));
+    match terminal_text(u) {
+        Some(Said::Whole(data)) => {
+            item.insert("output".into(), json!(cut(data)));
         }
+        Some(Said::More(data)) => {
+            let now = item.get("output").and_then(Value::as_str).unwrap_or("");
+            // Once cut, what comes after is left out with the rest.
+            if now.chars().count() <= OUTPUT_MAX {
+                let whole = format!("{now}{data}");
+                item.insert("output".into(), json!(cut(&whole)));
+            }
+        }
+        None => {}
     }
     // When it ended, once (with the item's `time`, how long it took).
     if matches!(u["status"].as_str(), Some("completed" | "failed")) && !item.contains_key("endedAt")
@@ -128,13 +138,36 @@ pub fn merge(item: &mut Map<String, Value>, u: &Value) {
     }
 }
 
-/// What a command printed since its last update, as its adapter says it in `_meta`
-/// (`terminal_output_delta`, or `terminal_output`); `None` when the update says nothing of it.
-pub fn terminal_text(u: &Value) -> Option<&str> {
+/// What a command printed, as its adapter says it in an update's `_meta`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said<'a> {
+    /// `terminal_output_delta`: what it printed since.
+    More(&'a str),
+    /// `terminal_output`: all it printed so far, in place of what was said before.
+    Whole(&'a str),
+}
+
+/// What a command printed, as the update's `_meta` says it ([`Said`]); `None` when it says
+/// nothing of it. An update with both (no adapter sends one) is taken as its whole.
+pub fn terminal_text(u: &Value) -> Option<Said<'_>> {
     let meta = &u["_meta"];
-    meta["terminal_output_delta"]["data"]
+    meta["terminal_output"]["data"]
         .as_str()
-        .or_else(|| meta["terminal_output"]["data"].as_str())
+        .map(Said::Whole)
+        .or_else(|| {
+            meta["terminal_output_delta"]["data"]
+                .as_str()
+                .map(Said::More)
+        })
+}
+
+/// The command line a tool call runs (its `rawInput`'s `command`), when it says one.
+pub fn command_of(u: &Value) -> Option<&str> {
+    let raw = &u["rawInput"];
+    ["command", "Command", "CommandLine"]
+        .iter()
+        .find_map(|k| raw[*k].as_str())
+        .filter(|c| !c.trim().is_empty())
 }
 
 /// A tool's output without the code fence around all of it (Claude Code's adapter sends a
@@ -299,6 +332,34 @@ mod tests {
             item["output"], "3 passed\n",
             "a terminal mark alone leaves it"
         );
+    }
+
+    /// Claude's adapter to a client that asked for `terminal_output_delta`: a foreground command's
+    /// output read as it runs comes in deltas, then its tool result's whole output as
+    /// `terminal_output`, which takes the place of what was shown (`withStreamedTerminal`,
+    /// `background-output.js`). The card has it once.
+    #[test]
+    fn a_whole_output_said_after_its_pieces_takes_their_place() {
+        let mut item = fresh("toolu_2");
+        let delta = |d: &str| {
+            json!({"toolCallId": "toolu_2",
+                "_meta": {"terminal_output_delta": {"terminal_id": "toolu_2", "data": d}}})
+        };
+        merge(&mut item, &delta("line 1\n"));
+        merge(&mut item, &delta("line 2\n"));
+        merge(
+            &mut item,
+            &json!({"toolCallId": "toolu_2", "status": "completed",
+                "content": [{"type": "terminal", "terminalId": "toolu_2"}],
+                "_meta": {"terminal_output": {"terminal_id": "toolu_2", "data": "line 1\nline 2\nline 3\n"},
+                    "terminal_exit": {"terminal_id": "toolu_2", "exit_code": 0, "signal": null}}}),
+        );
+        assert_eq!(item["output"], "line 1\nline 2\nline 3\n");
+        assert_eq!(
+            command_of(&json!({"rawInput": {"command": "ls -la"}})),
+            Some("ls -la")
+        );
+        assert_eq!(command_of(&json!({"rawInput": {"command": " "}})), None);
     }
 
     #[test]

@@ -777,6 +777,12 @@ async fn the_handshake_and_the_environment() {
     assert_eq!(init["protocolVersion"], 1);
     assert_eq!(init["clientCapabilities"]["fs"]["readTextFile"], false);
     assert_eq!(init["clientCapabilities"]["terminal"], false);
+    // m8yolw: the agent runs its commands itself; what they print comes in its tool calls'
+    // `_meta`, in pieces (`terminal_output_delta`), for the hub to show.
+    assert_eq!(
+        init["clientCapabilities"]["_meta"],
+        json!({"terminal_output": true, "terminal_output_delta": true})
+    );
     assert_eq!(init["clientCapabilities"]["subagents"], json!({}));
     assert_eq!(
         init["clientCapabilities"]["session"]["compaction"],
