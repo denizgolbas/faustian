@@ -197,8 +197,10 @@ fn page_failure_text(kind: &str) -> &'static str {
 /// kind ones whose page never starts: the one the window opens and the one it makes in its
 /// place when the host gave that up, so the window says the page did not open; the next one,
 /// the user's "Yeniden dene", starts as any other. `shell:once|chat:once` is the first island
-/// alone: the one the window makes in its place starts. macOS only: the host watches there.
-#[cfg(all(feature = "automation", target_os = "macos"))]
+/// alone: the one the window makes in its place starts. macOS and Windows: the host watches
+/// there (on Windows the island's build holds its island thread, as a WebView2 controller that
+/// never comes does).
+#[cfg(all(feature = "automation", any(target_os = "macos", windows)))]
 fn never_start_for_test(kind: &str) {
     use std::sync::atomic::{AtomicU32, Ordering};
     static MADE: AtomicU32 = AtomicU32::new(0);
@@ -210,7 +212,10 @@ fn never_start_for_test(kind: &str) {
         _ => (never.as_str(), 2),
     };
     if of == kind && MADE.fetch_add(1, Ordering::Relaxed) < islands {
+        #[cfg(target_os = "macos")]
         fa_island_host::mac::never_start_for_test();
+        #[cfg(windows)]
+        fa_island_host::win::stall_for_test();
     }
 }
 
@@ -244,7 +249,7 @@ impl Page {
     ) -> anyhow::Result<Page> {
         let inbox: Inbox = Rc::default();
         let drops = FileDrops::default();
-        #[cfg(all(feature = "automation", target_os = "macos"))]
+        #[cfg(all(feature = "automation", any(target_os = "macos", windows)))]
         never_start_for_test(kind);
         let island = Island::create(spec.with_file_drops(&drops), inbox.clone(), window, cx)?;
         island.view.set_background(island_bg(), cx);
