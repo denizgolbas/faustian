@@ -142,7 +142,9 @@ pub(crate) fn spawn(spec: &AgentSpec, env: &[(OsString, OsString)]) -> io::Resul
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!(
-                "a batch file cannot be started as an agent: {}",
+                "{} is a batch file, which Faustian does not start as an agent: Windows would \
+                 run it through cmd.exe, which reads its arguments again by rules of its own. \
+                 Point the agent at the program it wraps instead (node.exe and the script).",
                 spec.executable.display()
             ),
         ));

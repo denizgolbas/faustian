@@ -36,4 +36,8 @@ tokio = { version = "1", features = ["test-util"] }
 
 # The fake agent looks for a handle of the test's (tests/acp.rs, o29j8t).
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+] }

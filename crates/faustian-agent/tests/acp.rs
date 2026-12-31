@@ -17,7 +17,10 @@ const FAKE: &str = "FAUSTIAN_AGENT_TEST_FAKE";
 const STUBBORN: &str = "FAUSTIAN_AGENT_TEST_STUBBORN";
 const X: &str = "FAUSTIAN_AGENT_TEST_X";
 /// Windows: a handle of the test's (its value, `|`, the file it is of) the fake agent looks for.
+#[cfg_attr(not(windows), allow(dead_code))]
 const HANDLE: &str = "FAUSTIAN_AGENT_TEST_HANDLE";
+/// What [`fake_left`] is: `middle` (starts a `sleeper`, says its pid, ends), `sleeper`.
+const LEFT: &str = "FAUSTIAN_AGENT_TEST_LEFT";
 
 // ------------------------------------------------------------------ the fake agent
 
@@ -69,6 +72,27 @@ fn handle_seen() -> Value {
         return json!({"inherited": is_the_file(value), "probe": probe});
     }
     Value::Null
+}
+
+/// Not a test of its own: the processes the fake agent's "spawn-orphan" leaves ([`LEFT`]).
+#[test]
+#[allow(clippy::zombie_processes)] // the sleeper is left on purpose; the agent's stop ends it
+fn fake_left() {
+    match std::env::var(LEFT).as_deref() {
+        Ok("middle") => {
+            let sleeper = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "fake_left", "--nocapture", "--test-threads=1"])
+                .env(LEFT, "sleeper")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            println!("\nleft={}", sleeper.id());
+        }
+        Ok("sleeper") => std::thread::sleep(Duration::from_secs(600)),
+        _ => {}
+    }
 }
 
 /// Not a test of its own: the fake agent, when started by `spec()`.
@@ -330,6 +354,25 @@ fn fake_agent() {
                         eprintln!("fake: going down");
                         std::process::exit(3);
                     }
+                    // A child that starts a process and ends at once, leaving it: its pid.
+                    "spawn-orphan" => {
+                        let said = std::process::Command::new(std::env::current_exe().unwrap())
+                            .args(["--exact", "fake_left", "--nocapture", "--test-threads=1"])
+                            .env(LEFT, "middle")
+                            .stdin(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .output()
+                            .unwrap();
+                        let text = String::from_utf8_lossy(&said.stdout);
+                        let pid = text
+                            .lines()
+                            .find_map(|l| l.strip_prefix("left="))
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        send(&mut out, chunk(&sid, "agent_message_chunk", &pid));
+                        done(&mut out, "end_turn");
+                    }
                     #[cfg(unix)]
                     #[allow(clippy::zombie_processes)]
                     // ended by the client's group kill
@@ -483,12 +526,25 @@ async fn an_agent_runs_in_the_job_its_spec_gives() {
 async fn a_batch_file_is_not_started_as_an_agent() {
     let dir = tempfile::tempdir().unwrap();
     let bat = dir.path().join("agent.cmd");
-    std::fs::write(&bat, "@echo off\r\n").unwrap();
+    let ran = dir.path().join("ran");
+    std::fs::write(
+        &bat,
+        format!("@echo off\r\necho ran> \"{}\"\r\n", ran.display()),
+    )
+    .unwrap();
     let s = AgentSpec::new(&bat, dir.path());
     let Err(AgentError::Spawn(e)) = Agent::start(s, PermissionPolicy::Reject).await else {
         panic!("started, or failed otherwise");
     };
     assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput, "{e}");
+    // Why, and what to do instead.
+    let said = e.to_string();
+    assert!(
+        said.contains("cmd.exe") && said.contains("node.exe"),
+        "{said}"
+    );
+    // Refused before anything was started.
+    assert!(!ran.exists(), "the batch file ran");
 }
 
 /// Claude's adapter says who its process is signed in as (`_auth/status_update`): an `Auth`
@@ -1006,6 +1062,61 @@ async fn shutdown_ends_what_the_agent_started() {
         tokio::time::sleep(Duration::from_millis(10)).await; // sleep-ok: polls a killed process with a deadline (500 tries)
     }
     panic!("the agent's child {pid} is still running");
+}
+
+/// Stopping the agent ends what it started, also a process whose parent (the agent's child)
+/// ended and left it: on Unix by the agent's process group, on Windows by its job (o29j8t;
+/// `taskkill /T` follows parents, and never reaches it).
+#[tokio::test]
+async fn stopping_an_agent_ends_what_a_child_of_it_left() {
+    #[allow(unused_mut)]
+    let mut s = spec(false);
+    #[cfg(windows)]
+    {
+        s.job = Some(std::sync::Arc::new(faustian_agent::Job::new().unwrap()));
+    }
+    let (agent, mut events) = Agent::start(s, PermissionPolicy::Reject).await.unwrap();
+    let session = agent
+        .new_session(&std::env::temp_dir(), &SessionOpts::default())
+        .await
+        .unwrap();
+    agent.prompt(&session, "spawn-orphan").await.unwrap();
+    let said = text_of(&drain(&mut events));
+    let pid: u32 = said.trim().parse().unwrap_or_else(|_| panic!("{said:?}"));
+    assert!(alive(pid), "left: {pid}");
+    agent.shutdown().await;
+    // Killed at once; it may take a moment to be reaped.
+    for _ in 0..500 {
+        if !alive(pid) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await; // sleep-ok: polls a killed process with a deadline (500 tries)
+    }
+    panic!("what the agent's child left ({pid}) is still running");
+}
+
+/// Whether process `pid` runs.
+fn alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    // SAFETY: kill with signal 0 only checks that the process exists.
+    return unsafe { libc::kill(pid as i32, 0) } == 0;
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        };
+        // SAFETY: a handle opened to wait on, closed here; checked.
+        unsafe {
+            let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            if h.is_null() {
+                return false;
+            }
+            let running = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+            CloseHandle(h);
+            running
+        }
+    }
 }
 
 #[tokio::test]
