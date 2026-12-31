@@ -1026,6 +1026,82 @@ async fn a_connection_is_opened_to_the_handler_once_it_is_let_in() {
     hub.stop();
 }
 
+/// Where a connection's process is (o29j8t) is the handler's to say, once, in `opened`:
+/// `hub.metrics` shows it (`origin`, `agentOf`); a second word changes nothing, and a
+/// connection it says nothing of shows none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_connections_origin_is_said_once_in_opened_and_shown_in_the_metrics() {
+    use faustian_hub_wire::{Conn, Handler, Origin};
+    use std::sync::Arc;
+    struct Says;
+    impl Handler for Says {
+        fn call(&self, conn: &Conn, call: faustian_proto::Call) {
+            conn.reply(call.id, Ok(json!({})));
+        }
+        fn opened(&self, conn: &Conn) {
+            match conn.name() {
+                "in-c1" => {
+                    conn.set_origin(Origin::Agent {
+                        chat: Some("c1".into()),
+                    });
+                    conn.set_origin(Origin::User);
+                }
+                "mine" => conn.set_origin(Origin::User),
+                _ => {}
+            }
+        }
+    }
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let hub = TestHub::start_at(root.address(), opts(), Arc::new(Says)).await;
+    let mut raws = Vec::new();
+    for name in ["in-c1", "mine", "untold"] {
+        let mut r = Raw::open(&hub.target(), Framing::Ndjson).await;
+        r.hello(Role::Cli, Some(4), name, None).await;
+        r.call(1, "echo", json!({})).await;
+        r.next().await.unwrap();
+        raws.push(r);
+    }
+    let c1 = hub.conn("in-c1").await;
+    assert_eq!(
+        c1.origin(),
+        Some(&Origin::Agent {
+            chat: Some("c1".into())
+        })
+    );
+    let m: Value = link(&hub, "metrics", Framing::Ndjson)
+        .await
+        .call("hub.metrics", json!({}))
+        .await
+        .unwrap();
+    let row = |name: &str| {
+        m["clients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(
+        (
+            row("in-c1")["origin"].clone(),
+            row("in-c1")["agentOf"].clone()
+        ),
+        (json!("agent"), json!("c1"))
+    );
+    assert_eq!(
+        (
+            row("mine")["origin"].clone(),
+            row("mine")["agentOf"].clone()
+        ),
+        (json!("user"), Value::Null)
+    );
+    assert_eq!(row("untold")["origin"], Value::Null);
+    drop(raws);
+    hub.stop();
+}
+
 /// `Conn::sent` also ends when the client goes away with an answer still queued: a client that
 /// hangs up does not hold the hub (whose `hub.stop` waits on `sent`) until its write gives up.
 /// The connection is closed by then.

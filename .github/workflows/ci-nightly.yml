@@ -40,6 +40,11 @@ jobs:
         with:
           cache-key: ci-nightly
           save: "false"
+      # The hub takes a cgroup of its own from the user's systemd (o29j8t, faustiand's tree.rs);
+      # a runner has none until linger starts it. tests/agent_tree.rs requires that way on CI.
+      - name: Linux user session for the hub's cgroup (systemd --user, linger)
+        if: runner.os == 'Linux'
+        run: ci/user-session.sh
       - name: tests (nextest, 2 retries)
         run: |
           cargo nextest run --locked --workspace --all-features --all-targets --profile ci \

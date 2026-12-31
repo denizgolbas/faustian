@@ -1,0 +1,264 @@
+//! Whose process a connection is (o29j8t, plan/13 decision 3), with the real hub and the
+//! stand-in agent: a CLI started under a chat's agent is that agent's, also when its parent left
+//! it (a double fork); the test's own CLI, outside every agent, is the user's. Said in
+//! `hub.metrics` (`tree`, and each client's `origin` and `agentOf`) and in `whoami`; nothing is
+//! refused by it yet. A CLI in the hub's own terminal and the hub's MCP endpoint are the user's.
+
+mod window;
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("ft")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.link.role = faustian_proto::Role::Cli;
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_OPS", "1")
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+/// Waits until `chat` is idle with the stand-in's echo of `text`.
+async fn answered(c: &HubClient, chat: &str, text: &str) {
+    let echo = format!("echo: {text}");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+                .await
+                .unwrap();
+            if p["meta"]["state"] == "idle"
+                && p["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|i| i["text"].as_str().is_some_and(|t| t.starts_with(&echo)))
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no answer to {text}"));
+}
+
+/// `hub.metrics` once every client named in `names` is in it and let in. A connection is in
+/// the metrics from its hello, but its origin is said only once its cookie answer is taken
+/// (`Handler::opened`): when the hub tells origins at all, wait for each one's.
+async fn metrics_with(c: &HubClient, names: &[&str]) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let found = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            last = c.call_raw("hub.metrics", json!({})).await.unwrap();
+            let tells = last["tree"].is_string();
+            let has = |n: &str| {
+                last["clients"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["name"] == n && (!tells || !r["origin"].is_null()))
+            };
+            if names.iter().all(|n| has(n)) {
+                return last.clone();
+            }
+        }
+    })
+    .await;
+    found.unwrap_or_else(|_| panic!("not all of {names:?} dialed the hub and were let in: {last}"))
+}
+
+fn row<'a>(m: &'a Value, name: &str) -> &'a Value {
+    m["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == name)
+        .unwrap_or_else(|| panic!("no {name} in {m}"))
+}
+
+fn origin(m: &Value, name: &str) -> (Value, Value) {
+    let r = row(m, name);
+    (r["origin"].clone(), r["agentOf"].clone())
+}
+
+/// Ends the hub when the test fails before its `hub.stop`, so neither it nor what dialed it is
+/// left running (they end once their connection does).
+struct StopOnPanic(Option<u64>);
+
+impl Drop for StopOnPanic {
+    fn drop(&mut self) {
+        let Some(pid) = self.0.filter(|_| std::thread::panicking()) else {
+            return;
+        };
+        #[cfg(unix)]
+        // SAFETY: kill has no memory preconditions; the pid is the test's own hub's.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status();
+    }
+}
+
+/// `test.origin` of a process that does not dial the hub's socket.
+async fn origin_of(c: &HubClient, pid: u64) -> (Value, Value) {
+    let o = c
+        .call_raw("test.origin", json!({"pid": pid}))
+        .await
+        .unwrap();
+    (o["origin"].clone(), o["agentOf"].clone())
+}
+
+/// The hub's MCP endpoint's pid (`R/run/mcp.json`), once it wrote it.
+async fn mcp_serve_pid(root: &Root) -> u64 {
+    let file = root.path().join("run").join("mcp.json");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            if let Ok(t) = std::fs::read_to_string(&file)
+                && let Ok(v) = serde_json::from_str::<Value>(&t)
+                && let Some(pid) = v["pid"].as_u64()
+            {
+                return pid;
+            }
+        }
+    })
+    .await
+    .expect("the hub's MCP endpoint wrote no mcp.json")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users() {
+    let dir = scratch();
+    let root = Root::new(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let home = root.path().to_string_lossy().into_owned();
+    // Where the stand-in's processes dial ("dial-hub").
+    std::fs::write(folder.join("hub-home"), &home).unwrap();
+    // The hub this CLI starts takes the window below as its proven one (only it opens a
+    // terminal, plan/19 3d).
+    let mut first = opts(&root);
+    let key = window::key_for(&mut first);
+    let c = HubClient::connect(first).await.unwrap();
+    let _stop = StopOnPanic(c.link().hub().hub.and_then(|h| h.pid));
+
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "dial-hub"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    answered(&c, &chat, "dial-hub").await;
+    // A CLI in a terminal of the hub's own (the app's): opened by a window.
+    let mut w = window::window(opts(&root), &key);
+    w.link.name = "window".into();
+    let window = HubClient::connect(w).await.unwrap();
+    window
+        .call_raw(
+            "term.open",
+            json!({"cmd": env!("CARGO_BIN_EXE_faustian-acp-stub"),
+                "args": ["--dial", home, "tree-term", "stay"],
+                "cwd": folder.to_string_lossy(), "cols": 80, "rows": 24}),
+        )
+        .await
+        .unwrap();
+    let m = metrics_with(
+        &c,
+        &["tree-direct", "tree-orphan", "tree-setsid", "tree-term"],
+    )
+    .await;
+    let me = c.call_raw("whoami", json!({})).await.unwrap();
+    let serve = mcp_serve_pid(&root).await;
+    let agent_pid: u64 = std::fs::read_to_string(folder.join("agent.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+
+    let agents = (json!("agent"), json!(chat));
+    let user = (json!("user"), Value::Null);
+    let tree = m["tree"].as_str();
+    // On CI the user's systemd is there (the workflow keeps it, linger): the cgroup way must be
+    // the one taken, not the chain it falls back to.
+    if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
+        assert_eq!(tree, Some("cgroup"), "treeReason {}", m["treeReason"]);
+    }
+    match tree {
+        Some("cgroup") => {
+            assert_eq!(m["treeReason"], Value::Null);
+            for n in ["tree-direct", "tree-orphan", "tree-setsid"] {
+                assert_eq!(origin(&m, n), agents, "{n}: born in the agent's cgroup");
+            }
+        }
+        Some("chain") => {
+            assert!(m["treeReason"].is_string(), "why not the cgroup way: {m}");
+            assert_eq!(origin(&m, "tree-direct"), agents, "right under the agent");
+            assert_eq!(
+                origin(&m, "tree-orphan"),
+                agents,
+                "left by its parent, in its group"
+            );
+            // The known limit of the chain (plan/19 §4): a session of its own, then left.
+            assert_eq!(
+                origin(&m, "tree-setsid"),
+                user,
+                "setsid and left: the known limit"
+            );
+        }
+        None => {
+            // No way on this system yet (o29j8t's next PRs): nothing is said.
+            for n in [
+                "tree-direct",
+                "tree-orphan",
+                "tree-setsid",
+                "tree-term",
+                "faustian-cli",
+            ] {
+                assert_eq!(origin(&m, n), (Value::Null, Value::Null), "{n}");
+            }
+            assert_eq!(
+                (me["origin"].clone(), me["agentOf"].clone()),
+                (Value::Null, Value::Null)
+            );
+            assert_eq!(origin_of(&c, serve).await, (Value::Null, Value::Null));
+            c.call_raw("hub.stop", json!({})).await.ok();
+            return;
+        }
+        other => panic!("tree {other:?}"),
+    }
+    // A CLI in the hub's own terminal is the user's, and so is the test's own.
+    assert_eq!(origin(&m, "tree-term"), user, "the hub's terminal");
+    assert_eq!(origin(&m, "faustian-cli"), user);
+    assert_eq!((me["origin"].clone(), me["agentOf"].clone()), user);
+    // The hub's own helper (its MCP endpoint, `faustiand mcp serve`) is not an agent's.
+    assert_eq!(origin_of(&c, serve).await, user, "the hub's MCP endpoint");
+    // The agent itself is its chat's.
+    assert_eq!(origin_of(&c, agent_pid).await, agents, "the agent");
+    c.call_raw("hub.stop", json!({})).await.ok();
+}

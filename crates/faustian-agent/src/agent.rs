@@ -786,6 +786,11 @@ impl Agent {
         // Its own process group, so stopping it ends everything it started.
         #[cfg(unix)]
         cmd.process_group(0);
+        // Its cgroup, before it runs anything: what it starts is born in it (o29j8t).
+        #[cfg(target_os = "linux")]
+        if let Some(procs) = &spec.cgroup {
+            join_cgroup(&mut cmd, procs)?;
+        }
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: never a console window
         let mut child = cmd.spawn().map_err(AgentError::Spawn)?;
@@ -1116,6 +1121,31 @@ async fn write_lines(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<Out>
         }
     }
     // Close (or every sender gone): dropping stdin is the agent's end of input.
+}
+
+/// Has the child write itself into the cgroup whose `cgroup.procs` is `procs`, between the fork
+/// and the exec: nothing of the agent runs outside it. A write that fails fails the start.
+#[cfg(target_os = "linux")]
+fn join_cgroup(cmd: &mut Command, procs: &std::path::Path) -> Result<(), AgentError> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(procs.as_os_str().as_bytes())
+        .map_err(|_| AgentError::Spawn(std::io::Error::other("a cgroup path with a NUL")))?;
+    // SAFETY: open, write and close are async-signal-safe, and the path was made before the
+    // fork; nothing else of the parent's memory is touched.
+    unsafe {
+        cmd.pre_exec(move || {
+            let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // "0": the process that writes.
+            let wrote = libc::write(fd, b"0".as_ptr().cast(), 1) == 1;
+            let err = std::io::Error::last_os_error();
+            libc::close(fd);
+            if wrote { Ok(()) } else { Err(err) }
+        });
+    }
+    Ok(())
 }
 
 /// Kills the process group the agent leads (Unix) or its process tree (Windows).

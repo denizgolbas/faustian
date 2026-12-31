@@ -101,6 +101,9 @@
 //! - `test.renewals` → `{accounts: {<id>: {tries, busy, renewed}}}`: each account's key renewals
 //!   since the hub started ([`renew`])
 //! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
+//! - `test.origin {pid}` → `{origin, agentOf}`: where that process is in the hub's process tree,
+//!   as a connection from it would be said ([`crate::tree`]); for a process that does not dial
+//!   the hub's socket (its MCP endpoint)
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Notice, Sub, TAIL, delta};
@@ -442,6 +445,8 @@ pub struct Hub {
     test_ops: bool,
     /// A line in the hub's log.
     say: Say,
+    /// The agents' process trees: whose a connection is ([`crate::tree`]).
+    tree: crate::tree::Tree,
     /// Where chats are saved.
     store: crate::store::Store,
     /// The server, for how many clients are connected (set once it exists).
@@ -1789,12 +1794,16 @@ fn nickname_taken(nickname: &str) -> HubError {
 }
 
 impl Hub {
+    /// `tree`: made before the hub takes any connection or starts any agent ([`Tree::take`]).
+    ///
+    /// [`Tree::take`]: crate::tree::Tree::take
     pub fn new(
         root: &Path,
         epoch: u64,
         stop: watch::Sender<bool>,
         test_ops: bool,
         say: Say,
+        tree: crate::tree::Tree,
     ) -> Arc<Hub> {
         let (limits, unread) = crate::limits::load(root);
         if let Some(why) = unread {
@@ -1815,6 +1824,7 @@ impl Hub {
             me: me.clone(),
             test_ops,
             say,
+            tree,
             store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
@@ -3593,7 +3603,7 @@ impl Hub {
             cwd: PathBuf::from(&folder),
             ..ClaudeOpts::default()
         };
-        let spec = match agent::claude_spec(&opts) {
+        let mut spec = match agent::claude_spec(&opts) {
             Ok(spec) => spec,
             Err(e) => {
                 let error = e.to_string();
@@ -3653,6 +3663,9 @@ impl Hub {
         };
         // Every permission question waits for `permission.answer`. A start that takes too long
         // is dropped, and its process with it.
+        // Its place in the hub's tree, its cgroup made first (o29j8t).
+        let slot = self.tree.slot(Some(key.as_str()));
+        spec.cgroup = slot.procs.clone();
         let (agent, mut events) =
             match tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Ask)).await {
                 Ok(Ok(started)) => started,
@@ -3680,6 +3693,7 @@ impl Hub {
                 Err(_) => return fail(&self, too_slow("starting", "starting")),
             };
         let agent = Arc::new(agent);
+        self.tree.started(slot, &agent);
         let kept = self.with_chat(&key, |e| {
             let open = Some(e.session.closes) == closes;
             if open {
@@ -5564,7 +5578,10 @@ fn whoami(conn: &Conn) -> Value {
         .map(|o| o.grant)
         .filter(|g| ui || *g != "ui")
         .collect();
-    json!({"role": role, "client": conn.label(), "name": conn.name(), "grants": grants})
+    // Where its process is (o29j8t); only said here, nothing is refused by it yet.
+    let origin = conn.origin();
+    json!({"role": role, "client": conn.label(), "name": conn.name(), "grants": grants,
+        "origin": origin.map(|o| o.as_str()), "agentOf": origin.and_then(|o| o.chat())})
 }
 
 /// Pokes the hub when dropped: at the end of a call, whichever way it ends ([`Hub::poke`]).
@@ -5742,6 +5759,14 @@ impl Handler for Hub {
                     all.iter().map(|(id, r)| (id.clone(), r.seen())).collect();
                 Ok(json!({"accounts": rows}))
             }
+            "test.origin" if self.test_ops => {
+                let pid = args.get("pid").and_then(Value::as_u64).map(|p| p as u32);
+                let origin = self.tree.origin(pid);
+                Ok(json!({
+                    "origin": origin.as_ref().map(|o| o.as_str()),
+                    "agentOf": origin.as_ref().and_then(|o| o.chat()),
+                }))
+            }
             "test.wakes" if self.test_ops => {
                 Ok(json!({"wakes": self.wakes.load(Ordering::Relaxed)}))
             }
@@ -5789,9 +5814,14 @@ impl Handler for Hub {
     /// name its hello gave (cut at 80 characters) and its role; never a token, a cookie or a path.
     fn opened(&self, conn: &Conn) {
         let name: String = conn.name().chars().take(80).collect();
+        // Whose it is, by its process (o29j8t): said before its first call.
+        if let Some(origin) = self.tree.origin(conn.peer_pid()) {
+            conn.set_origin(origin);
+        }
         (self.say)(
             "client connected",
-            json!({"client": conn.label(), "name": name, "role": conn.role()}),
+            json!({"client": conn.label(), "name": name, "role": conn.role(),
+                "origin": conn.origin().map(|o| o.as_str())}),
         );
         if let Some(token) = conn.token() {
             self.arc().client_link_opened(conn, token);
@@ -7216,7 +7246,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("accounts/claude")).unwrap();
         let (stop, _) = watch::channel(false);
-        let hub = Hub::new(dir.path(), 1, stop, false, Arc::new(|_: &str, _: Value| {}));
+        let hub = Hub::new(
+            dir.path(),
+            1,
+            stop,
+            false,
+            Arc::new(|_: &str, _: Value| {}),
+            crate::tree::Tree::new(),
+        );
         let start = hub.now_ms();
         let chat = Chat::new(
             "hub:1".into(),

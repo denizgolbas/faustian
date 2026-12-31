@@ -63,6 +63,11 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The hub's own cgroup (o29j8t, tree.rs): systemd's user manager is asked for it on the session
+# bus. zbus 6.10 (RUSTSEC-2026-0740 fixed) is in Cargo.lock already, by GPUI's Linux platform.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "6.10", default-features = false, features = ["tokio"] }
+
 [target.'cfg(windows)'.dependencies]
 # The hub's stdin after the window's key was read on it (daemon::stdin_to_null); the hidden
 # window the end of the session reaches (session_end, yhlmru).

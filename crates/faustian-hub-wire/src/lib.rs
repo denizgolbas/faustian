@@ -28,4 +28,4 @@ pub use encode::{Encoder, Rejoin};
 pub use lanes::{Lane, Outbox};
 pub use listen::Listener;
 pub use reader::{ConnReader, Incoming, LineReader, ReadEnd};
-pub use server::{Conn, Handler, HubError, NoOps, Note, SendError, ServeOpts, Server};
+pub use server::{Conn, Handler, HubError, NoOps, Note, Origin, SendError, ServeOpts, Server};

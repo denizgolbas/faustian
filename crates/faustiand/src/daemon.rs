@@ -161,6 +161,10 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         }
     };
     let served = rt.block_on(async {
+        // Where its agents' processes are told from (o29j8t): taken before the hub listens or
+        // starts any agent, so no connection is ever looked up before it.
+        let tree = crate::tree::Tree::take().await;
+        let tree_notes = tree.notes();
         let cookie = faustian_link::auth::write_cookie(&root.data_root().cookie())?;
         let listener = Listener::bind(&root.address())?;
         let (stop_tx, mut stop_rx) = watch::channel(false);
@@ -171,6 +175,7 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
             stop_tx,
             test_ops,
             say.clone(),
+            tree,
         );
         let mut serve = ServeOpts::new(faustian_proto::HubInfo {
             version: info.version.clone(),
@@ -187,6 +192,10 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());
+        // How the hub tells an agent's process, and why not by cgroup (o29j8t).
+        for (key, note) in tree_notes {
+            server.note(key, note);
+        }
         // Whether the end of the session reaches the hub: `"window"`, else why not.
         #[cfg(windows)]
         server.note("sessionEnd", session_note.clone());
