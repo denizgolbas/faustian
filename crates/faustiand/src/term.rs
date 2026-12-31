@@ -31,6 +31,14 @@
 //! - When the list changes (a terminal opened, renamed, started again or closed, or its program
 //!   ended) the hub is told ([`Terms::new`]'s `changed`): the app's connections get `term.list`
 //!   on `events.subscribe`, so another window's tabs follow.
+//! - An agent's commands show in a terminal of its chat (m8yolw, purpose `agent`,
+//!   [`Terms::agent_show`]): the agent runs them itself (ACP `terminal: false`); its adapter says
+//!   what they printed (`_meta.terminal_info`, `terminal_output_delta`, `terminal_exit` of its
+//!   tool calls; Codex's also `terminal_input`, what was typed into one, shown faint), and the
+//!   hub shows it in a display terminal, one per chat, each command under a
+//!   `$ <command>` line. It is read-only: `term.input` and `term.rerun` are refused
+//!   `agent_term_read_only`, `term.open` makes none. It ends when the chat's agent does
+//!   ([`Terms::agent_ended`]); a later agent of the chat shows in it again, anew.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -76,7 +84,79 @@ struct Entry {
     /// What it was opened with, for `term.rerun`: in memory only (a sign-in's environment has
     /// the account's folder), never in a list, an answer or the log.
     opening: Opening,
+    /// The chat whose agent's commands it shows (purpose `agent`).
+    chat: Option<String>,
+    /// What it shows of the agent's commands now.
+    agent: AgentShown,
 }
+
+impl Entry {
+    /// `p`'s command line, for a running command of this agent terminal that had none: the tab
+    /// then says it, when it began last (a name given with `term.rename` stays). Whether the
+    /// list changed.
+    fn named(&mut self, nickname: &str, p: &AgentPiece) -> bool {
+        if p.command.trim().is_empty() {
+            return false;
+        }
+        let Some(i) = self
+            .agent
+            .running
+            .iter()
+            .position(|(id, c)| *id == p.id && c.is_empty())
+        else {
+            return false;
+        };
+        self.agent.running[i].1 = p.command.clone();
+        if i + 1 == self.agent.running.len() {
+            let title = title_of(nickname, &p.command);
+            if self.title == self.opening.title {
+                self.title = title.clone();
+            }
+            self.opening.title = title;
+            self.command = program_of(&p.command).unwrap_or_default();
+        }
+        true
+    }
+}
+
+/// An agent terminal's commands, as shown so far ([`Terms::agent_show`]).
+#[derive(Default)]
+struct AgentShown {
+    /// The commands said and not ended yet, in the order they began: (id, command line).
+    running: Vec<(String, String)>,
+    /// The command whose lines were shown last: another one's come under a `$` line of its own.
+    last: Option<String>,
+    /// The last commands that ended (at most [`ENDED_KEPT`]): an adapter that says
+    /// `terminal_info` again on a later update of one does not begin it again.
+    ended: std::collections::VecDeque<String>,
+    /// Nothing shown yet, or what was shown ends its line.
+    at_line_start: bool,
+}
+
+/// One tool call's part of an agent's commands ([`Terms::agent_show`]): its adapter's
+/// `_meta.terminal_info` (it is a command: `begins`), `terminal_output_delta` (`text`, what it
+/// printed since) and `terminal_exit` (`exit`: its code, or `None` when it is not known).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AgentPiece {
+    /// The tool call's terminal id.
+    pub id: String,
+    /// Its command line, as the tool call says it (the chat item's `input`).
+    pub command: String,
+    pub begins: bool,
+    pub text: Option<String>,
+    /// What was typed into it (Codex's adapter says it, `terminal_input`): shown faint, as an
+    /// echo; nothing is ever typed here.
+    pub input: Option<String>,
+    pub exit: Option<Option<i64>>,
+}
+
+/// How many ended commands an agent terminal remembers ([`AgentShown::ended`]).
+const ENDED_KEPT: usize = 64;
+
+/// The purpose of an agent's terminal ([`Terms::agent_show`]).
+pub const AGENT: &str = "agent";
+/// An agent terminal's size until a window gives it one (`term.resize`).
+const AGENT_SIZE: Size = Size { cols: 120, rows: 30 };
 
 /// What a terminal is opened with.
 #[derive(Clone)]
@@ -144,7 +224,7 @@ impl Terms {
         self.lock()
             .terms
             .values()
-            .filter(|e| e.terminal.exit().is_none())
+            .filter(|e| e.terminal.exit().is_none() && !e.terminal.is_display())
             .count()
     }
 
@@ -162,6 +242,16 @@ impl Terms {
                 format!("{op}: only the Faustian app reaches terminals"),
             );
             return conn.reply(id, Err(e));
+        }
+        if matches!(op, "term.input" | "term.rerun")
+            && let Some(term) = args.get("term").and_then(Value::as_str)
+            && self
+                .lock()
+                .terms
+                .get(term)
+                .is_some_and(|e| e.purpose == AGENT)
+        {
+            return conn.reply(id, Err(read_only(op, term)));
         }
         let r = match op {
             "term.open" => self.open(args),
@@ -265,6 +355,11 @@ impl Terms {
             Some(_) => return Err(bad("env must be an object")),
         }
         let purpose = str_arg(args, "purpose")?.unwrap_or_else(|| "user".into());
+        if purpose == AGENT {
+            return Err(bad(
+                "term.open: an agent's terminal is the hub's, opened by its commands",
+            ));
+        }
         let title =
             str_arg(args, "title")?.unwrap_or_else(|| default_title(program.as_deref(), &env));
         // Beside another: its group, looked for before anything starts.
@@ -381,6 +476,8 @@ impl Terms {
                 account: o.account.clone(),
                 group: o.group.clone().unwrap_or_else(|| term.clone()),
                 opening: o,
+                chat: None,
+                agent: AgentShown::default(),
             },
         );
         drop(inner);
@@ -455,6 +552,213 @@ impl Terms {
         json!({ "terms": self.rows() })
     }
 
+    /// Shows `pieces` of `chat`'s agent's commands in the chat's agent terminal, made when it has
+    /// none (titled `nickname` · its command), and made anew when its agent's had ended. A
+    /// command's lines come under a `$ <command>` line, its end on a line of its own when it did
+    /// not end well (`[exit <code>]`, `[ended]` when its code is not known). A piece of a command
+    /// not begun here (no `begins` before it) is shown too. A piece that only says a command
+    /// line (its tool call's input came after its `terminal_info`) names a running command that
+    /// had none; it makes no terminal.
+    pub fn agent_show(&self, chat: &str, nickname: &str, pieces: &[AgentPiece]) {
+        let shows = pieces.iter().any(|p| {
+            p.begins
+                || p.exit.is_some()
+                || p.text.as_ref().is_some_and(|t| !t.is_empty())
+                || p.input.as_ref().is_some_and(|t| !t.is_empty())
+        });
+        if !shows {
+            let mut changed = false;
+            {
+                let mut inner = self.lock();
+                if let Some(e) = inner.terms.values_mut().find(|e| {
+                    e.purpose == AGENT
+                        && e.chat.as_deref() == Some(chat)
+                        && e.terminal.exit().is_none()
+                }) {
+                    for p in pieces {
+                        changed |= e.named(nickname, p);
+                    }
+                }
+            }
+            if changed {
+                (self.changed)();
+            }
+            return;
+        }
+        let mut changed = false;
+        let mut inner = self.lock();
+        let found = inner
+            .terms
+            .iter()
+            .find(|(_, e)| e.purpose == AGENT && e.chat.as_deref() == Some(chat))
+            .map(|(term, e)| (term.clone(), e.terminal.exit().is_some()));
+        let term = match found {
+            Some((term, false)) => term,
+            Some((term, true)) => {
+                // Its agent ended: a fresh one under the same id; the old one's watchers go.
+                let old = inner.terms.get(&term).map(|e| e.terminal.clone());
+                let size = old.as_ref().map_or(AGENT_SIZE, |t| t.size());
+                if let Some(e) = inner.terms.get_mut(&term) {
+                    e.terminal = Arc::new(display(size));
+                    e.agent = AgentShown {
+                        at_line_start: true,
+                        ..AgentShown::default()
+                    };
+                }
+                inner.subs.retain(|_, w| {
+                    let old_one = w
+                        .terminal
+                        .upgrade()
+                        .is_none_or(|t| old.as_ref().is_some_and(|o| Arc::ptr_eq(&t, o)));
+                    if old_one {
+                        w.closer.close();
+                    }
+                    !old_one
+                });
+                changed = true;
+                term
+            }
+            None => {
+                inner.next_term += 1;
+                let term = format!("t{}", inner.next_term);
+                let title = nickname.to_string();
+                inner.terms.insert(
+                    term.clone(),
+                    Entry {
+                        terminal: Arc::new(display(AGENT_SIZE)),
+                        title: title.clone(),
+                        command: String::new(),
+                        purpose: AGENT.into(),
+                        account: None,
+                        group: term.clone(),
+                        opening: Opening {
+                            program: None,
+                            args: Vec::new(),
+                            cwd: None,
+                            env: Vec::new(),
+                            size: AGENT_SIZE,
+                            title,
+                            purpose: AGENT.into(),
+                            account: None,
+                            group: None,
+                        },
+                        chat: Some(chat.into()),
+                        agent: AgentShown {
+                            at_line_start: true,
+                            ..AgentShown::default()
+                        },
+                    },
+                );
+                changed = true;
+                term
+            }
+        };
+        let Some(e) = inner.terms.get_mut(&term) else {
+            return;
+        };
+        let t = e.terminal.clone();
+        let mut out = String::new();
+        for p in pieces {
+            if p.begins
+                && !e.agent.running.iter().any(|(id, _)| *id == p.id)
+                && !e.agent.ended.contains(&p.id)
+            {
+                e.agent.running.push((p.id.clone(), String::new()));
+                changed = true;
+            }
+            changed |= e.named(nickname, p);
+            let command = e
+                .agent
+                .running
+                .iter()
+                .find(|(id, _)| *id == p.id)
+                .map(|(_, c)| c.clone())
+                .filter(|c| !c.is_empty())
+                .unwrap_or_else(|| p.command.clone());
+            let shown = &mut e.agent;
+            let typed = p.input.as_deref().filter(|t| !t.is_empty());
+            let has_text = p.text.as_ref().is_some_and(|t| !t.is_empty()) || typed.is_some();
+            let bad_end = p.exit.is_some_and(|code| code != Some(0));
+            if (has_text || bad_end) && shown.last.as_deref() != Some(p.id.as_str()) {
+                if !shown.at_line_start {
+                    out.push('\n');
+                }
+                out.push_str(&format!("\x1b[1m$ {}\x1b[0m\n", one_line(&command)));
+                shown.last = Some(p.id.clone());
+                shown.at_line_start = true;
+            }
+            if let Some(typed) = typed {
+                // Faint, and its own control characters made plain: it is shown, never run.
+                let plain: String = typed
+                    .chars()
+                    .map(|c| match c {
+                        '\r' | '\n' => '\n',
+                        c if c.is_control() => ' ',
+                        c => c,
+                    })
+                    .collect();
+                out.push_str(&format!("\x1b[2m{plain}\x1b[0m"));
+                shown.at_line_start = plain.ends_with('\n');
+            }
+            if let Some(text) = p.text.as_deref().filter(|t| !t.is_empty()) {
+                out.push_str(text);
+                shown.at_line_start = text.ends_with('\n');
+            }
+            if let Some(code) = p.exit {
+                if bad_end {
+                    if !shown.at_line_start {
+                        out.push('\n');
+                    }
+                    match code {
+                        Some(c) => out.push_str(&format!("\x1b[2m[exit {c}]\x1b[0m\n")),
+                        None => out.push_str("\x1b[2m[ended]\x1b[0m\n"),
+                    }
+                    shown.at_line_start = true;
+                }
+                let before = shown.running.len();
+                shown.running.retain(|(id, _)| *id != p.id);
+                changed |= shown.running.len() != before;
+                if !shown.ended.contains(&p.id) {
+                    if shown.ended.len() == ENDED_KEPT {
+                        shown.ended.pop_front();
+                    }
+                    shown.ended.push_back(p.id.clone());
+                }
+            }
+        }
+        drop(inner);
+        t.feed(out.as_bytes());
+        if changed {
+            (self.changed)();
+        }
+    }
+
+    /// `chat`'s agent ended: its terminal ends too (it stays in the list, with its exit, until
+    /// it is closed); what it showed as running is not any more.
+    pub fn agent_ended(&self, chat: &str) {
+        let t = {
+            let mut inner = self.lock();
+            let Some(e) = inner
+                .terms
+                .values_mut()
+                .find(|e| e.purpose == AGENT && e.chat.as_deref() == Some(chat))
+            else {
+                return;
+            };
+            e.agent.running.clear();
+            e.terminal.clone()
+        };
+        if t.exit().is_some() {
+            return;
+        }
+        t.end(Exit {
+            code: 0,
+            signal: None,
+            closed: false,
+        });
+        (self.changed)();
+    }
+
     /// `term.rename`: the tab's name, trimmed; empty, the one it was opened with. Only a
     /// name that really changes tells the windows (`changed`); the same name again, or an
     /// empty one on a tab that has its starting name, sends no `term.list`.
@@ -515,6 +819,21 @@ impl Terms {
                 }
                 if let Some(account) = &e.account {
                     row["account"] = json!(account);
+                }
+                if let Some(chat) = &e.chat {
+                    row["chat"] = json!(chat);
+                }
+                if e.purpose == AGENT && t.exit().is_none() {
+                    // Its foreground: the command that began last of those still running.
+                    match e.agent.running.last() {
+                        None => row["busy"] = json!(false),
+                        Some((_, command)) => {
+                            row["busy"] = json!(true);
+                            if let Some(name) = program_of(command) {
+                                row["program"] = json!(name);
+                            }
+                        }
+                    }
                 }
                 match t.foreground() {
                     Some(Foreground::Own) => row["busy"] = json!(false),
@@ -738,6 +1057,54 @@ impl Forward {
     }
 }
 
+/// A display terminal for an agent's commands, with the scrollback of a terminal's.
+fn display(size: Size) -> Terminal {
+    Terminal::display(size, faustian_term::RING_BYTES, faustian_term::HISTORY_LINES)
+}
+
+/// `term.input` or `term.rerun` on an agent's terminal.
+fn read_only(op: &str, term: &str) -> HubError {
+    let mut e = HubError::new(
+        ErrorCode::Refused,
+        format!(
+            "{op}: {term} shows an agent's commands, which the agent runs itself; it takes no input"
+        ),
+    );
+    e.detail = json!({"code": "agent_term_read_only", "args": {"op": op, "term": term}})
+        .as_object()
+        .cloned();
+    e
+}
+
+/// A command on one line: line breaks as spaces.
+fn one_line(command: &str) -> String {
+    command
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// An agent terminal's tab: the chat's name, then the command, cut to 200 characters in all.
+fn title_of(nickname: &str, command: &str) -> String {
+    let command = one_line(command);
+    let title = if command.is_empty() {
+        nickname.to_string()
+    } else {
+        format!("{nickname} · {command}")
+    };
+    title.chars().take(200).collect()
+}
+
+/// The program a command line runs first, by its file's name only (at most 64 characters).
+fn program_of(command: &str) -> Option<String> {
+    let first = command.split_whitespace().next()?;
+    let name = first.rsplit(['/', '\\']).next()?.trim_matches(['"', '\'']);
+    let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+    (!name.is_empty()).then_some(name)
+}
+
 fn str_arg(args: &Map<String, Value>, key: &str) -> Result<Option<String>, HubError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -817,6 +1184,163 @@ fn exit_json(e: &Exit) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn piece(id: &str, command: &str) -> AgentPiece {
+        AgentPiece {
+            id: id.into(),
+            command: command.into(),
+            ..AgentPiece::default()
+        }
+    }
+
+    fn agent_rows(terms: &Terms) -> Vec<Value> {
+        terms
+            .rows()
+            .into_iter()
+            .filter(|r| r["purpose"] == AGENT)
+            .collect()
+    }
+
+    fn lines(terms: &Terms, term: &str) -> Vec<String> {
+        let t = terms.lock().terms[term].terminal.clone();
+        let lines = t.snapshot().lines;
+        let end = lines.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1);
+        lines[..end].to_vec()
+    }
+
+    /// m8yolw: one agent terminal per chat; a command's lines under its `$` line, another's
+    /// under its own when they come between; Codex's adapter says `terminal_info` on every
+    /// update, also after the end; a command line said after `terminal_info` names it then.
+    #[test]
+    fn an_agents_commands_show_one_terminal_per_chat() {
+        let changes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = changes.clone();
+        let terms = Terms::new(
+            None,
+            None,
+            Arc::new(|| {}),
+            Arc::new(move || {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }),
+        );
+        // A tool call that is no command, nor says one: no terminal.
+        terms.agent_show("c1", "Ödeme", &[]);
+        terms.agent_show("c1", "Ödeme", &[piece("x", "")]);
+        assert!(agent_rows(&terms).is_empty());
+
+        terms.agent_show(
+            "c1",
+            "Ödeme",
+            &[AgentPiece {
+                begins: true,
+                ..piece("a", "")
+            }],
+        );
+        let row = &agent_rows(&terms)[0];
+        let term = row["term"].as_str().unwrap().to_string();
+        assert_eq!(
+            (&row["chat"], &row["title"], &row["busy"], row.get("program")),
+            (&json!("c1"), &json!("Ödeme"), &json!(true), None)
+        );
+        // Its input comes after: the tab says it now.
+        terms.agent_show("c1", "Ödeme", &[piece("a", "cargo build --release")]);
+        let row = &agent_rows(&terms)[0];
+        assert_eq!(
+            (&row["title"], &row["program"]),
+            (&json!("Ödeme · cargo build --release"), &json!("cargo"))
+        );
+        let b = AgentPiece {
+            begins: true,
+            text: Some("b1\n".into()),
+            ..piece("b", "/usr/bin/make all")
+        };
+        terms.agent_show("c1", "Ödeme", &[b]);
+        let text = |id: &str, t: &str| AgentPiece {
+            begins: true,
+            text: Some(t.into()),
+            ..piece(id, "")
+        };
+        terms.agent_show("c1", "Ödeme", &[text("a", "a1\na2")]);
+        terms.agent_show("c1", "Ödeme", &[text("a", "\n"), text("b", "b2\n")]);
+        let end = |id: &str, code: Option<i64>| AgentPiece {
+            begins: true,
+            exit: Some(code),
+            ..piece(id, "")
+        };
+        terms.agent_show("c1", "Ödeme", &[end("a", Some(0))]);
+        assert_eq!(agent_rows(&terms)[0]["program"], "make", "b runs still");
+        terms.agent_show("c1", "Ödeme", &[end("b", Some(2))]);
+        // Said again after its end (Codex): not begun again.
+        terms.agent_show("c1", "Ödeme", &[text("a", "")]);
+        assert_eq!(agent_rows(&terms)[0]["busy"], false);
+        assert_eq!(
+            lines(&terms, &term),
+            [
+                "$ /usr/bin/make all",
+                "b1",
+                "$ cargo build --release",
+                "a1",
+                "a2",
+                "$ /usr/bin/make all",
+                "b2",
+                "[exit 2]"
+            ]
+        );
+
+        // Renamed, it keeps its name; its agent ends: it ends and stays; the next agent of the
+        // chat shows anew under the same id.
+        let args = |v: Value| v.as_object().unwrap().clone();
+        terms
+            .rename(&args(json!({"term": term, "title": "Benim"})))
+            .unwrap();
+        terms.agent_show(
+            "c1",
+            "Ödeme",
+            &[AgentPiece {
+                begins: true,
+                ..piece("c", "ls")
+            }],
+        );
+        assert_eq!(agent_rows(&terms)[0]["title"], "Benim");
+        terms.agent_ended("c1");
+        let row = &agent_rows(&terms)[0];
+        assert!(row.get("exit").is_some() && row.get("busy").is_none(), "{row}");
+        assert_eq!(terms.running(), 0, "an agent terminal keeps no hub");
+        terms.agent_show("c1", "Ödeme", &[text("d", "again\n")]);
+        let rows = agent_rows(&terms);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["term"], json!(term));
+        assert!(rows[0].get("exit").is_none());
+        assert_eq!(lines(&terms, &term), ["$", "again"]);
+
+        // What Codex says was typed in: shown, faint, its line breaks as lines.
+        terms.agent_show(
+            "c1",
+            "Ödeme",
+            &[AgentPiece {
+                input: Some("y\r".into()),
+                ..piece("d", "")
+            }],
+        );
+        assert_eq!(lines(&terms, &term), ["$", "again", "y"]);
+
+        // Another chat's: its own terminal.
+        terms.agent_show("c2", "Fatura", &[text("e", "x")]);
+        assert_eq!(agent_rows(&terms).len(), 2);
+        assert!(changes.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    }
+
+    #[test]
+    fn an_agent_terminals_program_is_its_commands_first_word() {
+        assert_eq!(program_of("pnpm test").as_deref(), Some("pnpm"));
+        assert_eq!(program_of("  /usr/bin/env  x").as_deref(), Some("env"));
+        assert_eq!(program_of(r"C:\tools\cargo.exe build").as_deref(), Some("cargo.exe"));
+        assert_eq!(program_of("\"git\" status").as_deref(), Some("git"));
+        assert_eq!(program_of("   "), None);
+        assert_eq!(title_of("Ödeme", "a\nb"), "Ödeme · a b");
+        assert_eq!(title_of("Ödeme", ""), "Ödeme");
+        assert_eq!(title_of("x", &"y".repeat(300)).chars().count(), 200);
+    }
 
     #[test]
     fn sizes_are_checked() {

@@ -1349,3 +1349,167 @@ async fn a_failing_test_leaves_no_hub_and_no_terminal_running() {
         )
     });
 }
+
+/// The agent terminal of `chat` in `term.list`, once `ok` holds for it.
+async fn agent_row(app: &HubClient, chat: &str, ok: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            last = app.call_raw("term.list", json!({})).await.unwrap();
+            let row = last["terms"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["purpose"] == "agent" && r["chat"] == chat)
+                .cloned();
+            if let Some(row) = row.filter(|r| ok(r)) {
+                return row;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no such agent terminal of {chat}; the list: {last}"))
+}
+
+/// m8yolw: an agent runs its commands itself (ACP `terminal: false`); its adapter says what they
+/// printed in its tool calls' `_meta` (as Claude's does to a client that asks for
+/// `terminal_output_delta`). The proven window sees them in the chat's agent terminal, under a
+/// `$` line each, a failed one's exit said; it is read-only; the chat's tool cards have the
+/// output too; the terminal ends with the agent and stays in the list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
+    let r = app
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "run-term"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+
+    // "sleep 30" began last and has not ended: the tab says it, and that it is busy with it.
+    let row = agent_row(&app, &chat, |r| r["busy"] == true).await;
+    assert_eq!(
+        (&row["program"], &row["command"], row.get("pid"), row.get("exit")),
+        (&json!("sleep"), &json!("sleep"), None, None),
+        "{row}"
+    );
+    let title = row["title"].as_str().unwrap();
+    assert!(title.ends_with(" · sleep 30"), "{title}");
+    let term = row["term"].as_str().unwrap().to_string();
+
+    let (first, _events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    let shown = screen(&first);
+    for line in ["$ pnpm test", "3 passed", "$ false", "boom", "[exit 1]"] {
+        assert!(
+            shown.lines().any(|l| l.trim_end() == line),
+            "{line:?} on its screen:\n{shown}"
+        );
+    }
+    assert!(!shown.contains("[exit 0]"), "a command that ended well: no line\n{shown}");
+
+    // Read-only: no input, no rerun; none is opened by hand.
+    for (op, args) in [
+        ("term.input", json!({"term": term, "data": "rm -rf ~\r"})),
+        ("term.rerun", json!({"term": term})),
+    ] {
+        match app.call_raw(op, args).await {
+            Err(LinkError::Hub { code, detail, .. }) => assert_eq!(
+                (code, detail.map(|d| d["code"].clone())),
+                (Some(ErrorCode::Refused), Some(json!("agent_term_read_only"))),
+                "{op}"
+            ),
+            other => panic!("{op}: {other:?}"),
+        }
+    }
+    let mut by_hand = open_args(&folder);
+    by_hand["purpose"] = json!("agent");
+    match app.call_raw("term.open", by_hand).await {
+        Err(LinkError::Hub { code, .. }) => assert_eq!(code, Some(ErrorCode::BadArgs)),
+        other => panic!("term.open purpose agent: {other:?}"),
+    }
+
+    // The chat's cards have what the commands printed, though it came in `_meta`.
+    let page = app
+        .call_raw("chat.page", json!({"chat": chat, "form": "full"}))
+        .await
+        .unwrap();
+    let outputs: Vec<(&str, &str)> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "tool")
+        .map(|i| (i["input"].as_str().unwrap(), i["output"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        outputs,
+        [("pnpm test", "3 passed\n"), ("false", "boom\n"), ("sleep 30", "")]
+    );
+
+    // A size is its screen's only: what the snapshot wraps at; it takes no input still.
+    app.call_raw("term.resize", json!({"term": term, "cols": 5, "rows": 30}))
+        .await
+        .unwrap();
+    let (first, _events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    let shown = screen(&first);
+    assert!(
+        shown.lines().any(|l| l == "$ fal") && shown.lines().all(|l| l.chars().count() <= 5),
+        "wrapped at 5:\n{shown}"
+    );
+    match app
+        .call_raw("term.input", json!({"term": term, "data": "x"}))
+        .await
+    {
+        Err(LinkError::Hub { detail, .. }) => {
+            assert_eq!(detail.unwrap()["code"], "agent_term_read_only")
+        }
+        other => panic!("term.input after a resize: {other:?}"),
+    }
+    let row = agent_row(&app, &chat, |_| true).await;
+    assert_eq!((row.get("pid"), &row["cols"]), (None, &json!(5)), "{row}");
+
+    // Closed, it goes; the chat's next command shows in a new one, empty before it.
+    app.call_raw("term.close", json!({"term": term})).await.unwrap();
+    let list = app.call_raw("term.list", json!({})).await.unwrap();
+    assert_eq!(list["terms"], json!([]), "{list}");
+    match app.subscribe(subscription(&term, None)).await {
+        Err(LinkError::Hub { code, .. }) => assert_eq!(code, Some(ErrorCode::NotFound)),
+        Err(other) => panic!("the closed one: {other:?}"),
+        Ok((first, _)) => panic!("the closed one is still there: {first}"),
+    }
+    app.call_raw("chat.send", json!({"chat": chat, "text": "run-term"}))
+        .await
+        .unwrap();
+    let again = agent_row(&app, &chat, |r| r["busy"] == true).await;
+    let term_again = again["term"].as_str().unwrap().to_string();
+    assert_ne!(term_again, term, "a new one");
+    let (first, _events) = app
+        .subscribe(subscription(&term_again, None))
+        .await
+        .unwrap();
+    let shown = screen(&first);
+    assert_eq!(
+        shown.lines().filter(|l| l.trim_end() == "$ pnpm test").count(),
+        1,
+        "only what came after:\n{shown}"
+    );
+
+    // Its agent ends: the terminal ends too, and stays in the list with its exit.
+    app.call_raw("chat.close", json!({"chat": chat, "stop": true}))
+        .await
+        .unwrap();
+    let row = agent_row(&app, &chat, |r| r.get("exit").is_some()).await;
+    assert_eq!(row.get("busy"), None, "{row}");
+    stop(app, &root).await;
+}

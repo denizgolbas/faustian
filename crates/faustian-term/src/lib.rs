@@ -14,6 +14,11 @@
 //! after a grace of 3 s; Windows: the pseudo console is closed, then the job object the program
 //! runs in is terminated; the program starts inside it, so nothing it starts is outside). Faustian's own variables (`FAUSTIAN_*`) never reach a terminal.
 //! Output is never logged here.
+//!
+//! A **display** terminal ([`Terminal::display`]) has no PTY and no program: its owner gives it
+//! the text to show ([`Terminal::feed`]) and says when it ended ([`Terminal::end`]). The hub
+//! shows an agent's commands in one (m8yolw): the agent runs them itself, and says what they
+//! printed. It has the same ring, screen and viewers; it takes no input.
 
 pub mod ring;
 pub mod screen;
@@ -214,6 +219,8 @@ struct State {
     next_sub: u64,
     exit: Option<Exit>,
     closing: bool,
+    /// A display terminal's last fed byte was `\r` ([`Terminal::feed`]).
+    cr: bool,
     /// Called once the program has ended ([`Terminal::on_exit`]).
     on_exit: Vec<Box<dyn FnOnce() + Send>>,
 }
@@ -223,7 +230,8 @@ struct Shared {
     exited: Condvar,
     writer: Mutex<Option<Box<dyn Write + Send>>>,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    /// `None` for a display terminal: it has no program.
+    killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
     pid: Option<u32>,
     grace: Duration,
     #[cfg(windows)]
@@ -305,7 +313,9 @@ impl Shared {
                     libc::kill(-(pid as libc::pid_t), libc::SIGHUP);
                 },
                 None => {
-                    let _ = lock(&self.killer).kill();
+                    if let Some(k) = lock(&self.killer).as_mut() {
+                        let _ = k.kill();
+                    }
                 }
             }
         }
@@ -328,8 +338,10 @@ impl Shared {
         if let Some(job) = &self.job {
             job.terminate();
         }
-        if self.state().exit.is_none() {
-            let _ = lock(&self.killer).kill();
+        if self.state().exit.is_none()
+            && let Some(k) = lock(&self.killer).as_mut()
+        {
+            let _ = k.kill();
         }
     }
 }
@@ -408,12 +420,13 @@ impl Terminal {
                 next_sub: 0,
                 exit: None,
                 closing: false,
+                cr: false,
                 on_exit: Vec::new(),
             }),
             exited: Condvar::new(),
             writer: Mutex::new(Some(writer)),
             master: Mutex::new(Some(master)),
-            killer: Mutex::new(child.clone_killer()),
+            killer: Mutex::new(Some(child.clone_killer())),
             pid,
             grace: spawn.close_grace,
             #[cfg(windows)]
@@ -451,6 +464,78 @@ impl Terminal {
         Ok(Terminal { shared })
     }
 
+    /// A terminal with no PTY and no program, `size` cells, keeping `ring_bytes` of output and
+    /// `history_lines` of scrollback, as [`Terminal::open`]'s do: what it shows is what its owner
+    /// [`feed`](Terminal::feed)s it, until it [`end`](Terminal::end)s. It takes no input
+    /// ([`Terminal::write`] fails; [`Terminal::resize`] sizes its screen only), and closing it
+    /// ends it at once.
+    pub fn display(size: Size, ring_bytes: usize, history_lines: usize) -> Terminal {
+        let size = size.at_least_one();
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                screen: screen::Screen::new(size, history_lines),
+                ring: ring::Ring::new(ring_bytes.max(1)),
+                subs: Vec::new(),
+                next_sub: 0,
+                exit: None,
+                closing: false,
+                cr: false,
+                on_exit: Vec::new(),
+            }),
+            exited: Condvar::new(),
+            writer: Mutex::new(None),
+            master: Mutex::new(None),
+            killer: Mutex::new(None),
+            pid: None,
+            grace: Duration::ZERO,
+            #[cfg(windows)]
+            job: None,
+        });
+        Terminal { shared }
+    }
+
+    /// Whether this is a display terminal ([`Terminal::display`]).
+    pub fn is_display(&self) -> bool {
+        self.shared.pid.is_none() && lock(&self.shared.killer).is_none()
+    }
+
+    /// Shows `text` on a display terminal, as a program that printed it would: a line feed not
+    /// after a carriage return starts a new line at its left (`\n` becomes `\r\n`; a program's
+    /// own terminal does that, a display terminal has none). Nothing once it has ended, and
+    /// nothing on a terminal with a program.
+    pub fn feed(&self, text: &[u8]) {
+        if !self.is_display() {
+            return;
+        }
+        let bytes = {
+            let mut st = self.shared.state();
+            if st.exit.is_some() || text.is_empty() {
+                return;
+            }
+            let mut out = Vec::with_capacity(text.len() + text.len() / 16);
+            let mut cr = st.cr;
+            for &b in text {
+                if b == b'\n' && !cr {
+                    out.push(b'\r');
+                }
+                out.push(b);
+                cr = b == b'\r';
+            }
+            st.cr = cr;
+            out
+        };
+        self.shared.output(&bytes);
+    }
+
+    /// Ends a display terminal with `exit`: its viewers get it, nothing more is shown. Nothing on
+    /// one that has ended, or on a terminal with a program.
+    pub fn end(&self, exit: Exit) {
+        if !self.is_display() || self.shared.state().exit.is_some() {
+            return;
+        }
+        self.shared.ended(exit);
+    }
+
     /// The program's process id.
     pub fn pid(&self) -> Option<u32> {
         self.shared.pid
@@ -464,6 +549,11 @@ impl Terminal {
     /// Changes the size; the last resize wins when several viewers share a terminal.
     pub fn resize(&self, size: Size) -> io::Result<()> {
         let size = size.at_least_one();
+        if self.is_display() {
+            // No program to tell: only the screen its snapshots are taken from.
+            self.shared.state().screen.resize(size);
+            return Ok(());
+        }
         {
             let master = lock(&self.shared.master);
             let master = master.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
@@ -609,6 +699,14 @@ impl Terminal {
     /// after the grace (3 s by default) for what is left. Returns at once; the exit comes to the
     /// viewers with `closed: true`.
     pub fn close(&self) {
+        if self.is_display() {
+            self.end(Exit {
+                code: 0,
+                signal: None,
+                closed: true,
+            });
+            return;
+        }
         {
             let mut st = self.shared.state();
             // Once the program has ended its pid may be another process's: nothing is sent.

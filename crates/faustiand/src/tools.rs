@@ -2,6 +2,12 @@
 //! `tool_call` and each `tool_call_update` after it, merged into the same item: v2's fields
 //! (`toolId, title, toolKind, status, name, input, note, locations, diffs, output`). Only the
 //! fields an update carries change. `endedAt`: when the agent first said it completed or failed.
+//!
+//! A command's output may come in the update's `_meta` instead of its `content` (m8yolw: the hub
+//! asks adapters for `terminal_output_delta`; Claude Code's then puts only a
+//! `{type: "terminal"}` mark in `content`, Codex's never puts it there): each
+//! `terminal_output_delta` (or `terminal_output`) `data` is added to `output`, and a `content`
+//! of terminal marks alone leaves `output` as it is.
 
 use serde_json::{Map, Value, json};
 
@@ -101,13 +107,42 @@ pub fn merge(item: &mut Map<String, Value>, u: &Value) {
             .map(unfenced)
             .collect();
         set("diffs", Value::Array(diffs));
-        set("output", json!(cut(&output.join("\n"))));
+        let marks_only = output.is_empty() && content.iter().any(|c| c["type"] == "terminal");
+        if !marks_only {
+            set("output", json!(cut(&output.join("\n"))));
+        }
+    }
+    if let Some(data) = terminal_text(u) {
+        let now = item.get("output").and_then(Value::as_str).unwrap_or("");
+        // Once cut, what comes after is left out with the rest.
+        if now.chars().count() <= OUTPUT_MAX {
+            let whole = format!("{now}{data}");
+            item.insert("output".into(), json!(cut(&whole)));
+        }
     }
     // When it ended, once (with the item's `time`, how long it took).
     if matches!(u["status"].as_str(), Some("completed" | "failed")) && !item.contains_key("endedAt")
     {
         item.insert("endedAt".into(), json!(crate::chats::now_ms()));
     }
+}
+
+/// What a command printed since its last update, as its adapter says it in `_meta`
+/// (`terminal_output_delta`, or `terminal_output`) ; `None` when the update says nothing of it.
+pub fn terminal_text(u: &Value) -> Option<&str> {
+    let meta = &u["_meta"];
+    meta["terminal_output_delta"]["data"]
+        .as_str()
+        .or_else(|| meta["terminal_output"]["data"].as_str())
+}
+
+/// The command line a tool call runs (its `rawInput`'s `command`), when it says one.
+pub fn command_of(u: &Value) -> Option<&str> {
+    let raw = &u["rawInput"];
+    ["command", "Command", "CommandLine"]
+        .iter()
+        .find_map(|k| raw[*k].as_str())
+        .filter(|c| !c.trim().is_empty())
 }
 
 /// A tool's output without the code fence around all of it (Claude Code's adapter sends a
@@ -211,6 +246,66 @@ mod tests {
             json!([{"path": "/w/a.rs", "oldText": "x", "newText": "y"}])
         );
         assert_eq!(edit["output"], "");
+    }
+
+    /// m8yolw: with `terminal_output_delta` asked for, Claude Code's adapter puts a command's
+    /// output in `_meta` and only a terminal mark in `content` (its `fieldsOfResult`); Codex's
+    /// sends it in pieces as it comes. The card shows it all the same.
+    #[test]
+    fn a_commands_output_said_in_meta_is_the_cards_output() {
+        let mut claude = fresh("toolu_1");
+        merge(
+            &mut claude,
+            &json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_1", "kind": "execute",
+                "rawInput": {"command": "pnpm test"},
+                "content": [{"type": "terminal", "terminalId": "toolu_1"}],
+                "_meta": {"terminal_info": {"terminal_id": "toolu_1"}}}),
+        );
+        assert_eq!(claude["output"], "");
+        merge(
+            &mut claude,
+            &json!({"toolCallId": "toolu_1", "status": "completed",
+                "content": [{"type": "terminal", "terminalId": "toolu_1"}],
+                "_meta": {"terminal_info": {"terminal_id": "toolu_1"},
+                    "terminal_output_delta": {"terminal_id": "toolu_1", "data": "3 passed\n"},
+                    "terminal_exit": {"terminal_id": "toolu_1", "exit_code": 0, "signal": null}}}),
+        );
+        assert_eq!(claude["output"], "3 passed\n");
+        merge(
+            &mut claude,
+            &json!({"toolCallId": "toolu_1",
+                "content": [{"type": "terminal", "terminalId": "toolu_1"}]}),
+        );
+        assert_eq!(claude["output"], "3 passed\n", "a terminal mark alone leaves it");
+
+        let mut codex = fresh("call_1");
+        for piece in ["a", "b\n", "c"] {
+            merge(
+                &mut codex,
+                &json!({"toolCallId": "call_1",
+                    "_meta": {"terminal_output_delta": {"terminal_id": "call_1", "data": piece}}}),
+            );
+        }
+        assert_eq!(codex["output"], "ab\nc");
+
+        let mut long = fresh("call_2");
+        for _ in 0..3 {
+            merge(
+                &mut long,
+                &json!({"toolCallId": "call_2", "_meta": {"terminal_output_delta":
+                    {"terminal_id": "call_2", "data": "x".repeat(OUTPUT_MAX / 2 + 1)}}}),
+            );
+        }
+        let out = long["output"].as_str().unwrap();
+        assert!(out.ends_with("more characters)"), "cut once it is long");
+        assert_eq!(out.chars().filter(|c| *c == 'x').count(), OUTPUT_MAX);
+
+        assert_eq!(
+            command_of(&json!({"rawInput": {"command": "ls -la"}})),
+            Some("ls -la")
+        );
+        assert_eq!(command_of(&json!({"rawInput": {}})), None);
+        assert_eq!(command_of(&json!({"rawInput": {"command": " "}})), None);
     }
 
     #[test]
