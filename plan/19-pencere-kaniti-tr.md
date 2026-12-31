@@ -108,6 +108,17 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - Tarama testi (`tests/proven_window.rs`): hub'ın iş tablosunda (`faustian_proto::OPS`) izni `ui` olan her iş kendiliğinden alınır. `cli`'den ve kanıtsız bir ui'dan çağrıldığında `proven_window_only` ile reddedilir; kanıtlı pencere aynı çağrıda bu reddi almaz, test boşa geçemez. Tabloya kapısız eklenen bir `ui` işi bu testte adıyla düşer. İzni `projects`/`items` olan madde kararları (vcr45a) taramaya kendiliğinden girmez; test onları ayrıca sayar.
   - Hub'ı başlatan pencere dışındaki bir ui artık terminal listesini almaz; terminal olayları (`term.list` sekme adlarıyla) da yalnız kanıtlı pencereye gider (`events.rs`).
   - Kanıtsız pencerenin çekmecesi nedeni ve yolu söyler: "Bu pencere hub'ı başlatmadı; terminaller yalnız onu başlatan pencerede. Banttan yeniden başlatabilirsin."
+- **Ajanın süreç ağacı kapısı (o29j8t):**
+  - Hub kendi soketindeki her bağlantının kimin süreci olduğuna bakar (`agents.treeCheck`, G satırı, varsayılan açık). Ajanın ağacındaki ya da kimin olduğu belirlenemeyen bağlantı (`origin: unknown`) yalnız okur: tablonun ajana açık okuma işlemleri (`grant: read`). Rol fark etmez: çerezi okuyup `ui` olarak bağlanan ajan da aynı kuralı alır.
+  - Ajanın başka her işi kendi ekip araçlarıyla (team soketi) yapılır, kuralları orada uygulanır. Bu sokette ret `agent_tree {op, chat}` ya da `origin_unknown {op}` kodlarıyla gelir. Metinlerde neden ve yol yazar.
+  - Ajanın ağacından gelen `project.create`, ajanın `create_project` aracıyla aynı yoldan geçer (`mayCreateProjects`, klasör kuralları; ev klasörü `project_create_home`, Faustian'ın verisi `project_create_data`). Kullanıcının terminali projeyi her yerde kullanıcı olarak yapar (`createdBy: user`; v2 workitems-agents).
+  - Kanıtlı pencere, süreci ne derse desin kullanıcınındır: kanıtı ağaçtan güçlüdür.
+  - Kanıtlı pencerenin işleri (`ui` işlemleri, madde kararları, `reach.set`, `mcpClients.*`, `accounts.signIn`, `project.commit`, `chat.autoApprove` …) ajanın sürecine de kendi reddini verir (`proven_window_only`); iki ret karışmaz.
+  - Kapı yeni bir yasak koymaz. Ajanın burada yapamadığı her işlem ya team soketinde de reddedilir, ya da ajan onu kendi yolundan yapar: ekip aracı ya da `ITEM:` satırları. Tabloda ajana açık olup ikisi de olmayanları hub henüz hiçbir soketten cevaplamaz (`tree.rs` ve `agent_tree.rs` tablo testleri, tablonun her satırı için).
+  - Ajan hub'ı durduramaz: `hub.stop` tabloda yok, ajanın sürecine reddedilir.
+  - Bağlantının kendi işlemleri (`whoami`, `hub.status`, `hub.metrics`, olay ve sohbet abonelikleri) tabloda okuma işlemidir, ajanın sürecine de açıktır. hello, auth ve ping işlem değil, protokolün kendisidir; kapıya girmez.
+  - `agents.treeCheck`'i kapatmak gevşetmedir, yalnız kanıtlı pencere yapar. Kapalıyken davranış kontrolden önceki gibidir: yalnız bağlantının rolü belirler, terminal proje yapamaz (`project_create_ui_only`). `hub.metrics`'te `treeCheck`, `whoami`'de `checked` yazar.
+  - Kapı zincir yolunda da (`tree: chain`, `treeReason` dolu ya da macOS) zincirin cevabıyla çalışır.
 
 ## 4. Bilinen sınırlar (şimdilik çözülmüyor)
 
@@ -131,4 +142,9 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
 - **Ajanın süreç ağacı, macOS (o29j8t):** macOS'ta bir kullanıcı programının kalıcı olarak konabileceği bir süreç kabı yok; yol zincirdir (`tree: chain`, `treeReason` boş). Süreç, atası üzerinden hub'a kadar yürünür (`proc_pidinfo`, oturum `getsid` ile). Ajan pid'i ve başlangıç zamanıyla tanınır, yeniden kullanılmış bir pid o ajan sayılmaz. Doğrudan çocuk, kendi oturumunu açan ama atası duran süreç ve atası bitip launchd'ye kalan ama ajanın süreç grubunda ya da hub'ın oturumunda duran süreç ajanındır. Bilinen sınırlar:
   - **setsid ve ebeveynini bırakma:** Hem kendi oturumunu açıp (`setsid`) hem de atası biten süreç launchd'nin altında hiçbir ize sahip olmaz: kullanıcı görünür. `agent_tree` testi bunu açıkça gösterir (`tree-setsid`).
   - **Dış aracı:** Süreci ajanın ağacının dışında doğuran bir aracı (`launchctl`/launchd işi, `open` ile açılan bir uygulama, zaten açık bir tmux sunucusu) kullanıcı görünen bir süreç doğurur. Linux ve Windows'taki aracılarla aynı sınıftadır.
+- **Ajanın süreç ağacı kapısını aşan yollar (o29j8t):** Yukarıdaki sınırların her biri kapıyı da aşar. Ağaçtan çıkan süreç kullanıcı görünür ve kullanıcının terminalinin kuralını alır. Kanıtlı pencerenin işlerini alamaz: izin vermek, madde kararları, gevşetmek ve `agents.treeCheck`'i kapatmak yine kapalıdır.
+  - **macOS:** `setsid` ile kendi oturumunu açıp atasından ayrılan süreç (örneğin `setsid sh -c 'faustian …' &` ve çıkış). Yol hep zincir olduğu için bu macOS'ta her zaman açıktır. Daha güçlü yol, macOS'un "sorumlu süreç" bilgisidir (`responsibility_get_pid_responsible_for_pid`). Özel bir API olduğu için kullanılmadı.
+  - **Linux:** Zincir yolunda aynı `setsid` + ayrılma. cgroup yolunda kardeş bir cgroup'un `cgroup.procs`'una yazma.
+  - **Windows:** Zincir yolunda atası biten süreç.
+  - **Hepsinde:** Ağacın dışında süreç doğuran aracılar (`systemd-run --user`, `launchctl`/launchd işi, `open`, Görev Zamanlayıcı, WMI, açık bir tmux sunucusu).
 - Bunlar da ayrı bir maddeye girer: AppContainer ya da ayrı kullanıcı.

@@ -6,7 +6,8 @@
 //! whose project the user took off the list gets it back as it was (`restored`), never written
 //! over. The answer is the project's snapshot.
 //!
-//! The Faustian app makes one with `project.create` (`project_create_ui_only` to any other
+//! The Faustian app makes one with `project.create`, and so does the user's terminal once the
+//! hub knows its process is the user's (o29j8t; `project_create_ui_only` to any other
 //! connection, refused in [`super::call`]). An agent makes one through the team socket
 //! ([`for_agent`], v2's `createForAgent`): only while the user lets agents make projects
 //! (`mayCreateProjects`, off unless the user turns it on), only in its own folder, one inside
