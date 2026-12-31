@@ -113,6 +113,8 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - Ajanın başka her işi kendi ekip araçlarıyla (team soketi) yapılır, kuralları orada uygulanır. Bu sokette ret `agent_tree {op, chat}` ya da `origin_unknown {op}` kodlarıyla gelir. Metinlerde neden ve yol yazar.
   - Ajanın ağacından gelen `project.create`, ajanın `create_project` aracıyla aynı yoldan geçer (`mayCreateProjects`, klasör kuralları; ev klasörü `project_create_home`, Faustian'ın verisi `project_create_data`). Kullanıcının terminali projeyi her yerde kullanıcı olarak yapar (`createdBy: user`; v2 workitems-agents).
   - Kanıtlı pencere, süreci ne derse desin kullanıcınındır: kanıtı ağaçtan güçlüdür.
+  - Kanıtlı pencerenin işleri (`ui` işlemleri, madde kararları, `reach.set`, `mcpClients.*`, `accounts.signIn`, `project.commit`, `chat.autoApprove` …) ajanın sürecine de kendi reddini verir (`proven_window_only`); iki ret karışmaz.
+  - Kapı yeni bir yasak koymaz: ajanın burada yapamadığı her işlemi team soketinde de yapamaz, ya da orada kendi aracıyla yapar (`tree.rs` tablo testi).
   - `agents.treeCheck`'i kapatmak gevşetmedir, yalnız kanıtlı pencere yapar. Kapalıyken davranış kontrolden önceki gibidir: yalnız bağlantının rolü belirler, terminal proje yapamaz (`project_create_ui_only`). `hub.metrics`'te `treeCheck`, `whoami`'de `checked` yazar.
   - Kapı zincir yolunda da (`tree: chain`, `treeReason` dolu ya da macOS) zincirin cevabıyla çalışır.
 

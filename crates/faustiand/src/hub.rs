@@ -1483,6 +1483,39 @@ fn proven_window(conn: &Conn, op: &str) -> Result<(), HubError> {
     Err(refused(ErrorCode::Refused, proven_window_only(op)))
 }
 
+/// Whether `op` (with `args`) is the proven window's only, whoever calls it (plan/19 §3): the
+/// `ui` ops of the table (`tests/proven_window.rs` scans them), an item's decisions, and the
+/// ones whose handler asks [`proven_window`] first. An agent's process calling one meets that
+/// refusal (`proven_window_only`), not the agent's ([`Hub::agent_gate`]): the two are never
+/// mixed. A limit is not here: only its loosening is the window's, and an agent sets none on
+/// this socket (its way is `set_limit`).
+fn proven_window_op(op: &str, args: &Map<String, Value>) -> bool {
+    let ui = faustian_proto::OPS
+        .iter()
+        .any(|o| o.name == op && o.grant == "ui");
+    let auto = op == "chat.setOption"
+        && (args.contains_key("autoApprove")
+            || args.get("option").and_then(Value::as_str) == Some("autoApprove"));
+    ui || auto
+        || owner_decision(op, args)
+        || matches!(
+            op,
+            "item.answer"
+                | "project.commit"
+                | "reach.set"
+                | "reach.unlink"
+                | "accounts.signIn"
+                | "chat.autoApprove"
+                | "chat.signin"
+                | "chat.mcpSet"
+                | "editor.claim"
+                | "editor.release"
+        )
+        || op.starts_with("term.")
+        || op.starts_with("mcpClients.")
+        || (op.starts_with("mcpServers.") && op != "mcpServers.list")
+}
+
 /// An item's decision, the owner's (vcr45a, plan/19-pencere-kaniti-tr.md §3): accepting,
 /// reopening and dropping it, by its own op or by `item.setStatus` to that status. Any other
 /// status (done, toReview, running, todo) decides nothing and stays open to the CLI. An agent's
@@ -3114,7 +3147,10 @@ impl Hub {
         args: &Map<String, Value>,
     ) -> Option<Result<Value, HubError>> {
         use crate::tree::Rules;
-        if matches!(rules, Rules::Unchecked | Rules::User) || crate::tree::agent_may_here(op) {
+        if matches!(rules, Rules::Unchecked | Rules::User)
+            || crate::tree::agent_may_here(op)
+            || proven_window_op(op, args)
+        {
             return None;
         }
         if op == "project.create"

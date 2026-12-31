@@ -1083,4 +1083,51 @@ mod tests {
             assert!(!agent_may_here(op), "{op}");
         }
     }
+
+    /// The gate brings no new ban (plan/13 decision 3): every op an agent's process may not
+    /// call on the hub's socket is one the table lets no agent call on its team socket either
+    /// ([`crate::mcp::agent_refusal`], [`crate::mcp::user_only`]: what `team_ops` checks), one
+    /// it calls there with its own tool (where its rules are), or the proven window's (`ui`).
+    /// The rest are named: ops the table lets agents call with no tool, which no socket of
+    /// v3's hub answers yet.
+    #[test]
+    fn what_an_agent_may_not_do_on_the_hubs_socket_it_does_not_do_on_its_team_socket_either() {
+        let (mut reads, mut window, mut team_refuses, mut team_tool) = (0, 0, 0, 0);
+        let mut rest = Vec::new();
+        for op in faustian_proto::OPS {
+            if agent_may_here(op.name) {
+                reads += 1;
+            } else if op.grant == "ui" {
+                window += 1;
+            } else if crate::mcp::agent_refusal(op).is_some()
+                || crate::mcp::user_only(op.name).is_some()
+            {
+                team_refuses += 1;
+            } else if op.tool.is_some() {
+                team_tool += 1;
+            } else {
+                rest.push(op.name);
+            }
+        }
+        assert_eq!(
+            rest,
+            [
+                "item.claim",
+                "item.setStatus",
+                "item.flags",
+                "item.attach",
+                "item.requestReview",
+                "item.ask",
+                "review.submit",
+                "jobs.get",
+                "runs.wait",
+            ],
+            "an op an agent may call with no tool of its own: which way is the agent's?"
+        );
+        assert!(reads > 0 && window > 0 && team_refuses > 0 && team_tool > 0);
+        assert_eq!(
+            reads + window + team_refuses + team_tool + rest.len(),
+            faustian_proto::OPS.len()
+        );
+    }
 }
