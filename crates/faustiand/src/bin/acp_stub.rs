@@ -106,12 +106,13 @@
 //! most 30 s. One containing "leave-server" starts itself with `--linger` as an MCP server
 //! would be, but in a process group of its own (on Unix), so stopping the stub's group leaves it
 //! running (its pid in `server.pid`, in a scratch folder only).
-//! One containing "dial-hub" (o29j8t) leaves three processes that dial the hub as the CLI does
-//! (role `cli`, named `tree-direct`, `tree-orphan`, `tree-setsid`) and stay until it goes: one
-//! right under the stub, one whose parent ends at once (a double fork: it is left to init), and
-//! one of those that starts a session of its own first (on Unix; on Windows one detached from
-//! its console in a process group of its own, asked first to break away from its job: whether
-//! Windows let it goes in `breakaway` in its folder, `refused` or `allowed`). The hub's root is
+//! One containing "dial-hub" (o29j8t) leaves four processes that dial the hub as the CLI does
+//! (role `cli`, named `tree-direct`, `tree-orphan`, `tree-setsid`, `tree-session`) and stay
+//! until it goes: one right under the stub, one whose parent ends at once (a double fork: it is
+//! left to init), one of those that starts a session of its own first (on Unix; on Windows one
+//! detached from its console in a process group of its own, asked first to break away from its
+//! job: whether Windows let it goes in `breakaway` in its folder, `refused` or `allowed`), and
+//! one that starts a session of its own right under the stub (Unix). The hub's root is
 //! read from `hub-home` in its folder; its own pid goes in `agent.pid` there (a scratch folder
 //! only).
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
@@ -869,6 +870,7 @@ fn main() {
                         ("tree-direct", "stay"),
                         ("tree-orphan", "orphan"),
                         ("tree-setsid", "setsid-orphan"),
+                        ("tree-session", "session"),
                     ] {
                         if let Ok(mut child) = std::process::Command::new(&me)
                             .args(["--dial", home.trim(), name, how])
@@ -1465,6 +1467,15 @@ fn dial() {
                 stays.creation_flags(AWAY);
             }
             drop(stays.spawn());
+        }
+        // A session of its own, its parent (the agent) still there (Unix).
+        "session" => {
+            #[cfg(unix)]
+            // SAFETY: setsid has no memory preconditions; this process leads no group yet.
+            unsafe {
+                setsid();
+            }
+            stay(home, name)
         }
         _ => stay(home, name),
     }

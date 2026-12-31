@@ -4,7 +4,10 @@
 //! `hub.metrics` (`tree`, and each client's `origin` and `agentOf`) and in `whoami`; nothing is
 //! refused by it yet. A CLI in the hub's own terminal and the hub's MCP endpoint are the user's.
 //! On Windows the agent's job lets nothing break away, also when the hub itself runs in a job
-//! that would (a console's, a CI runner's: the agents' jobs are nested in it).
+//! that would (a console's, a CI runner's: the agents' jobs are nested in it). On macOS (by the
+//! chain of parents) one that starts a session of its own under the agent is still the agent's;
+//! one that does so and is then left by its parent is the user's: the chain's known limit
+//! (plan/19 §4), shown here as it is.
 
 mod window;
 
@@ -237,7 +240,13 @@ async fn whose_process(in_job: bool) {
         .unwrap();
     let m = metrics_with(
         &c,
-        &["tree-direct", "tree-orphan", "tree-setsid", "tree-term"],
+        &[
+            "tree-direct",
+            "tree-orphan",
+            "tree-setsid",
+            "tree-session",
+            "tree-term",
+        ],
     )
     .await;
     let me = c.call_raw("whoami", json!({})).await.unwrap();
@@ -256,6 +265,11 @@ async fn whose_process(in_job: bool) {
     if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
         assert_eq!(tree, Some("cgroup"), "treeReason {}", m["treeReason"]);
     }
+    // On macOS the chain is the way, not a fall-back: no reason is said.
+    if cfg!(target_os = "macos") {
+        assert_eq!(tree, Some("chain"));
+        assert_eq!(m["treeReason"], Value::Null);
+    }
     // On Windows the job way is always there (jobs nest since Windows 8).
     if cfg!(windows) {
         assert_eq!(
@@ -268,13 +282,13 @@ async fn whose_process(in_job: bool) {
     match tree {
         Some("cgroup") => {
             assert_eq!(m["treeReason"], Value::Null);
-            for n in ["tree-direct", "tree-orphan", "tree-setsid"] {
+            for n in ["tree-direct", "tree-orphan", "tree-setsid", "tree-session"] {
                 assert_eq!(origin(&m, n), agents, "{n}: born in the agent's cgroup");
             }
         }
         Some("job") => {
             assert_eq!(m["treeReason"], Value::Null);
-            for n in ["tree-direct", "tree-orphan", "tree-setsid"] {
+            for n in ["tree-direct", "tree-orphan", "tree-setsid", "tree-session"] {
                 assert_eq!(origin(&m, n), agents, "{n}: started in the agent's job");
             }
             assert_eq!(
@@ -284,8 +298,19 @@ async fn whose_process(in_job: bool) {
             );
         }
         Some("chain") => {
-            assert!(m["treeReason"].is_string(), "why not the cgroup way: {m}");
+            if !cfg!(target_os = "macos") {
+                assert!(
+                    m["treeReason"].is_string(),
+                    "why not the cgroup or job way: {m}"
+                );
+            }
             assert_eq!(origin(&m, "tree-direct"), agents, "right under the agent");
+            // A session of its own alone does not get out: its parent is still there.
+            assert_eq!(
+                origin(&m, "tree-session"),
+                agents,
+                "a session of its own, under the agent"
+            );
             // Unix: left by its parent, in its group. Windows has no such groups.
             let left = if cfg!(windows) { &user } else { &agents };
             assert_eq!(&origin(&m, "tree-orphan"), left, "left by its parent");
@@ -297,11 +322,12 @@ async fn whose_process(in_job: bool) {
             );
         }
         None => {
-            // No way on this system yet (o29j8t's next PRs): nothing is said.
+            // No way on this system: nothing is said.
             for n in [
                 "tree-direct",
                 "tree-orphan",
                 "tree-setsid",
+                "tree-session",
                 "tree-term",
                 "faustian-cli",
             ] {
