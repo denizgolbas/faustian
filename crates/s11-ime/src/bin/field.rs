@@ -258,6 +258,7 @@ impl Render for FieldWindow {
             cx.notify();
         } else if !std::mem::replace(&mut self.ready, true) {
             println!("{}", serde_json::json!({"ready": true}));
+            keys::trace_ready();
         }
         div()
             .key_context("ImeField")
@@ -393,6 +394,50 @@ mod keys {
     pub fn tracing() -> bool {
         TRACING.load(Ordering::Relaxed)
     }
+
+    pub fn trace_ready() {
+        eprintln!("field at {} ms: ready written", qpc());
+    }
+
+    /// Scratch trace (0f6oi8): the performance counter in ms, the one clock of every process on
+    /// the machine (the harness writes the same).
+    fn qpc() -> String {
+        use windows::Win32::System::Performance::{
+            QueryPerformanceCounter, QueryPerformanceFrequency,
+        };
+        let (mut n, mut f) = (0i64, 0i64);
+        // SAFETY: plain queries into locals.
+        unsafe {
+            let _ = QueryPerformanceCounter(&mut n);
+            let _ = QueryPerformanceFrequency(&mut f);
+        }
+        format!("{:.3}", n as f64 * 1000.0 / f.max(1) as f64)
+    }
+
+    /// Scratch trace (0f6oi8): every key the OS takes, on a thread of its own that pumps its
+    /// messages (a low-level hook runs on the thread that set it), with the foreground window
+    /// at that moment.
+    unsafe extern "system" fn on_low(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if code >= 0 && TRACING.load(Ordering::Relaxed) {
+            // SAFETY: WH_KEYBOARD_LL's lParam is the key, to read.
+            let k = unsafe {
+                &*(lp.0 as *const windows::Win32::UI::WindowsAndMessaging::KBDLLHOOKSTRUCT)
+            };
+            // SAFETY: a plain query.
+            let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+            eprintln!(
+                "field at {} ms: the OS took key message {:#x} vk {:#x} scan {:#x} flags {:#x}, the foreground {:#x}",
+                qpc(),
+                wp.0,
+                k.vkCode,
+                k.scanCode,
+                k.flags.0,
+                front.0 as isize
+            );
+        }
+        // SAFETY: the next hook gets the key, as every hook passes it on.
+        unsafe { CallNextHookEx(None, code, wp, lp) }
+    }
     /// Keys the input method took, since the last mark.
     static TOOK: AtomicU32 = AtomicU32::new(0);
     /// The input method took the last Pause into a reading; its window.
@@ -424,8 +469,23 @@ mod keys {
                     )
                 };
                 eprintln!(
-                    "field key message {:#x} vk {:#x} lparam {:#x} to {:?} (the foreground {:?}, the focus {:?})",
-                    msg.message, msg.wParam.0, msg.lParam.0, msg.hwnd.0, front.0, focus.0
+                    "field at {} ms: key message {:#x} vk {:#x} lparam {:#x} to {:?} (the foreground {:?}, the focus {:?})",
+                    qpc(),
+                    msg.message,
+                    msg.wParam.0,
+                    msg.lParam.0,
+                    msg.hwnd.0,
+                    front.0,
+                    focus.0
+                );
+            }
+            if TRACING.load(Ordering::Relaxed) && msg.message == 0x50 {
+                eprintln!(
+                    "field at {} ms: WM_INPUTLANGCHANGEREQUEST (posted) wparam {:#x} lparam {:#x} to {:?}",
+                    qpc(),
+                    msg.wParam.0,
+                    msg.lParam.0,
+                    msg.hwnd.0
                 );
             }
             let down = msg.message == WM_KEYDOWN;
@@ -477,12 +537,17 @@ mod keys {
                 0x0212 => Some("WM_EXITMENULOOP"),
                 0x0104 => Some("WM_SYSKEYDOWN (sent)"),
                 0x0105 => Some("WM_SYSKEYUP (sent)"),
+                0x0050 => Some("WM_INPUTLANGCHANGEREQUEST (sent)"),
+                0x0051 => Some("WM_INPUTLANGCHANGE"),
                 _ => None,
             };
             if let Some(name) = name {
                 eprintln!(
-                    "field sent {name} wparam {:#x} lparam {:#x} to {:?}",
-                    m.wParam.0, m.lParam.0, m.hwnd.0
+                    "field at {} ms: sent {name} wparam {:#x} lparam {:#x} to {:?}",
+                    qpc(),
+                    m.wParam.0,
+                    m.lParam.0,
+                    m.hwnd.0
                 );
             }
         }
@@ -502,7 +567,6 @@ mod keys {
             use windows::Win32::UI::WindowsAndMessaging::{
                 GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo,
             };
-            let start = std::time::Instant::now();
             let mut last = None;
             while TRACING.load(Ordering::Relaxed) {
                 let mut info = GUITHREADINFO {
@@ -525,7 +589,7 @@ mod keys {
                 if last != Some(now) {
                     eprintln!(
                         "field at {} ms: the foreground {:#x}, this thread's focus and active {:?}, Pause {}",
-                        start.elapsed().as_millis(),
+                        qpc(),
                         now.0,
                         now.1.map(|(f, a)| (format!("{f:#x}"), format!("{a:#x}"))),
                         if now.2 { "down" } else { "up" }
@@ -534,6 +598,25 @@ mod keys {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
+        });
+        std::thread::spawn(|| {
+            use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+            use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, WH_KEYBOARD_LL};
+            // SAFETY: a low-level hook of this thread's, which pumps its messages below for as
+            // long as the process runs.
+            let set = unsafe {
+                GetModuleHandleW(None).and_then(|m| {
+                    SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_low), Some(m.into()), 0)
+                })
+            };
+            if let Err(e) = set {
+                eprintln!("field: no low-level hook: {e}");
+                return;
+            }
+            eprintln!("field at {} ms: the low-level hook is on", qpc());
+            let mut msg = MSG::default();
+            // SAFETY: this thread's own queue.
+            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {}
         });
         // SAFETY: a hook of this thread's own, for as long as the process runs.
         unsafe {
@@ -589,6 +672,7 @@ mod keys {
     pub fn tracing() -> bool {
         false
     }
+    pub fn trace_ready() {}
     pub fn taken() -> (Option<u32>, Option<bool>) {
         (None, None)
     }

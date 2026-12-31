@@ -94,6 +94,7 @@ impl Field {
         {
             let _ = except;
             field.window = super::winkeys::window_of(field.child.id())?;
+            super::winkeys::trace_next_pauses();
         }
         Ok(field)
     }

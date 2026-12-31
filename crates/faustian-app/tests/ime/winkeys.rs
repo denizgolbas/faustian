@@ -139,6 +139,24 @@ pub fn foreground() -> String {
 /// Scratch trace (0f6oi8): the Pauses after a window was brought to the front, still to write.
 static TRACE_LEFT: AtomicU32 = AtomicU32::new(0);
 
+/// Scratch trace (0f6oi8): the next Pauses (and language requests) written, from GPUI's field's
+/// start.
+pub fn trace_next_pauses() {
+    TRACE_LEFT.store(4, Ordering::Relaxed);
+}
+
+/// Scratch trace (0f6oi8): the performance counter in ms, as the field writes it.
+fn qpc() -> String {
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    let (mut n, mut f) = (0i64, 0i64);
+    // SAFETY: plain queries into locals.
+    unsafe {
+        let _ = QueryPerformanceCounter(&mut n);
+        let _ = QueryPerformanceFrequency(&mut f);
+    }
+    format!("{:.3}", n as f64 * 1000.0 / f.max(1) as f64)
+}
+
 /// Scratch trace (0f6oi8): the foreground window and the foreground thread's focus.
 fn front_and_focus() -> String {
     let mut info = GUITHREADINFO {
@@ -150,8 +168,11 @@ fn front_and_focus() -> String {
         let front = GetForegroundWindow();
         let ok = GetGUIThreadInfo(0, &mut info).is_ok();
         format!(
-            "the foreground {:#x}, its thread's focus {:#x} active {:#x} (read {ok})",
-            front.0 as isize, info.hwndFocus.0 as isize, info.hwndActive.0 as isize
+            "at {} ms: the foreground {:#x}, its thread's focus {:#x} active {:#x} (read {ok})",
+            qpc(),
+            front.0 as isize,
+            info.hwndFocus.0 as isize,
+            info.hwndActive.0 as isize
         )
     }
 }
@@ -248,6 +269,14 @@ impl<'a> Keyboard<'a> {
     pub fn switch(layouts: &'a Layouts, input: Input) -> Result<Self, String> {
         let hkl = layouts.hkl(input);
         let window = keyboard_window();
+        if TRACE_LEFT.load(Ordering::Relaxed) > 0 {
+            eprintln!(
+                "harness language request {:#x} to {:#x}, {}",
+                hkl.0 as usize,
+                window.0 as isize,
+                front_and_focus()
+            );
+        }
         // SAFETY: a message posted to a window; the HKL goes in its lParam as the docs say.
         unsafe {
             PostMessageW(
