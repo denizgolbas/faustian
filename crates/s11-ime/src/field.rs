@@ -7,10 +7,10 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, Context, Entity, EntityInputHandler, FocusHandle, Focusable, IntoElement,
-    KeyBinding, ParentElement, Pixels, Render, ShapedLine, SharedString, Styled, TextRun,
-    UTF16Selection, UnderlineStyle, Window, actions, canvas, div, fill, point, prelude::*, px, rgb,
-    size,
+    App, Bounds, ClipboardEntry, ClipboardItem, Context, Entity, EntityInputHandler, FocusHandle,
+    Focusable, IntoElement, KeyBinding, ParentElement, Pixels, Render, ShapedLine, SharedString,
+    Styled, TextRun, UTF16Selection, UnderlineStyle, Window, actions, canvas, div, fill, point,
+    prelude::*, px, rgb, size,
 };
 
 use crate::{ime_sim::ImeSink, model::TextModel};
@@ -36,6 +36,27 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(SELECT_ALL_KEY, SelectAll, Some("S11Field")),
         KeyBinding::new("enter", Submit, Some("S11Field")),
     ]);
+}
+
+/// The text a paste puts in a field: the clipboard's own text entries, and nothing else. A file
+/// on the clipboard never becomes its path as text: GPUI's `ClipboardItem::text()` falls back to
+/// the paths, glued with no separator, and on Windows (CF_HDROP) a copied file was pasted as its
+/// path where the RichEdit control pastes nothing (run 52961924616). A file is an attachment,
+/// taken only where attachments are (the islands), as in v2 (cd5cck). On macOS Finder puts a
+/// copied file's name beside it as text; that name is pasted, as macOS's own fields paste it.
+///
+/// When the app's GPUI fields start reading the clipboard, this rule moves to the product crate
+/// (cd5cck).
+pub fn pasted_text(item: &ClipboardItem) -> Option<String> {
+    let text: String = item
+        .entries()
+        .iter()
+        .filter_map(|e| match e {
+            ClipboardEntry::String(s) => Some(s.text().as_str()),
+            _ => None,
+        })
+        .collect();
+    (!text.is_empty()).then_some(text)
 }
 
 pub struct TextField {
@@ -377,5 +398,55 @@ impl ImeSink for FieldSink<'_> {
                 cx.notify();
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pasted_text;
+    use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths};
+    use std::path::PathBuf;
+
+    fn files(paths: &[&str]) -> ClipboardEntry {
+        ClipboardEntry::ExternalPaths(ExternalPaths(
+            paths.iter().map(PathBuf::from).collect::<Vec<_>>().into(),
+        ))
+    }
+
+    #[test]
+    fn a_copied_file_pastes_no_text() {
+        let item = ClipboardItem {
+            entries: vec![files(&[r"D:\a\_temp\yapıştırılan.txt"])],
+        };
+        assert_eq!(pasted_text(&item), None, "GPUI's text() gives the path");
+    }
+
+    #[test]
+    fn copied_files_paste_no_text_nor_their_paths_glued() {
+        let item = ClipboardItem {
+            entries: vec![files(&["/tmp/bir.txt", "/tmp/iki.txt"])],
+        };
+        assert_eq!(pasted_text(&item), None, "GPUI's text() gives both, glued");
+    }
+
+    #[test]
+    fn the_text_beside_a_file_is_pasted() {
+        // macOS: Finder puts the copied file's name as text beside its path.
+        let item = ClipboardItem {
+            entries: vec![
+                files(&["/Users/u/yapıştırılan.txt"]),
+                "yapıştırılan.txt".to_string().into(),
+            ],
+        };
+        assert_eq!(pasted_text(&item).as_deref(), Some("yapıştırılan.txt"));
+    }
+
+    #[test]
+    fn text_is_pasted_as_it_is() {
+        let item = ClipboardItem::new_string("İstanbul'da hava çok güzel.".into());
+        assert_eq!(
+            pasted_text(&item).as_deref(),
+            Some("İstanbul'da hava çok güzel.")
+        );
     }
 }
