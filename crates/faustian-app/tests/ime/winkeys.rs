@@ -245,6 +245,8 @@ impl<'a> Keyboard<'a> {
                     has().0 as usize
                 ));
             }
+            // The deadline is above; no event says another thread's layout changed.
+            // sleep-ok: polling another process's thread's layout, there is no event to wait on
             std::thread::sleep(Duration::from_millis(1));
         }
         Ok(Keyboard { layouts, input })
