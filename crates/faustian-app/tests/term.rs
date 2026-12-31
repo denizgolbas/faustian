@@ -19,7 +19,8 @@
 //! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`),
 //! and a web link's menu over the terminal (`term-14-link-menu.png`), and the search over it
 //! (`term-15-find.png`), and the pages at 1.25 times their size (`term-18-zoom.png`), in a
-//! window narrow enough for the narrow rail then (`term-19-zoom-narrow.png`).
+//! window narrow enough for the narrow rail then (`term-19-zoom-narrow.png`), and an agent's
+//! read-only tab (`term-20-agent.png`).
 //!
 //! macOS, Linux (dash is Linux's `/bin/sh`) and Windows. Where Windows differs for the user,
 //! the test says so on that line: the sign-in stand-ins are `.cmd` files, run through cmd.exe
@@ -3511,6 +3512,111 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
         tab_names(d, json!([["derleme 2", true]]))?;
+        Ok(())
+    });
+}
+
+/// m8yolw: a chat's agent runs commands itself (the stand-in's "run-term": `pnpm test`, then
+/// `false`, then `sleep 30`, which does not end). The drawer has a tab for them, read-only and
+/// busy while one runs; shown, it has each command under a `$` line and a failed one's exit,
+/// its text area says it is read-only, and a band says why and what to do instead. What is
+/// typed there goes nowhere: xterm.js gives nothing to send (the page and the app would drop
+/// it besides, and the hub refuses it), and the screen stays as the agent left it.
+#[test]
+fn an_agents_commands_show_in_its_read_only_tab_and_keys_go_nowhere() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        new_chat(d)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "chat", "until": "const i = document.getElementById('input'); \
+                return i && i.getBoundingClientRect().height > 0 ? true : null;",
+                "timeout_ms": WAIT_MS}),
+        )?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "run-term"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        open_drawer(d)?;
+
+        // Its tab: read-only, busy with its last command, which has not ended.
+        let until = "const b = document.querySelector('#tabs [role=tab][data-read-only=true]'); \
+             return b && b.querySelector('.dot.run') && b.textContent.includes('sleep 30') \
+               ? b.textContent : null;";
+        let tab = d
+            .call(
+                "island.wait_for",
+                json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+            )
+            .map_err(|e| {
+                let seen = in_term(d, TABS_JS).unwrap_or_default();
+                format!("waiting for the agent's read-only tab: {e}; the tabs: {seen}")
+            })?;
+        let said = tab["text"].as_str().unwrap_or_default();
+        assert!(
+            said.ends_with(" · sleep 30, salt okunur, çalışıyor"),
+            "{said:?}"
+        );
+        // Its chat's avatar, as the rail's: the initials of the chat's name, beside the lock.
+        assert_eq!(
+            in_term(
+                d,
+                "const b = document.querySelector('#tabs [role=tab][data-read-only=true]'); \
+                 return [b.querySelector('.av').textContent, b.querySelector('.av').getAttribute('aria-hidden'), \
+                   !!b.querySelector('svg.lock')];",
+            )?,
+            json!(["S1", "true", true])
+        );
+        in_term(
+            d,
+            "document.querySelector('#tabs [role=tab][data-read-only=true]').click(); return true;",
+        )?;
+        shows(d, "$ pnpm test")?;
+        let text = shows(d, "[exit 1]")?;
+        let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+        for want in ["$ pnpm test", "3 passed", "$ false", "boom", "[exit 1]"] {
+            assert!(lines.contains(&want), "{want:?} in {lines:?}");
+        }
+        let ro = in_term(
+            d,
+            "const t = window.faustianTerm.term; return [t.textarea.getAttribute('aria-readonly'), \
+               t.options.disableStdin, document.getElementById('ro').hidden, \
+               document.getElementById('ro').getAttribute('role'), \
+               document.getElementById('ro-text').textContent, \
+               t._core.coreService.isCursorHidden];",
+        )?;
+        let band = format!(
+            "Ajanın terminali · salt okunur. Komutları ajan kendisi çalıştırıyor; kendi işin için \
+             yeni terminal aç ({}).",
+            on_os("⌃⇧`", "Ctrl+Shift+`")
+        );
+        assert_eq!(ro, json!(["true", true, false, "note", band, true]));
+        look(d, &dir, "term-20-agent.png", true)?;
+
+        // Typed there: nothing goes out, nothing shows.
+        in_term(
+            d,
+            &format!(
+                "window.__sent = []; {TYPE_JS} text('echo yok'); key('x', 'KeyX', 88); enter(); return true;"
+            ),
+        )?;
+        assert_eq!(in_term(d, "return window.__sent;")?, json!([]));
+        let after = in_term(d, TEXT_JS)?;
+        assert!(
+            !after.as_str().unwrap_or_default().contains("yok"),
+            "{after}"
+        );
         Ok(())
     });
 }
