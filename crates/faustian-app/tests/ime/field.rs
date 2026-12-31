@@ -18,8 +18,6 @@
 
 use super::driven;
 #[cfg(target_os = "linux")]
-use super::plan::Key;
-#[cfg(target_os = "linux")]
 use super::xkeys::Keyboard;
 use serde_json::Value;
 use std::io::BufRead as _;
@@ -119,13 +117,6 @@ impl Field {
             })?
             .map_err(|e| e.to_string())?;
         serde_json::from_str(&l).map_err(|e| format!("{l}: {e}"))
-    }
-
-    /// What it holds now: a Pause typed, and its mark (it is emptied then).
-    #[cfg(target_os = "linux")]
-    pub fn mark(&mut self, kb: &Keyboard) -> Result<Value, String> {
-        kb.press(Key::Pause)?;
-        self.line()
     }
 
     /// Its key downs so far.
