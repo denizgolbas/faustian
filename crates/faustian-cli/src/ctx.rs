@@ -10,6 +10,7 @@ use faustian_proto::Role;
 use serde_json::Value;
 use std::io::IsTerminal;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The link's `hello.client.name`.
@@ -40,6 +41,14 @@ pub struct Global {
     pub chat: Option<String>,
     /// `FAUSTIAN_CHAT_TOKEN`, else `FAUSTIAN_TOKEN` (alias `FAUSTIAN_MCP_TOKEN`).
     pub token: Option<String>,
+}
+
+static DEFAULT_ROOT_FORBIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// For tests: from now on, a command of this process that would use the default data root
+/// (the user's real one) panics instead. Every test names a temp root.
+pub fn forbid_default_root() {
+    DEFAULT_ROOT_FORBIDDEN.store(true, Ordering::SeqCst);
 }
 
 /// An environment variable, unless empty.
@@ -80,7 +89,11 @@ impl Global {
             no_color: on("no-color"),
             machine: s("machine").filter(|v| !v.is_empty()),
             host: s("host").filter(|v| !v.is_empty()),
-            home: s("home").filter(|v| !v.is_empty()).map(PathBuf::from),
+            // (`FAUSTIAN_HOME` of the process comes through clap; `env` may give it too.)
+            home: s("home")
+                .filter(|v| !v.is_empty())
+                .or_else(|| env("FAUSTIAN_HOME"))
+                .map(PathBuf::from),
             socket: s("socket").filter(|v| !v.is_empty()).map(PathBuf::from),
             timeout: s("timeout").map(|v| seconds("timeout", &v)).transpose()?,
             launch: on("launch"),
@@ -99,14 +112,21 @@ impl Global {
         })
     }
 
-    /// The data root: `--home`, `FAUSTIAN_HOME` (clap gives both as `home`), else the
-    /// Preview root in the home folder.
+    /// The data root: `--home`, else `FAUSTIAN_HOME`, else the default root the app and
+    /// faustiand use (`Root::from_env`: `~/.faustian-preview`). A test that gets this far with
+    /// neither panics ([`forbid_default_root`]).
     pub fn root(&self) -> Result<Root, CliError> {
         match &self.home {
             Some(h) => Ok(Root::from_flag(h)),
-            None => Root::from_env().ok_or_else(|| {
-                CliError::failed("no home folder; pass --home or set FAUSTIAN_HOME")
-            }),
+            None => {
+                assert!(
+                    !DEFAULT_ROOT_FORBIDDEN.load(Ordering::SeqCst),
+                    "a test reached the default data root (the user's own): give it --home or FAUSTIAN_HOME"
+                );
+                Root::from_env().ok_or_else(|| {
+                    CliError::failed("no home folder; pass --home or set FAUSTIAN_HOME")
+                })
+            }
         }
     }
 

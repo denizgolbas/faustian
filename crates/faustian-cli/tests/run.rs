@@ -55,6 +55,7 @@ impl Run {
 }
 
 fn run_env(args: &[&str], env: &[(&str, &str)], tty: bool) -> Run {
+    faustian_cli::ctx::forbid_default_root();
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("R");
     let mut argv = vec![
@@ -117,6 +118,7 @@ fn version_answers_without_a_hub() {
     assert_eq!(v["schema"], 1);
     assert_eq!(v["hub"]["running"], false);
     for args in [&["--version"][..], &["-v"]] {
+        faustian_cli::ctx::forbid_default_root();
         let mut argv = vec!["faustian".to_string()];
         argv.extend(args.iter().map(|s| s.to_string()));
         let o = Buf::default();
@@ -343,7 +345,10 @@ fn a_closed_stdout_ends_with_exit_0() {
         &["version", "--json"],
     ] {
         for room in [0, 10] {
-            let mut argv = vec!["faustian".to_string()];
+            faustian_cli::ctx::forbid_default_root();
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().join("R").display().to_string();
+            let mut argv = vec!["faustian".to_string(), "--home".into(), home];
             argv.extend(args.iter().map(|s| s.to_string()));
             let e = Buf::default();
             let code = run_io(
@@ -356,4 +361,51 @@ fn a_closed_stdout_ends_with_exit_0() {
             assert_eq!((code, e.text()), (0, String::new()), "{args:?} {room}");
         }
     }
+}
+
+/// The guard every test here runs under: a command that would reach the default data root (the
+/// user's real one) panics, so a test that forgot its temp root fails instead of reading it.
+#[test]
+fn a_test_without_its_own_root_fails() {
+    faustian_cli::ctx::forbid_default_root();
+    for args in [&["hub", "status"][..], &["version"], &["status"]] {
+        let mut argv = vec!["faustian".to_string()];
+        argv.extend(args.iter().map(|s| s.to_string()));
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_io(
+                argv,
+                &|_| None,
+                false,
+                Box::new(io::sink()),
+                Box::new(io::sink()),
+            )
+        }));
+        let why = ran.expect_err("the default root was used");
+        let why = why
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| why.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        assert!(why.contains("default data root"), "{args:?}: {why}");
+    }
+    // FAUSTIAN_HOME given by the environment is a root of its own.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("R").display().to_string();
+    let env = move |k: &str| (k == "FAUSTIAN_HOME").then(|| home.clone());
+    let o = Buf::default();
+    let code = run_io(
+        vec![
+            "faustian".into(),
+            "hub".into(),
+            "status".into(),
+            "--json".into(),
+        ],
+        &env,
+        false,
+        Box::new(o.clone()),
+        Box::new(io::sink()),
+    );
+    assert_eq!(code, 3);
+    let v: Value = serde_json::from_str(o.text().trim()).unwrap();
+    assert_eq!(v["root"], dir.path().join("R").display().to_string());
 }

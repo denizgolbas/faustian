@@ -30,6 +30,8 @@ fn cmd(home: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> Command {
     for v in VARS {
         c.env_remove(v);
     }
+    // Every run has a temp data root; a test's own FAUSTIAN_HOME below replaces it.
+    c.env("FAUSTIAN_HOME", home.join("R"));
     for (k, v) in env {
         c.env(k, v);
     }
@@ -181,7 +183,7 @@ fn head_1_in_a_shell() {
         .arg(r#"{ "$0" schema --ops; echo "exit=$?" >&2; } | head -1"#)
         .arg(env!("CARGO_BIN_EXE_faustian"))
         .env("HOME", dir.path())
-        .env_remove("FAUSTIAN_HOME")
+        .env("FAUSTIAN_HOME", dir.path().join("R"))
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&sh.stdout), "{\n");
