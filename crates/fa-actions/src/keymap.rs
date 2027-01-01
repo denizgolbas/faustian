@@ -137,7 +137,7 @@ pub fn chord_canonical(text: &str) -> Option<String> {
 fn vscode_key(key: &str) -> Option<String> {
     let named = match key {
         "enter" | "escape" | "tab" | "space" | "backspace" | "delete" | "up" | "down" | "left"
-        | "right" | "home" | "end" | "pageup" | "pagedown" => key,
+        | "right" | "home" | "end" | "pageup" | "pagedown" | "insert" => key,
         "esc" => "escape",
         _ => "",
     };

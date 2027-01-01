@@ -30,6 +30,7 @@ mod gen_ts;
 mod golden;
 mod grants;
 mod ir;
+mod keymap;
 mod ledger;
 mod tokens;
 mod vir;
@@ -55,9 +56,10 @@ fn main() -> ExitCode {
         ["bridge"] => run_bridge(false),
         ["bridge", "--check"] => run_bridge(true),
         ["feed", rest @ ..] => feed::main(rest),
+        ["keymap", rest @ ..] => keymap::main(&repo(), rest),
         _ => {
             eprintln!(
-                "usage: cargo xtask schema [--check [--no-golden]] | cargo xtask tokens [--check] | cargo xtask bridge [--check] | cargo xtask feed …"
+                "usage: cargo xtask schema [--check [--no-golden]] | cargo xtask tokens [--check] | cargo xtask bridge [--check] | cargo xtask feed … | cargo xtask keymap --vscode <dir>"
             );
             ExitCode::from(2)
         }

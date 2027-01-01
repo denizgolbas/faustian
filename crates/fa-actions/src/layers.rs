@@ -344,6 +344,26 @@ impl Coverage {
     }
 }
 
+/// `keys/vscode-map.toml`: VS Code command → our action.
+pub const VSCODE_MAP: &str = include_str!("../keys/vscode-map.toml");
+
+/// VS Code's default key bindings for the mapped commands on `os`, generated from the
+/// MIT-licensed microsoft/vscode sources by `cargo xtask keymap` (see the file's header).
+pub fn vscode_base(os: Os) -> &'static str {
+    match os {
+        Os::Mac => include_str!("../keys/vscode-base-mac.json"),
+        Os::Win => include_str!("../keys/vscode-base-win.json"),
+        Os::Linux => include_str!("../keys/vscode-base-linux.json"),
+    }
+}
+
+/// The three layers on `os`: the generated VS Code base, Faustian's own key table
+/// (`faustian`, in s1-focus's `keys/*.json` form) and the user's keymap.json, if any.
+pub fn defaults(faustian: &str, user: Option<&str>, os: Os) -> Result<(Keymap, Coverage), String> {
+    let t = Translation::parse(VSCODE_MAP)?;
+    build(vscode_base(os), &t, faustian, user, os)
+}
+
 /// The key map for `os`: the base (VS Code's defaults, translated), the Faustian table and the
 /// user's file, in that order; with the coverage of the two VS Code-form layers.
 pub fn build(
