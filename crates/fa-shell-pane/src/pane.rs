@@ -88,6 +88,9 @@ pub enum App {
     Split,
     /// The new agent dialog opened.
     Dialog,
+    /// The page asked for the command bar ([`crate::state::Ask::Palette`]): the window runs the
+    /// key table's `palette.open` for it, with this `prefix`, as for ⌘K or ⌘⇧P.
+    Palette(Option<String>),
     /// "Giriş yap" was pressed for this account: the dialog shows how to sign it in (the hub's
     /// command, to copy into a terminal; the app starts nothing itself). The window may report
     /// it, and sends `ShellIn::Accounts` when the accounts should be read again.
@@ -2135,6 +2138,7 @@ impl ShellPane {
                 _ => vec![],
             },
             Ask::PaneSplit => vec![Out::App(App::Split)],
+            Ask::Palette(prefix) => vec![Out::App(App::Palette(prefix))],
             Ask::ProjectCommit => {
                 let pj = &self.shell.projects;
                 let Some(project) = pj.pick.clone().filter(|_| !pj.committing) else {

@@ -1722,6 +1722,20 @@ fn two_chats_side_by_side_are_laid_out_by_the_page_under_their_heads() {
         vec![]
     );
     assert_eq!(bar(&mut pane, json!({"op": "paneSplit"})), vec![App::Split]);
+    // v2's command bar (the page's ⌘⇧P/F1 "commands", its ⌘K): the key table's
+    // `palette.open`, for the window to run as the chord does.
+    let v2 = |pane: &mut ShellPane, msg: Value| -> Vec<App> {
+        let env = Envelope::event("shell.pageMsg", Some(json!({"page": "v2", "msg": msg})));
+        apps(&pane.on_page(&env)).into_iter().cloned().collect()
+    };
+    assert_eq!(
+        v2(&mut pane, json!({"type": "commandBar", "mode": "commands"})),
+        vec![App::Palette(Some(">".into()))]
+    );
+    assert_eq!(
+        v2(&mut pane, json!({"type": "commandBar"})),
+        vec![App::Palette(None)]
+    );
     // Three in a stack: the page has them; the one it does not show has no place.
     let s = state_of(&pane.panes(
         vec!["hub:3".into(), "hub:4".into(), "hub:5".into()],
