@@ -3754,6 +3754,65 @@ pub struct DockerContainersArgs {
     pub all: Option<bool>,
 }
 
+/// `docker.containers` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DockerContainersData {
+    pub containers: Vec<DockerContainersDataContainers>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DockerContainersDataContainersHealth {
+    #[serde(rename = "healthy")]
+    Healthy,
+    #[serde(rename = "unhealthy")]
+    Unhealthy,
+    #[serde(rename = "starting")]
+    Starting,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl DockerContainersDataContainersHealth {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DockerContainersDataContainersHealth::Healthy => "healthy",
+            DockerContainersDataContainersHealth::Unhealthy => "unhealthy",
+            DockerContainersDataContainersHealth::Starting => "starting",
+            DockerContainersDataContainersHealth::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DockerContainersDataContainers {
+    /// The start of its id (12 characters).
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    /// running, exited, paused, restarting, created, dead, as the engine says.
+    pub state: String,
+    /// The engine's own words (Up 2 hours (healthy), Exited (137) 3 hours ago).
+    pub status: String,
+    /// Only for a container with a health check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<DockerContainersDataContainersHealth>,
+    /// An exited container's code.
+    #[serde(rename = "exitCode")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
+    /// Its published ports as public→private/protocol (8080→80/tcp), each once.
+    pub ports: Vec<String>,
+    /// Its compose project, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Its compose service, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+}
+
 /// `docker.inspect` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DockerInspectArgs {
@@ -7929,12 +7988,12 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::None("app and MCP only in v2 (docker/ops.js)"),
-        description: "Containers with their state, health, exit code and ports.",
+        description: "Containers with their state, health, exit code and ports. In v3 (xxn13c) the hub reads them with the engine's own program: docker ps --all --no-trunc --format '{{json .}}' (--all left out when all is false), with docker, or podman where there is no docker, found as terminals' programs are; docker's and podman's words are read into one row, as v2's. It reaches the engine the hub's environment names (DOCKER_HOST, the current docker context). It only reads. A refusal carries detail {code, args}: docker_not_found {} (REFUSED: neither docker nor podman is installed); docker_failed {error} (REFUSED: the program failed or gave no answer in 15 s, as when the engine is not running; error: its first line of error).",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "Only this compose project's." },
             ArgInfo { name: "all", kind: "boolean", required: false, cli: false, description: "Stopped ones too (true by default)." },
         ],
-        has_data: false,
+        has_data: true,
     },
     OpInfo {
         name: "docker.inspect",

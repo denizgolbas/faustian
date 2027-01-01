@@ -1906,6 +1906,18 @@ pub(super) fn limit_args(
     })
 }
 
+/// Neither docker nor podman is installed (`docker.*`).
+fn docker_not_found() -> HubError {
+    refused(
+        ErrorCode::Refused,
+        Notice::new(
+            "docker_not_found",
+            json!({}),
+            "neither docker nor podman is installed",
+        ),
+    )
+}
+
 /// Whether `s` is a plain container name or id (`docker.shell`): a letter or digit first, then
 /// letters, digits, `_`, `.` and `-` (a user may also have `:`, for its group), at most 128.
 fn docker_name(s: &str, user: bool) -> bool {
@@ -6030,6 +6042,7 @@ impl Handler for Hub {
             "accounts.update" => me.update_account(&args),
             "accounts.signIn" => me.sign_in_account(conn, &args),
             "docker.shell" => me.docker_shell(conn, &args),
+            "docker.containers" => return Self::docker_containers(conn, call.id, &args),
             "accounts.remove" => me.remove_account(&args),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
@@ -6841,6 +6854,35 @@ impl Hub {
         Ok(answer)
     }
 
+    /// `docker.containers {project?, all?}` (xxn13c): the containers, as the engine's own `ps`
+    /// says them ([`crate::docker::containers`]), read off the hub's threads: `{containers:
+    /// [{id, name, image, state, status, health?, exitCode?, ports, project?, service?}]}`.
+    /// Only reads. No engine: `docker_not_found`; one that failed (not running, say):
+    /// `docker_failed {error}`.
+    fn docker_containers(conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let all = args.get("all").and_then(Value::as_bool).unwrap_or(true);
+        let project = args
+            .get("project")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            let answer = match crate::docker::containers(all, project.as_deref()).await {
+                Ok(list) => Ok(json!({"containers": list})),
+                Err(crate::docker::PsError::NoEngine) => Err(docker_not_found()),
+                Err(crate::docker::PsError::Failed(error)) => Err(refused(
+                    ErrorCode::Refused,
+                    Notice::new(
+                        "docker_failed",
+                        json!({"error": error}),
+                        format!("the containers could not be read: {error}"),
+                    ),
+                )),
+            };
+            conn.reply(id, answer);
+        });
+    }
+
     /// `docker.shell {container, user?, cols, rows}` (HUB-34, xxn13c): a shell in a running
     /// container in a terminal of the hub ([`crate::term::Terms::open_docker`]), with docker, or
     /// podman where there is no docker (v2's `docker/service.js` `terminalCommand`). Only the
@@ -6867,15 +6909,8 @@ impl Hub {
             }
         };
         let size = crate::term::size_arg(args)?;
-        let Some(program) = agent::which("docker").or_else(|| agent::which("podman")) else {
-            return Err(refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "docker_not_found",
-                    json!({}),
-                    "neither docker nor podman is installed",
-                ),
-            ));
+        let Some(program) = crate::docker::engine() else {
+            return Err(docker_not_found());
         };
         self.terms.open_docker(
             program.to_string_lossy().into_owned(),

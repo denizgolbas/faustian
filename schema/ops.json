@@ -7586,7 +7586,7 @@
       "cli": {
         "none": "app and MCP only in v2 (docker/ops.js)"
       },
-      "description": "Containers with their state, health, exit code and ports.",
+      "description": "Containers with their state, health, exit code and ports. In v3 (xxn13c) the hub reads them with the engine's own program: docker ps --all --no-trunc --format '{{json .}}' (--all left out when all is false), with docker, or podman where there is no docker, found as terminals' programs are; docker's and podman's words are read into one row, as v2's. It reaches the engine the hub's environment names (DOCKER_HOST, the current docker context). It only reads. A refusal carries detail {code, args}: docker_not_found {} (REFUSED: neither docker nor podman is installed); docker_failed {error} (REFUSED: the program failed or gave no answer in 15 s, as when the engine is not running; error: its first line of error).",
       "args": {
         "type": "object",
         "properties": {
@@ -7601,6 +7601,90 @@
           }
         },
         "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "containers": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 12,
+                  "description": "The start of its id (12 characters)."
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                "image": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "state": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "running, exited, paused, restarting, created, dead, as the engine says."
+                },
+                "status": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The engine's own words (Up 2 hours (healthy), Exited (137) 3 hours ago)."
+                },
+                "health": {
+                  "type": "string",
+                  "enum": [
+                    "healthy",
+                    "unhealthy",
+                    "starting"
+                  ],
+                  "x-open-enum": true,
+                  "maxLength": 20,
+                  "description": "Only for a container with a health check."
+                },
+                "exitCode": {
+                  "type": "integer",
+                  "description": "An exited container's code."
+                },
+                "ports": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "description": "Its published ports as public→private/protocol (8080→80/tcp), each once."
+                },
+                "project": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "description": "Its compose project, when it has one."
+                },
+                "service": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "description": "Its compose service, when it has one."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "image",
+                "state",
+                "status",
+                "ports"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "containers"
+        ],
         "additionalProperties": false
       }
     },

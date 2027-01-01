@@ -20,7 +20,10 @@
 //!
 //! As `docker` or `podman` it stands in for the container engine's program (`docker.shell`): it
 //! writes `engine-seen.txt` in the temporary root (its name, then its arguments, one per line),
-//! says "in the container" and ends with code 0.
+//! says "in the container" and ends with code 0. Asked `ps`, it says its containers instead, one
+//! JSON object per line in that engine's own words (docker's: two, one of them stopped, left
+//! out without `--all`; podman's: one), or, with `engine-fails` in the temporary root, fails as
+//! an engine that is not running does.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -44,6 +47,21 @@ fn main() {
             .collect();
         std::fs::write(root.join("engine-seen.txt"), seen.join("\n") + "\n")
             .expect("engine-seen.txt");
+        if seen.get(1).map(String::as_str) == Some("ps") {
+            if root.join("engine-fails").exists() {
+                eprintln!(
+                    "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+                );
+                std::process::exit(1);
+            }
+            let all = seen.iter().any(|a| a == "--all");
+            for (running, line) in containers(&name) {
+                if running || all {
+                    println!("{line}");
+                }
+            }
+            return;
+        }
         println!("in the container");
         return;
     }
@@ -95,4 +113,25 @@ fn main() {
         return;
     }
     let _ = std::io::stdin().read_to_end(&mut Vec::new());
+}
+
+/// The stand-in engine's containers, as `ps --format '{{json .}}'` says them: whether each runs,
+/// and its line.
+fn containers(engine: &str) -> Vec<(bool, &'static str)> {
+    if engine == "podman" {
+        return vec![(
+            true,
+            r#"{"Id":"5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d","Image":"docker.io/library/nginx:latest","Names":["site-web-1"],"Labels":{"com.docker.compose.project":"site","com.docker.compose.service":"web"},"Ports":[{"host_ip":"","container_port":80,"host_port":8080,"range":1,"protocol":"tcp"}],"State":"running","Status":"Up 5 minutes","ExitCode":0,"Exited":false}"#,
+        )];
+    }
+    vec![
+        (
+            true,
+            r#"{"Command":"\"docker-entrypoint.s…\"","CreatedAt":"2027-01-01 10:00:00 +0300 +03","ID":"3f2a9c1b4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a","Image":"postgres:16","Labels":"com.docker.compose.project=shop,com.docker.compose.service=db,com.docker.compose.oneoff=False","Names":"shop-db-1","Ports":"0.0.0.0:5432->5432/tcp, :::5432->5432/tcp, 9187/tcp","State":"running","Status":"Up 2 hours (healthy)"}"#,
+        ),
+        (
+            false,
+            r#"{"Command":"\"sh\"","CreatedAt":"2027-01-01 09:00:00 +0300 +03","ID":"9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b","Image":"busybox","Labels":"","Names":"old-job","Ports":"","State":"exited","Status":"Exited (137) 3 hours ago"}"#,
+        ),
+    ]
 }
