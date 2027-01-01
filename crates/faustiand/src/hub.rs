@@ -1991,7 +1991,9 @@ impl Hub {
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             terms: {
-                let (me, me_too) = (me.clone(), me.clone());
+                let (me, me_too, me_signed) = (me.clone(), me.clone(), me.clone());
+                // A sign-in's end is seen on the terminal's own thread.
+                let rt = tokio::runtime::Handle::try_current().ok();
                 crate::term::Terms::new(
                     faustian_agent::program_path(),
                     faustian_link::discover::home_from_env(),
@@ -2008,6 +2010,12 @@ impl Hub {
                         }
                     }),
                 )
+                .on_signed_in(Arc::new(move |account| {
+                    if let (Some(hub), Some(rt)) = (me_signed.upgrade(), rt.as_ref()) {
+                        let account = account.to_string();
+                        rt.spawn(async move { hub.signed_in_in_terminal(account).await });
+                    }
+                }))
             },
             owner: Mutex::default(),
             saving: Mutex::new(()),
@@ -6730,7 +6738,9 @@ impl Hub {
     /// `accounts.signIn {id, cols, rows}`: the account card's "Giriş yap" (plan/05-deep §6.3).
     /// Claude Code with the account's folder (`CLAUDE_CONFIG_DIR`) in a terminal of the hub
     /// (purpose `signin`), which the app shows in the card; the folder's watch sees the sign-in
-    /// and `accounts.changed` says it. Only the proven window opens one
+    /// and `accounts.changed` says it. When its program ends with code 0 by itself the account
+    /// is read again at once, and a Claude account's agent asked who it is signed in as
+    /// ([`Hub::signed_in_in_terminal`]): the folder may not show the sign-in. Only the proven window opens one
     /// (`proven_window_only`). An account's sign-in terminal still running is given again.
     fn sign_in_account(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         proven_window(conn, "accounts.signIn")?;

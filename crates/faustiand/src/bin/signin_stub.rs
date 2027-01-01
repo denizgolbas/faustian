@@ -1,17 +1,22 @@
 //! `faustian-signin-stub`: a test stand-in for an agent's sign-in program. The tests copy it into
 //! a temporary folder of programs under a tool's program name (`codex`, `gemini`, `grok`,
-//! `opencode`, `agy`), where the hub's program search finds it; no real tool, account or home is
-//! used.
+//! `opencode`, `agy`, `claude`), where the hub's program search finds it; no real tool, account
+//! or home is used.
 //!
 //! What it does, as the name it was started as:
 //! - its folder is the one the tool's variable names (`CODEX_HOME`, `GEMINI_CLI_HOME`,
-//!   `GROK_HOME`, `XDG_DATA_HOME`; none for `agy`). A folder outside the test's temporary root
+//!   `GROK_HOME`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`; none for `agy`). A folder outside the test's temporary root
 //!   (the folder above its own) fails it (code 3): it never writes in a real home;
 //! - it writes `stub-seen.txt` there (for `agy`, in the temporary root): its arguments, one per
 //!   line, after `args:`, and `var:` with the variable's value;
 //! - it writes the tool's sign-in file there, empty (`auth.json`, `.gemini/oauth_creds.json`,
 //!   `opencode/auth.json`), as a sign-in would;
 //! - it says "signed in" and waits for its input to end, as a sign-in left open does.
+//!
+//! As `claude` it signs in in a way the folder's `.claude.json` does not show (as a key the
+//! system keeps is not shown there): it writes `settings.json` with an `apiKeyHelper`, which the
+//! stand-in agent (`faustian-acp-stub`) takes as an API key, and ends at once with code 0, as
+//! Claude Code left after its sign-in does.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -35,6 +40,7 @@ fn main() {
         "gemini" => (Some("GEMINI_CLI_HOME"), Some(".gemini/oauth_creds.json")),
         "opencode" => (Some("XDG_DATA_HOME"), Some("opencode/auth.json")),
         "agy" => (None, None),
+        "claude" => (Some("CLAUDE_CONFIG_DIR"), None),
         other => {
             eprintln!("faustian-signin-stub: no tool {other:?}");
             std::process::exit(2);
@@ -70,5 +76,10 @@ fn main() {
         std::fs::write(path, "").expect("its sign-in file");
     }
     println!("signed in");
+    if name == "claude" {
+        let key = r#"{"apiKeyHelper": "echo stub-key"}"#;
+        std::fs::write(folder.join("settings.json"), key).expect("settings.json");
+        return;
+    }
     let _ = std::io::stdin().read_to_end(&mut Vec::new());
 }

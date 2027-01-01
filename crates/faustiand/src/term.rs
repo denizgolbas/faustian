@@ -18,8 +18,10 @@
 //! - A terminal whose program runs keeps the hub: it does not stop when idle with no window
 //!   ([`Terms::running`]), so closing the app does not end the user's shells.
 //! - A terminal's input and output are never written to the hub's log.
-//! - `accounts.signIn` opens an account's sign-in terminal ([`Terms::open_sign_in`]): Claude
-//!   Code with the account's folder, purpose `signin`, its account in `term.list`.
+//! - `accounts.signIn` opens an account's sign-in terminal ([`Terms::open_sign_in`]): the tool's
+//!   sign-in with the account's folder, purpose `signin`, its account in `term.list`. When its
+//!   program ends with code 0 by itself, the hub reads the account again
+//!   ([`Terms::on_signed_in`]).
 //! - A `term.list` row says whether another program is in the terminal's foreground than its
 //!   own (`busy`: a shell running `vim` is, one at its prompt is not) and that program's name
 //!   (`program`), read when it is asked ([`Terminal::foreground`]: on Windows, a process the
@@ -214,6 +216,9 @@ pub struct Terms {
     ended: Arc<dyn Fn() + Send + Sync>,
     /// Called when the list changed ([`Terms::rows`] differs), never under this one's lock.
     changed: Arc<dyn Fn() + Send + Sync>,
+    /// Called with the account when a sign-in terminal's program ended well by itself (code 0,
+    /// not closed): the hub reads the account again ([`Terms::on_signed_in`]).
+    signed_in: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 impl Terms {
@@ -229,7 +234,15 @@ impl Terms {
             home,
             ended,
             changed,
+            signed_in: Arc::new(|_| {}),
         }
+    }
+
+    /// What is called with the account when a sign-in terminal's program ends with code 0 by
+    /// itself (not closed, no signal): the tool says it signed in.
+    pub fn on_signed_in(mut self, f: Arc<dyn Fn(&str) + Send + Sync>) -> Terms {
+        self.signed_in = f;
+        self
     }
 
     /// Terminals whose program still runs: they keep the hub (it does not stop when idle, nor on
@@ -471,6 +484,16 @@ impl Terms {
             ended();
             changed();
         });
+        if o.purpose == "signin"
+            && let Some(account) = o.account.clone()
+        {
+            let signed_in = self.signed_in.clone();
+            terminal.on_exit_with(move |exit| {
+                if exit.code == 0 && !exit.closed && exit.signal.is_none() {
+                    signed_in(&account);
+                }
+            });
+        }
         Ok(terminal)
     }
 

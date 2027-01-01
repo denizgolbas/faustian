@@ -6,6 +6,7 @@
 //! the stand-in agent: no real `claude`, no key read.
 
 mod guard;
+mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -210,6 +211,85 @@ async fn a_renewal_that_does_not_open_in_time_leaves_the_account_as_it_was() {
         renewals(&app).await["claude"]["tries"],
         1,
         "not tried again within half an hour"
+    );
+    app.call_raw("hub.stop", json!({})).await.unwrap();
+}
+
+/// "Giriş yap" that ends well (xxn13c, HUB-34: exit 0, the account read again): a Claude account
+/// its agent refused as signed out is signed in in a terminal of the hub (`accounts.signIn`) in
+/// a way its folder does not show (an API key here; a key the system keeps is another). Once the
+/// sign-in's program ends by itself with code 0, the hub opens its agent's session at once, though
+/// it tried the account minutes ago, and the account is signed in as the agent says. The
+/// sign-in's program is the sign-in stand-in as `claude`, which ends at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sign_in_that_ends_well_has_the_account_read_again_at_once() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let programs = dir.path().join("programs");
+    std::fs::create_dir_all(&programs).unwrap();
+    let claude = if cfg!(windows) { "claude.exe" } else { "claude" };
+    std::fs::copy(
+        env!("CARGO_BIN_EXE_faustian-signin-stub"),
+        programs.join(claude),
+    )
+    .unwrap();
+    // Claude Code has been run with it, and it is not signed in: its agent refuses a session.
+    account(
+        root.path(),
+        "claude",
+        Some(json!({"hasCompletedOnboarding": true})),
+    );
+    let mut o = opts(&root, "faustian-app", Some(Role::Ui), None);
+    o.starter.program = o
+        .starter
+        .program
+        .take()
+        .map(|p| p.env("FAUSTIAN_TEST_PROGRAM_DIRS", &programs));
+    let app = HubClient::connect(window::proven(o)).await.unwrap();
+    app.call_raw("accounts.list", json!({})).await.unwrap();
+    let done = renewals_done(&app).await;
+    assert_eq!(
+        (&done["claude"]["tries"], &done["claude"]["renewed"]),
+        (&json!(1), &json!(false)),
+        "{done}"
+    );
+    let out = row(&app, "claude").await;
+    assert_eq!(out["signedIn"], false, "{out}");
+
+    let r = app
+        .call_raw(
+            "accounts.signIn",
+            json!({"id": "claude", "cols": 80, "rows": 24}),
+        )
+        .await
+        .unwrap();
+    assert!(r["term"].is_string(), "{r}");
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    let mut last = Value::Null;
+    let signed = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            last = row(&app, "claude").await;
+            if last["signedIn"] == true {
+                return last.clone();
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!("the account stays signed out after its sign-in ended with code 0: {last}")
+    });
+    assert_eq!(
+        signed["auth"],
+        json!({"kind": "api_key", "label": "Anthropic API key"}),
+        "{signed}"
+    );
+    assert!(signed.get("signIn").is_none(), "{signed}");
+    let done = renewals_done(&app).await;
+    assert_eq!(
+        (&done["claude"]["tries"], &done["claude"]["renewed"]),
+        (&json!(2), &json!(true)),
+        "{done}"
     );
     app.call_raw("hub.stop", json!({})).await.unwrap();
 }
