@@ -240,3 +240,6 @@ watchdog:
 wbs1te-spike:
 - spikes/wbs1te/**
 - ".github/workflows/wbs1te-spike.yml"
+design-shots:
+- design/**
+- ".github/workflows/design-shots.yml"
