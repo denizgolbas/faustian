@@ -545,12 +545,14 @@ const COPY_UP_TO: usize = 1024;
 fn move_text(from: &mut Rope, range: std::ops::Range<usize>, to: &mut Rope, at: usize) {
     if range.len() <= COPY_UP_TO {
         let text: String = from.chunks_in_range(range.clone()).collect();
-        to.replace(at..at, &text);
+        to.replace(at..at, &text)
+            .expect("a run moves to a char boundary of the other text");
     } else {
         let mut rope = to.slice(0..at);
         rope.append(from.slice(range.clone()));
         rope.append(to.slice(at..to.len()));
         *to = rope;
     }
-    from.replace(range, "");
+    from.replace(range, "")
+        .expect("a run is a whole run of chars of its text");
 }

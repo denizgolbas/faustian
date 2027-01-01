@@ -7,7 +7,7 @@
 
 use proptest::prelude::*;
 
-use crate::{Bias, CHUNK_MAX, OffsetUtf16, Point, PointUtf16, Rope, TextSummary};
+use crate::{Bias, CHUNK_MAX, OffsetUtf16, Point, PointUtf16, RangeError, Rope, TextSummary};
 
 /// 10,000 cases per proptest (ED-S4-02); `PROPTEST_CASES` overrides it for quick local runs.
 fn cases() -> u32 {
@@ -409,10 +409,85 @@ proptest! {
             let m = Model::new(&model_text);
             let (x, y) = (m.clip_left(a % (m.len() + 1)), m.clip_left(b % (m.len() + 1)));
             let range = x.min(y)..x.max(y);
-            rope.replace(range.clone(), &insert);
+            rope.replace(range.clone(), &insert).unwrap();
             model_text.replace_range(range, &insert);
             check_all(&rope, &Model::new(&model_text), &samples);
         }
+    }
+
+    /// ED-M1-01: ranges as a caller might get them wrong (past the end, far past it, reversed,
+    /// inside a char) never panic.
+    ///
+    /// - Reads clip: `clip_range` follows the rule in the crate docs (checked on the model), and
+    ///   each read gives with the raw range what it gives with the clipped one, which is the
+    ///   model's text there.
+    /// - Writes refuse: `replace` with a wrong range returns the model's reason and leaves the
+    ///   rope as it was; with a right one it edits as `String::replace_range` does.
+    #[test]
+    fn raw_ranges_never_panic_reads_clip_and_writes_refuse(
+        text in text_strategy(80),
+        chunk_max in chunk_max_strategy(),
+        ranges in prop::collection::vec((any::<usize>(), any::<usize>(), text_strategy(4)), 1..6),
+    ) {
+        let mut rope = build(&text, chunk_max);
+        let mut model_text = text;
+        for (a, b, insert) in ranges {
+            let m = Model::new(&model_text);
+            let len = m.len();
+            // Mostly near the text; one in eight ends anywhere up to `usize::MAX`.
+            let (a, b) = (a % (len + 8), if b % 8 == 0 { b } else { b % (len + 8) });
+            let start = m.clip_offset(a, Bias::Left);
+            let want = if b <= a { start..start } else { start..m.clip_offset(b, Bias::Right) };
+            prop_assert_eq!(rope.clip_range(a..b), want.clone());
+
+            // Reads: the raw range reads as the clipped one, and that is the model's text.
+            let piece = &model_text[want.clone()];
+            prop_assert_eq!(rope.slice(a..b), rope.slice(want.clone()));
+            prop_assert_eq!(rope.slice(a..b).to_string(), piece);
+            prop_assert!(rope.chunks_in_range(a..b).eq(rope.chunks_in_range(want.clone())));
+            prop_assert_eq!(rope.chunks_in_range(a..b).collect::<String>(), piece);
+            prop_assert!(rope
+                .reversed_chunks_in_range(a..b)
+                .eq(rope.reversed_chunks_in_range(want.clone())));
+            let mut back: Vec<&str> = rope.reversed_chunks_in_range(a..b).collect();
+            back.reverse();
+            prop_assert_eq!(back.concat(), piece);
+            // Bytes keep mid-char bounds; only the end of the text and the order are enforced.
+            let byte_end = b.min(len);
+            let bytes = &model_text.as_bytes()[a.min(byte_end)..byte_end];
+            prop_assert!(rope.bytes_in_range(a..b).eq(bytes.iter().copied()));
+            prop_assert!(rope.chars_at(a).eq(model_text[start..].chars()));
+            prop_assert!(rope.reversed_chars_at(a).eq(model_text[..start].chars().rev()));
+
+            // Writes: refused with the model's reason and no change, or done as `str` does.
+            let why = if a > b {
+                Some(RangeError::Reversed { start: a, end: b })
+            } else if b > len {
+                Some(RangeError::PastEnd { end: b, len })
+            } else if !m.boundary[a] {
+                Some(RangeError::InsideChar { offset: a })
+            } else if !m.boundary[b] {
+                Some(RangeError::InsideChar { offset: b })
+            } else {
+                None
+            };
+            let before = rope.clone();
+            let before_chunks = rope.chunk_count();
+            match why {
+                Some(why) => {
+                    prop_assert_eq!(rope.check_range(a..b), Err(why));
+                    prop_assert_eq!(rope.replace(a..b, &insert), Err(why));
+                    prop_assert_eq!(&rope, &before);
+                    prop_assert_eq!(rope.chunk_count(), before_chunks);
+                }
+                None => {
+                    prop_assert_eq!(rope.replace(a..b, &insert), Ok(()));
+                    model_text.replace_range(a..b, &insert);
+                }
+            }
+            prop_assert_eq!(rope.to_string(), model_text.clone());
+        }
+        check_structure(&rope, &Model::new(&model_text));
     }
 
     /// `TextSummary` += is associative: summing the pieces of any split gives the summary of the whole.

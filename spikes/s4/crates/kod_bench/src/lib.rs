@@ -335,7 +335,9 @@ impl Runner for RopeInsert {
         let at = self
             .rope
             .clip_offset(self.rng.below(self.rope.len() + 1), Bias::Left);
-        self.rope.replace(at..at, INSERTED[i % INSERTED.len()]);
+        self.rope
+            .replace(at..at, INSERTED[i % INSERTED.len()])
+            .expect("`at` is clipped to a char boundary");
     }
 }
 
@@ -606,7 +608,8 @@ impl Runner for TsReparse {
             kod_syntax::apply_edit(&mut self.rope, at..at, "x")
         } else {
             kod_syntax::apply_edit(&mut self.rope, at..at + 1, "")
-        };
+        }
+        .expect("the spots are ASCII char boundaries and each \"x\" is taken out again");
         self.tree.edit(&edit);
         self.tree = full_parse(&mut self.parser, &self.rope, Some(&self.tree));
     }
