@@ -80,7 +80,9 @@ Karar sahibin.
 ## G0 kararı
 
 - **Tarih:** 1 Ocak 2027.
-- **Karar: devam.** Sahip kararı koordinatöre bıraktı. Madde pekyk9; gerekçe onun logunda.
+- **Karar: devam.** Sahip kararı koordinatöre bıraktı. Madde pekyk9 (kapandı); gerekçe onun logunda.
+- Açık dört kutu ve macOS insan oturumu **cfurxf** maddesine koşul olarak taşındı. Yapım onları beklemez; G1'den
+  önce kapanırlar. Aşağıdaki kanıtlar cfurxf'in kutuları içindir.
 - Kapı metni plan/00 §5'te. pekyk9'un dört kutusu açıktı. Her birinin kanıtı aşağıda. Kanıtı eksik olan parça
   "G0 sonrası koşul" olarak listede.
 - S1'in Windows koşulu jncu5t kapandı (#1295). Yukarıdaki "Öneri" ve "Sahibin yapacakları" bölümleri onu hâlâ
@@ -157,7 +159,7 @@ Sınırlar:
 
 ### G0 sonrası koşullar
 
-Hiçbiri yapımı durdurmuyor. Her biri yapım sırasında kapanır.
+Hiçbiri yapımı durdurmuyor. Her biri G1'den önce kapanır; hepsi cfurxf'in kutularına bağlı.
 
 1. **macOS insan oturumu (S1):** `spikes/y78ybh/SAHIP-OTURUMU.md`. Sonuçlar `spikes/y78ybh/RAPOR.md`'ye ve bu
    dosyaya işlenir.
