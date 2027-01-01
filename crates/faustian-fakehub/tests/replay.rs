@@ -1,0 +1,79 @@
+//! The fake hub answers faustian-link's real client with its recorded frames, over both framings.
+
+use faustian_fakehub::{FakeHub, Script, temp_address};
+use faustian_link::{ConnectOpts, Link, LinkError, Target};
+use faustian_proto::{ErrorCode, Framing};
+use serde_json::json;
+
+const SCRIPT: &str = r#"
+// A comment, then the frames.
+{"call": {"op": "hub.status"}, "result": {"ok": true, "data": {"protocol": 4, "state": "ready"}}}
+{"call": {"op": "chat.read", "args": {"chat": "nope"}}, "result": {"ok": false, "code": "NOT_FOUND", "error": "no chat named nope", "detail": {"what": "chat"}}}
+{"call": {"op": "chat.read"}, "result": {"ok": true, "data": {"chat": "w1:c1"}}}
+{"call": {"op": "limits.set"}, "result": {"ok": false, "code": "RATE_LIMITED", "error": "slow down", "retryAfterMs": 250}}
+{"call": {"op": "test.drain"}, "bye": {"code": "DRAINING", "error": "upgrading"}}
+"#;
+
+fn opts(hub: &FakeHub, framing: Framing) -> ConnectOpts {
+    let target = if cfg!(windows) {
+        Target::Pipe(hub.address().to_string())
+    } else {
+        Target::Socket(hub.address().into())
+    };
+    let mut o = ConnectOpts::new(target, "fakehub-test");
+    o.framing = framing;
+    o
+}
+
+#[test]
+fn it_replays_results_errors_and_byes() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = FakeHub::start(Script::parse(SCRIPT).unwrap(), temp_address(dir.path())).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for framing in [Framing::Ndjson, Framing::Framed] {
+        rt.block_on(async {
+            let link = Link::connect(opts(&hub, framing)).await.unwrap();
+            let d = link.call_raw("hub.status", json!({}), None).await.unwrap();
+            assert_eq!(d, json!({"protocol": 4, "state": "ready"}));
+            // The first line whose args are in the call.
+            let d = link
+                .call_raw("chat.read", json!({"chat": "w1:c1", "last": 3}), None)
+                .await
+                .unwrap();
+            assert_eq!(d["chat"], "w1:c1");
+            let e = link
+                .call_raw("chat.read", json!({"chat": "nope"}), None)
+                .await
+                .unwrap_err();
+            assert_eq!((e.code(), e.word().as_str(), e.exit()), (Some(ErrorCode::NotFound), "no-chat", 4));
+            let e = link.call_raw("limits.set", json!({}), None).await.unwrap_err();
+            assert!(matches!(e, LinkError::Hub { retry_after_ms: Some(250), .. }), "{e:?}");
+            // A call no line answers: UNKNOWN_OP, not a hang.
+            let e = link.call_raw("nope.op", json!({}), None).await.unwrap_err();
+            assert_eq!(e.code(), Some(ErrorCode::UnknownOp));
+            // A recorded bye ends the connection.
+            let e = link.call_raw("test.drain", json!({}), None).await.unwrap_err();
+            assert_eq!(e.exit(), 3, "{e:?}");
+        });
+    }
+    let ops: Vec<String> = hub.calls().iter().map(|c| c["op"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ops.iter().filter(|o| *o == "hub.status").count(), 2);
+    assert_eq!(hub.calls()[1]["args"], json!({"chat": "w1:c1", "last": 3}));
+}
+
+#[test]
+fn a_script_must_be_frames_the_protocol_reads() {
+    for bad in [
+        r#"{"call": {"op": "x"}}"#,
+        r#"{"call": {"op": "x"}, "result": {"ok": "yes"}}"#,
+        r#"{"call": {"op": "x"}, "result": {"ok": false, "code": 5}}"#,
+        r#"{"call": {"op": "x"}, "bye": {"code": "DRAINING"}, "result": {"ok": true}}"#,
+        r#"{"call": {"op": "x", "argz": {}}, "result": {"ok": true}}"#,
+        "not json",
+    ] {
+        assert!(Script::parse(bad).is_err(), "{bad}");
+    }
+}

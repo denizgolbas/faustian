@@ -24,4 +24,6 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", features = ["rt", "time"] }
 
 [dev-dependencies]
+faustian-fakehub = { path = "../faustian-fakehub" }
 tempfile = "3"
+trycmd = "1.2.1"

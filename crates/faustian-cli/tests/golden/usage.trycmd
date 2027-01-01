@@ -1,0 +1,151 @@
+# Usage errors: exit 2, a document on stdout with --json
+
+```console
+$ faustian chat lisst
+? 2
+error: unrecognized subcommand 'lisst'
+
+  tip: a similar subcommand exists: 'list'
+
+Usage: faustian chat [OPTIONS] [COMMAND]
+
+For more information, try '--help'.
+
+```
+
+```console
+$ faustian chat lisst --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"unrecognized subcommand 'lisst'","exit":2}}
+
+```
+
+```console
+$ faustian status --nope
+? 2
+error: unexpected argument '--nope' found
+
+Usage: faustian status [OPTIONS]
+
+For more information, try '--help'.
+
+```
+
+```console
+$ faustian status --nope --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"unexpected argument '--nope' found","exit":2}}
+
+```
+
+```console
+$ faustian chat send --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"the following required arguments were not provided: <CHAT>","exit":2}}
+
+```
+
+```console
+$ faustian chat send x y --on-permission maybe --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"invalid value 'maybe' for '--on-permission <VALUE>'","exit":2}}
+
+```
+
+```console
+$ faustian --json-version 2 status
+? 2
+faustian: --json-version 2: this faustian writes schema version 1 only
+
+```
+
+```console
+$ faustian --json-version 2 status --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--json-version 2: this faustian writes schema version 1 only","exit":2}}
+
+```
+
+```console
+$ faustian --fields , status --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--fields /",/": name fields as a,b.c","exit":2}}
+
+```
+
+```console
+$ faustian --timeout soon status --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--timeout /"soon/": give seconds","exit":2}}
+
+```
+
+```console
+$ faustian -H tcp://box status --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"-H /"tcp://box/": give unix:///path, npipe:////./pipe/name or ssh://[user@]host[:port]","exit":2}}
+
+```
+
+```console
+$ faustian -m box call whoami --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"-m: whoami does not act on another computer","exit":2}}
+
+```
+
+```console
+$ faustian -m box call whoami
+? 2
+faustian: -m: whoami does not act on another computer
+
+```
+
+```console
+$ faustian call hub.status --args '[1]' --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--args: give a JSON object","exit":2}}
+
+```
+
+```console
+$ faustian call hub.status --args '{' --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--args: not JSON: EOF while parsing an object at line 1 column 1","exit":2}}
+
+```
+
+```console
+$ faustian call --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"the following required arguments were not provided: <OP>","exit":2}}
+
+```
+
+```console
+$ faustian schema --ops --items --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"give one of: a command, --ops, --events, --items","exit":2}}
+
+```
+
+```console
+$ faustian help nope
+? 2
+faustian: no command `faustian nope`; `faustian help --all` lists them
+
+```
+
+```console
+$ faustian help nope --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"no command `faustian nope`; `faustian help --all` lists them","exit":2}}
+
+```
+
+```console
+$ faustian item add --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"the following required arguments were not provided: <TITLE>","exit":2}}
+
+```

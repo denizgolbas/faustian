@@ -1,0 +1,2539 @@
+# Help text (not a contract; here so a change is seen)
+
+```console
+$ faustian
+Faustian from a terminal: chats, cards, jobs, projects, devices and the hub
+
+Usage: faustian [OPTIONS] [COMMAND]
+
+Commands:
+  status      Whether the hub runs, and what it serves; exit 3 if not
+  whoami      Who this caller is to the hub: kind, grants, chat, computer
+  doctor      Check sockets, cookie, PATH, agent tools and more; exit 1 if any fails
+  events      Hub-wide events
+  call        Call one hub op as it is
+  schema      JSON Schemas: the CLI's output, the ops, events, chat items
+  version     The CLI's, hub's, protocol's and schema's versions, and the channel
+  help        Help for a command; --json gives the whole tree
+  usage       Token use from the usage log
+  open        Open files or folders in the app
+  completion  A shell completion script
+  bench       Run a benchmark scenario
+  chat        Chats: list, read, follow, send, start and stop
+  perm        Permission cards: list, wait, answer
+  agent       Agent tools and their adapters
+  account     Accounts and their use
+  project     Projects
+  item        A project's work items
+  plan        An item's plan
+  review      Items and change sets waiting for review
+  changes     What agents changed: see, accept, reject
+  job         Scheduled jobs
+  run         Job runs
+  browser     The agent browser's pages
+  preview     The app's preview pane
+  device      Simulators, emulators and their runs
+  docker      Docker engines, projects and containers
+  computer    Paired computers
+  phone       Paired phones
+  mcp         The MCP server and outside MCP clients
+  settings    Settings
+  update      Updates
+  daemon      faustiand: start, stop, logs, service
+  hub         The hub's life-cycle files, read without connecting
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+Text output may change in any release; scripts use --json (plan/11 §4.2).
+
+```
+
+```console
+$ faustian --help
+Faustian from a terminal: chats, cards, jobs, projects, devices and the hub
+
+Usage: faustian [OPTIONS] [COMMAND]
+
+Commands:
+  status      Whether the hub runs, and what it serves; exit 3 if not
+  whoami      Who this caller is to the hub: kind, grants, chat, computer
+  doctor      Check sockets, cookie, PATH, agent tools and more; exit 1 if any fails
+  events      Hub-wide events
+  call        Call one hub op as it is
+  schema      JSON Schemas: the CLI's output, the ops, events, chat items
+  version     The CLI's, hub's, protocol's and schema's versions, and the channel
+  help        Help for a command; --json gives the whole tree
+  usage       Token use from the usage log
+  open        Open files or folders in the app
+  completion  A shell completion script
+  bench       Run a benchmark scenario
+  chat        Chats: list, read, follow, send, start and stop
+  perm        Permission cards: list, wait, answer
+  agent       Agent tools and their adapters
+  account     Accounts and their use
+  project     Projects
+  item        A project's work items
+  plan        An item's plan
+  review      Items and change sets waiting for review
+  changes     What agents changed: see, accept, reject
+  job         Scheduled jobs
+  run         Job runs
+  browser     The agent browser's pages
+  preview     The app's preview pane
+  device      Simulators, emulators and their runs
+  docker      Docker engines, projects and containers
+  computer    Paired computers
+  phone       Paired phones
+  mcp         The MCP server and outside MCP clients
+  settings    Settings
+  update      Updates
+  daemon      faustiand: start, stop, logs, service
+  hub         The hub's life-cycle files, read without connecting
+
+Options:
+      --json                One JSON document per command (JSON Lines for streams) [env: FAUSTIAN_JSON]
+      --json-version <N>    Pin the output schema's major [env: FAUSTIAN_JSON_VERSION]
+      --fields <A,B.C>      With --json: keep only these fields of each list item
+  -q, --quiet               No notes on stderr; data only
+      --color               Colour even when stdout is not a terminal
+      --no-color            No colour (also NO_COLOR)
+  -m, --machine <C>         Act on a paired computer through this hub [env: FAUSTIAN_MACHINE]
+  -H, --host <URL>          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port] [env: FAUSTIAN_HOST]
+      --home <DIR>          Data root (default ~/.faustian-preview) [env: FAUSTIAN_HOME]
+      --socket <PATH>       Override only the hub's socket [env: FAUSTIAN_SOCKET]
+      --timeout <S>         Deadline for the command, waits included (seconds) [env: FAUSTIAN_TIMEOUT]
+      --launch              Start the app window if needed [env: FAUSTIAN_LAUNCH]
+      --launch-timeout <S>  How long --launch waits (default 30)
+      --no-start            Never start faustiand [env: FAUSTIAN_NO_START]
+  -y, --yes                 Confirm in a script
+  -v, --verbose...          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+      --version             Print the version
+  -h, --help                Print help
+
+Text output may change in any release; scripts use --json (plan/11 §4.2).
+
+```
+
+```console
+$ faustian help
+Faustian from a terminal: chats, cards, jobs, projects, devices and the hub
+
+Usage: faustian [OPTIONS] [COMMAND]
+
+Commands:
+  status      Whether the hub runs, and what it serves; exit 3 if not
+  whoami      Who this caller is to the hub: kind, grants, chat, computer
+  doctor      Check sockets, cookie, PATH, agent tools and more; exit 1 if any fails
+  events      Hub-wide events
+  call        Call one hub op as it is
+  schema      JSON Schemas: the CLI's output, the ops, events, chat items
+  version     The CLI's, hub's, protocol's and schema's versions, and the channel
+  help        Help for a command; --json gives the whole tree
+  usage       Token use from the usage log
+  open        Open files or folders in the app
+  completion  A shell completion script
+  bench       Run a benchmark scenario
+  chat        Chats: list, read, follow, send, start and stop
+  perm        Permission cards: list, wait, answer
+  agent       Agent tools and their adapters
+  account     Accounts and their use
+  project     Projects
+  item        A project's work items
+  plan        An item's plan
+  review      Items and change sets waiting for review
+  changes     What agents changed: see, accept, reject
+  job         Scheduled jobs
+  run         Job runs
+  browser     The agent browser's pages
+  preview     The app's preview pane
+  device      Simulators, emulators and their runs
+  docker      Docker engines, projects and containers
+  computer    Paired computers
+  phone       Paired phones
+  mcp         The MCP server and outside MCP clients
+  settings    Settings
+  update      Updates
+  daemon      faustiand: start, stop, logs, service
+  hub         The hub's life-cycle files, read without connecting
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+Text output may change in any release; scripts use --json (plan/11 §4.2).
+
+```
+
+```console
+$ faustian help --all
+  faustian status                    Whether the hub runs, and what it serves; exit 3 if not
+· faustian whoami                    Who this caller is to the hub: kind, grants, chat, computer
+· faustian doctor                    Check sockets, cookie, PATH, agent tools and more; exit 1 if any fails
+· faustian events                    Hub-wide events
+  faustian call                      Call one hub op as it is
+  faustian schema                    JSON Schemas: the CLI's output, the ops, events, chat items
+  faustian version                   The CLI's, hub's, protocol's and schema's versions, and the channel
+  faustian help                      Help for a command; --json gives the whole tree
+· faustian usage                     Token use from the usage log
+· faustian open                      Open files or folders in the app
+· faustian completion                A shell completion script
+· faustian bench                     Run a benchmark scenario
+· faustian chat list                 Chats, with their state
+· faustian chat show                 A chat's messages and steps
+· faustian chat follow               Follow a chat as it goes
+· faustian chat send                 Send a message (`-` reads it from stdin)
+· faustian chat wait                 Wait until a chat is idle or replied
+· faustian chat stop                 Stop a chat's turn
+· faustian chat start                Start an agent in a new chat
+· faustian chat close                Close a chat (--yes if it is at work)
+· faustian chat rename               Rename a chat
+· faustian chat history              Closed chats
+· faustian chat resume               Open a closed chat again
+· faustian chat export               Write a chat to a file
+· faustian chat reveal               Show a chat in the app's window
+· faustian chat flag                 Star or mark a chat
+· faustian chat forget               Delete a closed chat from the history
+· faustian chat body                 One item's full text
+· faustian chat link                 Link two chats
+· faustian chat handover             Hand a chat over to another account
+· faustian chat mode                 A chat's mode; with a value, set it
+· faustian chat model                A chat's model; with a value, set it
+· faustian chat effort               A chat's effort; with a value, set it
+· faustian chat auto-approve         Turn a chat's auto-approval on or off
+· faustian perm list                 Open permission cards
+· faustian perm allow                Allow a chat's card
+· faustian perm reject               Reject a chat's card
+· faustian perm decide               Answer a card with one of its options
+· faustian perm wait                 Wait for the first open card
+· faustian perm watch                Watch cards and answer them here
+· faustian agent list                Agent tools: installed, version, adapter
+· faustian agent doctor              Check an agent tool
+· faustian agent install             Install an agent tool's adapter
+· faustian agent update              Update adapters
+· faustian account list              Accounts, with their use
+· faustian account show              One account
+· faustian account add               Add an account
+· faustian account remove            Remove an account
+· faustian account rename            Rename an account
+· faustian account group             Move an account to a group
+· faustian account login             Sign an account in
+· faustian account logout            Sign an account out
+· faustian project list              Projects
+· faustian project show              A project's overview
+· faustian project create            Make a folder a project
+· faustian project commit            Commit a project's item files
+· faustian item list                 A project's items
+· faustian item show                 One item
+· faustian item create               Add an item
+· faustian item edit                 Edit an item
+· faustian item move                 Move an item
+· faustian item delete               Delete an item
+· faustian item accept               Accept an item
+· faustian item reopen               Reopen an item
+· faustian item drop                 Drop an item
+· faustian item start                Start an item's agent
+· faustian item continue             Continue an item's agent
+· faustian item answer               Answer an item's question
+· faustian plan start                Start an item's plan
+· faustian plan accept               Accept a plan
+· faustian plan discard              Discard a plan
+· faustian plan versions             A plan's versions
+· faustian plan save                 Save a plan
+· faustian plan drop                 Drop a plan
+· faustian review list               Items and change sets waiting for review
+· faustian review start              Start reviewing an item
+· faustian review submit             Submit a review
+· faustian changes list              Change sets
+· faustian changes show              A change set's files and hunks
+· faustian changes diff              A change set as a unified diff
+· faustian changes accept            Accept changes
+· faustian changes reject            Reject changes
+· faustian changes ask               Ask the agent about a hunk
+· faustian changes watch             Watch change sets
+· faustian job list                  Jobs
+· faustian job show                  One job
+· faustian job pause                 Pause a job
+· faustian job resume                Resume a job
+· faustian job run                   Run a job now; with --wait, exit with its outcome
+· faustian job new                   Add a job
+· faustian job edit                  Edit a job
+· faustian job rm                    Remove a job
+· faustian run list                  Job runs
+· faustian run show                  One run
+· faustian run cancel                Cancel a run
+· faustian run wait                  Wait for a run to end
+· faustian browser pages             The agent browser's pages
+· faustian browser open              Open a page
+· faustian browser read              Read a page
+· faustian browser screenshot        A page's picture
+· faustian browser click             Click on a page
+· faustian browser type              Type on a page
+· faustian browser navigate          Go to a URL
+· faustian browser close             Close a page
+· faustian browser release           Take a page back from its agent
+· faustian preview open              Open a URL or file in the preview
+· faustian preview reload            Reload the preview
+· faustian preview close             Close the preview
+· faustian preview screenshot        The preview's picture
+· faustian device list               Simulators and emulators
+· faustian device runtimes           Installed runtimes
+· faustian device boot               Boot a device
+· faustian device shutdown           Shut a device down
+· faustian device erase              Erase a device
+· faustian device delete             Delete a device
+· faustian device create             Create a device
+· faustian device screenshot         A device's picture
+· faustian device tap                Tap
+· faustian device swipe              Swipe
+· faustian device text               Type text
+· faustian device key                Press a key
+· faustian device home               Go home
+· faustian device open-url           Open a URL
+· faustian device push               Send a push notification
+· faustian device location           Set the location
+· faustian device appearance         Light or dark
+· faustian device status-bar         Override the status bar
+· faustian device privacy            Privacy permissions
+· faustian device record             Record the screen
+· faustian device apps               Installed apps
+· faustian device install            Install an app
+· faustian device launch             Launch an app
+· faustian device terminate          Stop an app
+· faustian device uninstall          Uninstall an app
+· faustian device run configs        A folder's run configurations
+· faustian device run start          Build and run on a device
+· faustian device run list           Device runs
+· faustian device run status         A run's status
+· faustian device run stop           Stop a run
+· faustian device run reload         Reload a run
+· faustian device run logs           A run's log; -f follows it
+· faustian docker engines            Docker engines
+· faustian docker projects           Compose projects
+· faustian docker ps                 Containers
+· faustian docker images             Images
+· faustian docker volumes            Volumes
+· faustian docker networks           Networks
+· faustian docker inspect            Inspect a container
+· faustian docker logs               A container's log
+· faustian docker stats              Resource use
+· faustian docker start              Start a container
+· faustian docker stop               Stop a container
+· faustian docker restart            Restart a container
+· faustian docker pause              Pause a container
+· faustian docker unpause            Unpause a container
+· faustian docker up                 Start a compose project
+· faustian docker down               Stop a compose project (asks a person)
+· faustian docker rm                 Remove a container, image or volume (asks a person)
+· faustian docker kill               Kill a container (asks a person)
+· faustian docker prune              Prune (asks a person)
+· faustian docker shell              A shell in a container
+· faustian computer list             Paired computers
+· faustian computer accept           Let another computer pair with this one
+· faustian computer add              Pair with another computer
+· faustian computer grants           What a computer may do here
+· faustian computer revoke           Unpair a computer
+· faustian computer rename           Rename a computer
+· faustian computer access           Let computers reach this one
+· faustian phone pair                Pair a phone
+· faustian phone list                Paired phones
+· faustian phone revoke              Unpair a phone
+· faustian phone rename              Rename a phone
+· faustian phone access              Let phones reach this computer
+· faustian phone address             Where phones reach this computer
+· faustian mcp serve                 The MCP server on stdio
+· faustian mcp config                An MCP client's config snippet
+· faustian mcp clients list          Outside MCP clients
+· faustian mcp clients add           Add an outside MCP client (prints its token once)
+· faustian mcp clients remove        Remove an outside MCP client
+· faustian mcp clients grants        An outside MCP client's grants
+· faustian settings list             Settings
+· faustian settings get              One setting
+· faustian settings set              Set a setting (the value is read as JSON, else as text)
+· faustian settings unset            Unset a setting
+· faustian settings edit             Edit the settings file
+· faustian settings schema           The settings' schema
+· faustian settings export           Write settings to a file
+· faustian settings import           Read settings from a file or another editor
+· faustian update status             Update state
+· faustian update check              Look for an update
+· faustian update apply              Download and stage an update
+· faustian update channel            The update channel
+· faustian daemon start              Start faustiand in the background
+· faustian daemon run                Run faustiand in the foreground, or around a command
+· faustian daemon stop               Stop faustiand
+· faustian daemon restart            Stop and start faustiand
+· faustian daemon status             faustiand's state
+· faustian daemon logs               The hub's log
+· faustian daemon service install    Start faustiand at login
+· faustian daemon service uninstall  Stop starting faustiand at login
+· faustian daemon tick               Run due jobs (the OS alarm calls it)
+· faustian daemon dial-stdio         The far side of `-H ssh://…`
+  faustian hub status                The hub's state from hub.json, without connecting; exit 3 if not running
+
+· not in this build yet (it says not-available, exit 1)
+
+```
+
+```console
+$ faustian help --agents
+faustian for agents
+
+  Use --json: every command prints one JSON document ({"v":1,"type":…,"ok":…}), a
+  stream prints one per line, and an error with --json is a document on stdout too.
+  `faustian help --json` is the whole tree; `faustian schema` the documents' JSON Schema.
+
+  Exit codes: 0 ok, 1 failed, 2 usage, 3 not running, 4 not found, 5 not allowed,
+  6 permission, 7 skipped, 8 offline, 9 no window, 10 protocol, 11 conflict, 12 limit,
+  13 auth, 124 timeout, 130 interrupted.
+
+  Inside a Faustian chat, FAUSTIAN_CHAT and FAUSTIAN_CHAT_TOKEN are set: commands act as
+  that chat, with its grants. -m COMPUTER acts on a paired computer; -y confirms.
+
+```
+
+```console
+$ faustian help chat
+Chats: list, read, follow, send, start and stop
+
+Usage: faustian chat [OPTIONS] [COMMAND]
+
+Commands:
+  list          Chats, with their state
+  show          A chat's messages and steps
+  follow        Follow a chat as it goes
+  send          Send a message (`-` reads it from stdin)
+  wait          Wait until a chat is idle or replied
+  stop          Stop a chat's turn
+  start         Start an agent in a new chat
+  close         Close a chat (--yes if it is at work)
+  rename        Rename a chat
+  history       Closed chats
+  resume        Open a closed chat again
+  export        Write a chat to a file
+  reveal        Show a chat in the app's window
+  flag          Star or mark a chat
+  forget        Delete a closed chat from the history
+  body          One item's full text
+  link          Link two chats
+  handover      Hand a chat over to another account
+  mode          A chat's mode; with a value, set it
+  model         A chat's model; with a value, set it
+  effort        A chat's effort; with a value, set it
+  auto-approve  Turn a chat's auto-approval on or off
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help perm
+Permission cards: list, wait, answer
+
+Usage: faustian perm [OPTIONS] [COMMAND]
+
+Commands:
+  list    Open permission cards
+  allow   Allow a chat's card
+  reject  Reject a chat's card
+  decide  Answer a card with one of its options
+  wait    Wait for the first open card
+  watch   Watch cards and answer them here
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help agent
+Agent tools and their adapters
+
+Usage: faustian agent [OPTIONS] [COMMAND]
+
+Commands:
+  list     Agent tools: installed, version, adapter
+  doctor   Check an agent tool
+  install  Install an agent tool's adapter
+  update   Update adapters
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help account
+Accounts and their use
+
+Usage: faustian account [OPTIONS] [COMMAND]
+
+Commands:
+  list    Accounts, with their use
+  show    One account
+  add     Add an account
+  remove  Remove an account
+  rename  Rename an account
+  group   Move an account to a group
+  login   Sign an account in
+  logout  Sign an account out
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help project
+Projects
+
+Usage: faustian project [OPTIONS] [COMMAND]
+
+Commands:
+  list    Projects
+  show    A project's overview
+  create  Make a folder a project
+  commit  Commit a project's item files
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help item
+A project's work items
+
+Usage: faustian item [OPTIONS] [COMMAND]
+
+Commands:
+  list      A project's items
+  show      One item
+  create    Add an item
+  edit      Edit an item
+  move      Move an item
+  delete    Delete an item
+  accept    Accept an item
+  reopen    Reopen an item
+  drop      Drop an item
+  start     Start an item's agent
+  continue  Continue an item's agent
+  answer    Answer an item's question
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help plan
+An item's plan
+
+Usage: faustian plan [OPTIONS] [COMMAND]
+
+Commands:
+  start     Start an item's plan
+  accept    Accept a plan
+  discard   Discard a plan
+  versions  A plan's versions
+  save      Save a plan
+  drop      Drop a plan
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help review
+Items and change sets waiting for review
+
+Usage: faustian review [OPTIONS] [COMMAND]
+
+Commands:
+  list    Items and change sets waiting for review
+  start   Start reviewing an item
+  submit  Submit a review
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help changes
+What agents changed: see, accept, reject
+
+Usage: faustian changes [OPTIONS] [COMMAND]
+
+Commands:
+  list    Change sets
+  show    A change set's files and hunks
+  diff    A change set as a unified diff
+  accept  Accept changes
+  reject  Reject changes
+  ask     Ask the agent about a hunk
+  watch   Watch change sets
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help job
+Scheduled jobs
+
+Usage: faustian job [OPTIONS] [COMMAND]
+
+Commands:
+  list    Jobs
+  show    One job
+  pause   Pause a job
+  resume  Resume a job
+  run     Run a job now; with --wait, exit with its outcome
+  new     Add a job
+  edit    Edit a job
+  rm      Remove a job
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help run
+Job runs
+
+Usage: faustian run [OPTIONS] [COMMAND]
+
+Commands:
+  list    Job runs
+  show    One run
+  cancel  Cancel a run
+  wait    Wait for a run to end
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help browser
+The agent browser's pages
+
+Usage: faustian browser [OPTIONS] [COMMAND]
+
+Commands:
+  pages       The agent browser's pages
+  open        Open a page
+  read        Read a page
+  screenshot  A page's picture
+  click       Click on a page
+  type        Type on a page
+  navigate    Go to a URL
+  close       Close a page
+  release     Take a page back from its agent
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help preview
+The app's preview pane
+
+Usage: faustian preview [OPTIONS] [COMMAND]
+
+Commands:
+  open        Open a URL or file in the preview
+  reload      Reload the preview
+  close       Close the preview
+  screenshot  The preview's picture
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help device
+Simulators, emulators and their runs
+
+Usage: faustian device [OPTIONS] [COMMAND]
+
+Commands:
+  list        Simulators and emulators
+  runtimes    Installed runtimes
+  boot        Boot a device
+  shutdown    Shut a device down
+  erase       Erase a device
+  delete      Delete a device
+  create      Create a device
+  screenshot  A device's picture
+  tap         Tap
+  swipe       Swipe
+  text        Type text
+  key         Press a key
+  home        Go home
+  open-url    Open a URL
+  push        Send a push notification
+  location    Set the location
+  appearance  Light or dark
+  status-bar  Override the status bar
+  privacy     Privacy permissions
+  record      Record the screen
+  apps        Installed apps
+  install     Install an app
+  launch      Launch an app
+  terminate   Stop an app
+  uninstall   Uninstall an app
+  run         
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help docker
+Docker engines, projects and containers
+
+Usage: faustian docker [OPTIONS] [COMMAND]
+
+Commands:
+  engines   Docker engines
+  projects  Compose projects
+  ps        Containers
+  images    Images
+  volumes   Volumes
+  networks  Networks
+  inspect   Inspect a container
+  logs      A container's log
+  stats     Resource use
+  start     Start a container
+  stop      Stop a container
+  restart   Restart a container
+  pause     Pause a container
+  unpause   Unpause a container
+  up        Start a compose project
+  down      Stop a compose project (asks a person)
+  rm        Remove a container, image or volume (asks a person)
+  kill      Kill a container (asks a person)
+  prune     Prune (asks a person)
+  shell     A shell in a container
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help phone
+Paired phones
+
+Usage: faustian phone [OPTIONS] [COMMAND]
+
+Commands:
+  pair     Pair a phone
+  list     Paired phones
+  revoke   Unpair a phone
+  rename   Rename a phone
+  access   Let phones reach this computer
+  address  Where phones reach this computer
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help mcp
+The MCP server and outside MCP clients
+
+Usage: faustian mcp [OPTIONS] [COMMAND]
+
+Commands:
+  serve    The MCP server on stdio
+  config   An MCP client's config snippet
+  clients  
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help settings
+Settings
+
+Usage: faustian settings [OPTIONS] [COMMAND]
+
+Commands:
+  list    Settings
+  get     One setting
+  set     Set a setting (the value is read as JSON, else as text)
+  unset   Unset a setting
+  edit    Edit the settings file
+  schema  The settings' schema
+  export  Write settings to a file
+  import  Read settings from a file or another editor
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help update
+Updates
+
+Usage: faustian update [OPTIONS] [COMMAND]
+
+Commands:
+  status   Update state
+  check    Look for an update
+  apply    Download and stage an update
+  channel  The update channel
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help daemon
+faustiand: start, stop, logs, service
+
+Usage: faustian daemon [OPTIONS] [COMMAND]
+
+Commands:
+  start       Start faustiand in the background
+  run         Run faustiand in the foreground, or around a command
+  stop        Stop faustiand
+  restart     Stop and start faustiand
+  status      faustiand's state
+  logs        The hub's log
+  service     
+  tick        Run due jobs (the OS alarm calls it)
+  dial-stdio  The far side of `-H ssh://…`
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help hub
+The hub's life-cycle files, read without connecting
+
+Usage: faustian hub [OPTIONS] [COMMAND]
+
+Commands:
+  status  The hub's state from hub.json, without connecting; exit 3 if not running
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian help computer
+Paired computers
+
+Usage: faustian computer [OPTIONS] [COMMAND]
+
+Commands:
+  list    Paired computers
+  accept  Let another computer pair with this one
+  add     Pair with another computer
+  grants  What a computer may do here
+  revoke  Unpair a computer
+  rename  Rename a computer
+  access  Let computers reach this one
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default ~/.faustian-preview)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```

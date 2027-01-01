@@ -1,0 +1,156 @@
+# call <op>: each op with a recorded answer
+
+```console
+$ faustian call agent.start --json
+{"v":1,"type":"call","ok":true,"op":"agent.start","data":{"anything":1}}
+
+```
+
+```console
+$ faustian call changes.decide --json
+{"v":1,"type":"call","ok":true,"op":"changes.decide","data":{"decided":[{"hunk":"01jg7k00000000000000000001:2:3","state":"rejected"}],"conflicts":[{"hunk":"01jg7k00000000000000000001:2:4","kind":"depends-on-later","dependsOn":["01jg7k00000000000000000001:2:5"]}],"filesWritten":["src/a.rs"],"noticesQueued":["w:c"],"dryRun":false}}
+
+```
+
+```console
+$ faustian call changes.diff --json
+{"v":1,"type":"call","ok":true,"op":"changes.diff","data":{"format":"json","files":[{"index":2,"path":"src/a.rs","kind":"modified","hunks":[{"id":"01jg7k00000000000000000001:2:3","state":"pending","before":{"start":40,"lines":3},"after":{"start":40,"lines":13},"added":12,"removed":2,"contentHash":"9f8e7d6c5b4a3921","beforeText":"a/n","afterText":"b/n"}]}]}}
+
+```
+
+```console
+$ faustian call changes.get --json
+{"v":1,"type":"call","ok":true,"op":"changes.get","data":{"v":1,"project":"/work/project","changeSets":[{"id":"01jg7k00000000000000000001","chat":"w:c","agent":"Recep","color":"#a78bfa","toolCall":"call-1","source":"acp-diff","said":"fix the login test","createdMs":1766600000000,"files":[{"index":2,"path":"src/a.rs","kind":"modified","hunks":[{"id":"01jg7k00000000000000000001:2:3","state":"pending","before":{"start":40,"lines":3},"after":{"start":40,"lines":13},"added":12,"removed":2,"contentHash":"9f8e7d6c5b4a3921","beforeText":"a/n","afterText":"b/n"}]}]}],"totals":{"pending":14,"conflicted":1,"stale":0}}}
+
+```
+
+```console
+$ faustian call changes.lease --json
+{"v":1,"type":"call","ok":true,"op":"changes.lease","data":{"lease":"l1","ttl":10,"chain":[{"v":1,"seq":2,"t":1798142401000,"type":"file.observed","cs":"01jg7k00000000000000000001","file":0,"path":"src/config.rs","before":"abababababababababababababababababababababababababababababababab","after":"a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2","kind":"modified","attribution":"exact","diffAlgo":"histogram-v1","eol":"lf","encoding":"utf-8"},{"v":1,"seq":3,"t":1798142401000,"type":"file.observed","cs":"01jg7k00000000000000000001","file":1,"path":"docs/ayarlar şğıİöü.md","before":"absent","after":"0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f","kind":"created","diffAlgo":"histogram-v1"}],"blobs":{"a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2":"text/n"}}}
+
+```
+
+```console
+$ faustian call changes.list --json
+{"v":1,"type":"call","ok":true,"op":"changes.list","data":{"v":1,"project":"/work/project","changeSets":[{"id":"01jg7k00000000000000000001","chat":"w:c","agent":"Recep","color":"#a78bfa","toolCall":"call-1","source":"acp-diff","said":"fix the login test","createdMs":1766600000000,"files":[{"index":2,"path":"src/a.rs","kind":"modified","hunks":[{"id":"01jg7k00000000000000000001:2:3","state":"pending","before":{"start":40,"lines":3},"after":{"start":40,"lines":13},"added":12,"removed":2,"contentHash":"9f8e7d6c5b4a3921","beforeText":"a/n","afterText":"b/n"}]}]}],"totals":{"pending":14,"conflicted":1,"stale":0}}}
+
+```
+
+```console
+$ faustian call changes.observe --json
+{"v":1,"type":"call","ok":true,"op":"changes.observe","data":{"cs":"01jg7k00000000000000000001","seq":26,"duplicate":false}}
+
+```
+
+```console
+$ faustian call changes.record.end --json
+{"v":1,"type":"call","ok":true,"op":"changes.record.end","data":{"cs":"01jg7k00000000000000000001","files":2}}
+
+```
+
+```console
+$ faustian call changes.watch --json
+{"v":1,"type":"call","ok":true,"op":"changes.watch","data":{"sub":"s1","seq":25}}
+
+```
+
+```console
+$ faustian call chat.body --json
+{"v":1,"type":"call","ok":true,"op":"chat.body","data":{"text":"whole output","total":12,"truncated":false}}
+
+```
+
+```console
+$ faustian call chat.page --json
+{"v":1,"type":"call","ok":true,"op":"chat.page","data":{"chat":"w:c","epoch":1,"seq":9,"total":0,"first":0,"items":[]}}
+
+```
+
+```console
+$ faustian call chat.read --json
+{"v":1,"type":"call","ok":true,"op":"chat.read","data":{"chat":"w:c","nickname":"Recep","state":"idle","items":[{"at":0,"kind":"user","text":"hi"},{"at":1,"kind":"tool","title":"Edit","changes":[{"path":"a","added":1,"removed":0}]}],"total":2,"nextBefore":null}}
+
+```
+
+```console
+$ faustian call chat.send --json
+{"v":1,"type":"call","ok":true,"op":"chat.send","data":{"chat":"w:c","nickname":"Recep","messageId":"m1","status":"queued"}}
+
+```
+
+```console
+$ faustian call chat.stop --json
+{"v":1,"type":"call","ok":true,"op":"chat.stop","data":{"chat":"w:c"}}
+
+```
+
+```console
+$ faustian call chat.subscribe --json
+{"v":1,"type":"call","ok":true,"op":"chat.subscribe","data":{"chat":"w:c","epoch":1,"seq":9,"total":1787,"first":1737,"items":[{"id":"id-user","n":1737,"rev":1,"time":1766600000000,"kind":"user","text":"hi"}],"nextBefore":1737,"meta":{"nickname":"Recep","state":"idle"},"openCards":[12],"form":"light","sub":"s1"}}
+
+```
+
+```console
+$ faustian call chat.unsubscribe --json
+{"v":1,"type":"call","ok":true,"op":"chat.unsubscribe","data":{"sub":"s1"}}
+
+```
+
+```console
+$ faustian call chats.list --json
+{"v":1,"type":"call","ok":true,"op":"chats.list","data":[{"key":"w:c","window":"w","nickname":"Recep","state":"idle","tool":"claude"}]}
+
+```
+
+```console
+$ faustian call editor.apply --json
+{"v":1,"type":"call","ok":true,"op":"editor.apply","data":{"applied":1,"conflicts":[{"index":1,"kind":"overlaps-unsaved-edit"}],"cs":"01jg7k00000000000000000001"}}
+
+```
+
+```console
+$ faustian call hub.status --json
+{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}}
+
+```
+
+```console
+$ faustian call permission.answer --json
+{"v":1,"type":"call","ok":true,"op":"permission.answer","data":{"chat":"w:c","decision":"allow"}}
+
+```
+
+```console
+$ faustian call hub.status
+{
+  "protocol": 4,
+  "version": "3.0.0-fake",
+  "pid": 4242,
+  "state": "ready",
+  "epoch": 7,
+  "chats": 2,
+  "clients": 1,
+  "working": 0,
+  "mcpPort": null
+}
+
+```
+
+```console
+$ faustian -m box call hub.status --json
+{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}}
+
+```
+
+```console
+$ faustian call no.such.op --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"unknown-op","message":"fakehub: no line answers no.such.op {}","exit":1}}
+
+```
+
+```console
+$ faustian call hub.status --args '{"x":1}' --json
+{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}}
+
+```
