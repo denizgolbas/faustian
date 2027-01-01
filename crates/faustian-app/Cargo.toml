@@ -110,6 +110,8 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "m
 objc2 = "0.6"
 
 [dev-dependencies]
+# `tests/skeleton_tree.rs`: the skeleton's accessibility tree on GPUI's headless test platform.
+gpui = { workspace = true, features = ["test-support"] }
 # `tests/look.rs` puts the islands' pictures together into one of the window.
 image = { version = "0.25", default-features = false, features = ["png"] }
 t01-driver = { path = "../t01-driver", features = ["runner"] }
@@ -117,10 +119,15 @@ t01-driver = { path = "../t01-driver", features = ["runner"] }
 sha2 = "0.11"
 tempfile = "3"
 
+# `examples/skeleton_probe.rs --self-probe`: the window's NSView, for NSAccessibility.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+raw-window-handle = "0.6"
+
 # `tests/focus_other.rs`: keys typed through the OS (`SendInput`) on a CI runner (UI-S1.7);
 # `tests/ime.rs`: the same keys on each input method's layout, and a RichEdit control in a window
 # of the test's own as the IME matrix's reference (UI-S1.8); the clipboard written and read, the
 # menus that open seen (a WinEvent hook) and their picture taken, for the clipboard cells.
+# `examples/skeleton_probe.rs --uia-live`: the COM UI Automation client (Com, Variant).
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
@@ -128,9 +135,11 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Gdi",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
+  "Win32_System_Com",
   "Win32_System_Memory",
   "Win32_System_Ole",
   "Win32_System_Threading",
+  "Win32_System_Variant",
   "Win32_UI_Accessibility",
   "Win32_UI_Input_Ime",
   "Win32_UI_Input_KeyboardAndMouse",

@@ -40,6 +40,7 @@ pub mod panes;
 pub mod place;
 pub mod seen;
 pub mod shell;
+pub mod skeleton;
 pub mod term;
 pub mod wake;
 

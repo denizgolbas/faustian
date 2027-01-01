@@ -1,0 +1,454 @@
+{
+  "$comment": "UI-1.28 (vzc23z): what a screen reader is told of what GPUI draws of the window, view by view (tests/skeleton_tree.rs). views: each node in tree order (the window left out): role, test_id, name (label), text (value), heading level, actions. live: how each line is said as it appears (null: not by its own node, something else says it). os.<system>: what differs there, by view. A focus stop has the Focus action (GPUI gives it to every element that takes the keyboard); a pane asleep is pressed, not a stop (the keyboard shows it from its row, or with ⌥⌘→).",
+  "views": {
+    "plain": [
+      {
+        "role": "Toolbar",
+        "id": "app.toolbar.top",
+        "label": "Üst çubuk"
+      },
+      {
+        "role": "Heading",
+        "id": "app.label.title",
+        "label": "Faustian",
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
+      },
+      {
+        "role": "Button",
+        "id": "app.button.settings",
+        "label": "Ayarlar",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      }
+    ],
+    "hub-failure": [
+      {
+        "role": "Toolbar",
+        "id": "app.toolbar.top",
+        "label": "Üst çubuk"
+      },
+      {
+        "role": "Heading",
+        "id": "app.label.title",
+        "label": "Ödeme",
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.branch",
+        "value": "main"
+      },
+      {
+        "role": "Label",
+        "id": "app.label.status",
+        "value": "Bağlı"
+      },
+      {
+        "role": "Button",
+        "id": "app.button.settings",
+        "label": "Ayarlar",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.hub-failure",
+        "value": "Hub'a ulaşılamadı."
+      }
+    ],
+    "page-failure": [
+      {
+        "role": "Toolbar",
+        "id": "app.toolbar.top",
+        "label": "Üst çubuk"
+      },
+      {
+        "role": "Heading",
+        "id": "app.label.title",
+        "label": "Ödeme",
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.branch",
+        "value": "main"
+      },
+      {
+        "role": "Label",
+        "id": "app.label.status",
+        "value": "Bağlı"
+      },
+      {
+        "role": "Button",
+        "id": "app.button.settings",
+        "label": "Ayarlar",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.page-failure",
+        "value": "Sohbetin sayfası açılamadı."
+      },
+      {
+        "role": "Button",
+        "id": "app.button.page-retry",
+        "label": "Yeniden dene",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      }
+    ],
+    "leave": [
+      {
+        "role": "Toolbar",
+        "id": "app.toolbar.top",
+        "label": "Üst çubuk"
+      },
+      {
+        "role": "Heading",
+        "id": "app.label.title",
+        "label": "Ödeme",
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.branch",
+        "value": "main"
+      },
+      {
+        "role": "Label",
+        "id": "app.label.status",
+        "value": "Bağlı"
+      },
+      {
+        "role": "Button",
+        "id": "app.button.settings",
+        "label": "Ayarlar",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.leave",
+        "value": "2 ajan çalışıyor."
+      },
+      {
+        "role": "Label",
+        "id": "app.label.leave-more",
+        "value": "Arka planda bitsin ya da durdur."
+      },
+      {
+        "role": "Button",
+        "id": "app.button.leave-finish",
+        "label": "Arka planda bitsin",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Button",
+        "id": "app.button.leave-stop",
+        "label": "Durdur ve çık",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Button",
+        "id": "app.button.leave-cancel",
+        "label": "Vazgeç",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      }
+    ],
+    "restart-asked": [
+      {
+        "role": "Toolbar",
+        "id": "app.toolbar.top",
+        "label": "Üst çubuk"
+      },
+      {
+        "role": "Heading",
+        "id": "app.label.title",
+        "label": "Ödeme",
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.branch",
+        "value": "main"
+      },
+      {
+        "role": "Label",
+        "id": "app.label.status",
+        "value": "Bağlı"
+      },
+      {
+        "role": "Button",
+        "id": "app.button.settings",
+        "label": "Ayarlar",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.restart",
+        "value": "2 ajan çalışıyor."
+      },
+      {
+        "role": "Label",
+        "id": "app.label.restart-more",
+        "value": "Hub yeniden başlarken hepsi durur."
+      },
+      {
+        "role": "Button",
+        "id": "app.button.restart-stop",
+        "label": "Durdur ve yeniden başlat",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Button",
+        "id": "app.button.restart-cancel",
+        "label": "Vazgeç",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      }
+    ],
+    "restarting": [
+      {
+        "role": "Toolbar",
+        "id": "app.toolbar.top",
+        "label": "Üst çubuk"
+      },
+      {
+        "role": "Heading",
+        "id": "app.label.title",
+        "label": "Ödeme",
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.branch",
+        "value": "main"
+      },
+      {
+        "role": "Label",
+        "id": "app.label.status",
+        "value": "Bağlı"
+      },
+      {
+        "role": "Button",
+        "id": "app.button.settings",
+        "label": "Ayarlar",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.unproven",
+        "value": "Hub yeniden başlatılıyor…"
+      },
+      {
+        "role": "Label",
+        "id": "app.label.unproven-more",
+        "value": "Yalnız hub'ı başlatan pencere değiştirebilir."
+      }
+    ],
+    "unproven": [
+      {
+        "role": "Toolbar",
+        "id": "app.toolbar.top",
+        "label": "Üst çubuk"
+      },
+      {
+        "role": "Heading",
+        "id": "app.label.title",
+        "label": "Ödeme",
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.branch",
+        "value": "main"
+      },
+      {
+        "role": "Label",
+        "id": "app.label.status",
+        "value": "Bağlı"
+      },
+      {
+        "role": "Button",
+        "id": "app.button.settings",
+        "label": "Ayarlar",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.unproven",
+        "value": "Hub'ı bu pencere başlatmadı."
+      },
+      {
+        "role": "Label",
+        "id": "app.label.unproven-more",
+        "value": "Yalnız hub'ı başlatan pencere değiştirebilir."
+      },
+      {
+        "role": "Button",
+        "id": "app.button.unproven-restart",
+        "label": "Ajanları durdurup hub'ı yeniden başlat",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      }
+    ],
+    "asleep": [
+      {
+        "role": "Toolbar",
+        "id": "app.toolbar.top",
+        "label": "Üst çubuk"
+      },
+      {
+        "role": "Heading",
+        "id": "app.label.title",
+        "label": "Ödeme",
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
+      },
+      {
+        "role": "Label",
+        "id": "app.label.branch",
+        "value": "main"
+      },
+      {
+        "role": "Label",
+        "id": "app.label.status",
+        "value": "Bağlı"
+      },
+      {
+        "role": "Button",
+        "id": "app.button.settings",
+        "label": "Ayarlar",
+        "actions": [
+          "Click",
+          "Focus"
+        ]
+      },
+      {
+        "role": "Button",
+        "id": "app.button.wake-1",
+        "label": "Sohbet duraklatıldı · bellek için · tıkla, açılsın",
+        "actions": [
+          "Click"
+        ]
+      }
+    ]
+  },
+  "live": {
+    "plain": {},
+    "hub-failure": {
+      "app.label.status": "polite",
+      "app.label.hub-failure": "assertive"
+    },
+    "page-failure": {
+      "app.label.status": "polite",
+      "app.label.page-failure": "assertive"
+    },
+    "leave": {
+      "app.label.status": "polite",
+      "app.label.leave": "assertive"
+    },
+    "restart-asked": {
+      "app.label.status": "polite",
+      "app.label.restart": "assertive"
+    },
+    "restarting": {
+      "app.label.status": "polite",
+      "app.label.unproven": "polite"
+    },
+    "unproven": {
+      "app.label.status": "polite",
+      "app.label.unproven": "polite"
+    },
+    "asleep": {
+      "app.label.status": "polite"
+    }
+  },
+  "os": {
+    "macos": {
+      "$comment": "skeleton::MAC_ANNOUNCES: on macOS mac::announce says the page failure and the close and restart questions, as before; their nodes get no live region until a person heard VoiceOver say an AccessKit live region once (spikes/vzc23z/SAHIP-OTURUMU.md).",
+      "views": {},
+      "live": {
+        "page-failure": {
+          "app.label.status": "polite",
+          "app.label.page-failure": null
+        },
+        "leave": {
+          "app.label.status": "polite",
+          "app.label.leave": null
+        },
+        "restart-asked": {
+          "app.label.status": "polite",
+          "app.label.restart": null
+        }
+      }
+    },
+    "windows": {
+      "views": {},
+      "live": {}
+    },
+    "linux": {
+      "views": {},
+      "live": {}
+    }
+  }
+}

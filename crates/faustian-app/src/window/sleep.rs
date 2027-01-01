@@ -2,7 +2,7 @@
 //! (`fa_islands`, plan/03 §4.8 rule 1) keeps the ones used most recently live and freezes the
 //! others. A pane that goes to sleep is pictured first (`Island::snapshot`), then its page is
 //! told it freezes and saves its draft (`sys.visibility {freezing}`), then its web view goes
-//! ([`ChatIsland::freeze_step`]); its place shows the picture with [`LABEL`] until it is used
+//! ([`ChatIsland::freeze_step`]); its place shows the picture with [`faustian_app::skeleton::ASLEEP`] until it is used
 //! again. The shown chat has the keyboard and is never frozen: ⌥⌘→, a click on the sleeping
 //! pane or its row in the list shows it, and it wakes with what it saved.
 
@@ -18,14 +18,6 @@ use fa_islands::{
 };
 use gpui::{Context, Window};
 use serde_json::json;
-
-/// What a pane asleep says over its picture (Turkish, English). Not the word of an agent's
-/// state: the shell page says "Uyuyor" of an agent whose process is not running, which is
-/// another thing (a pane is paused whatever its agent does).
-pub(super) const LABEL: (&str, &str) = (
-    "duraklatıldı · bellek için · tıkla, açılsın",
-    "paused · to save memory · click to open",
-);
 
 use super::{AppWindow, ChatIsland, ms, report};
 
@@ -259,7 +251,7 @@ fn decoded(png: &[u8]) -> Option<gpui::RenderImage> {
 
 #[cfg(test)]
 mod tests {
-    use super::LABEL;
+    use faustian_app::skeleton::ASLEEP as LABEL;
 
     /// The pane's label and the agent's state are told apart: the label never uses the shell
     /// page's word for a sleeping agent ("Uyuyor", ajanlar.js), in either language.

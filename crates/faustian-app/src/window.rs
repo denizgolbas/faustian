@@ -24,11 +24,11 @@ use faustian_app::hub::{self, FromHub, HubThread, ToHub};
 use faustian_app::panes;
 use faustian_app::place;
 use faustian_app::seen::Seen;
-use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, lang, shell, term};
+use faustian_app::{Args, chat, event_line, lang, shell, term};
 use faustian_hub_client::Account;
 use gpui::{
-    Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    Styled, Window, div, prelude::FluentBuilder as _, px, rgb,
+    Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
+    div, px,
 };
 use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
 use serde_json::json;
@@ -42,34 +42,15 @@ pub(crate) mod icons;
 pub(crate) mod menus;
 mod sleep;
 
-/// The top bar's colours, the design's title bar (`design/ui.css` `.titlebar`, `.crumb`,
-/// `.btn`): `--bg-0` with a `--line-1` under it, the crumb `--tx-2` and `--tx-3`, a button
-/// `--bg-3` with a `--line-2` edge.
-fn tok(c: faustian_tokens::Rgba) -> gpui::Rgba {
-    gpui::rgba(c.to_rgba_u32())
-}
-const T: &faustian_tokens::Palette = &faustian_tokens::DARK;
+use faustian_app::skeleton::{
+    self, Band, BandButton, BandKind, Hooks, Press, Skeleton, T, island_bg, tok,
+};
+
 /// The window's ground, behind the top bar and the islands: the design's `--bg-0` (its
 /// `body`, its title bar and rail).
 fn window_bg() -> gpui::Rgba {
     tok(T.bg_0)
 }
-/// An island's ground until its page draws, and around it: the design's `--bg-1`, a page's
-/// own ground.
-fn island_bg() -> gpui::Rgba {
-    tok(T.bg_1)
-}
-/// A line that says something failed, under the top bar: the design's `.tag.err`, `--err` on
-/// `--err-soft` (over the window's ground, so that the line is opaque).
-fn failure_bg() -> gpui::Rgba {
-    tok(faustian_tokens::over(T.err_soft, T.bg_0))
-}
-fn failure_text() -> gpui::Rgba {
-    tok(T.err)
-}
-/// On macOS the top bar is the title bar ([`crate::mac`] hides the system's): the window's
-/// buttons sit at its left, in this much room.
-const TRAFFIC_LIGHTS: f32 = 78.0;
 /// The window's tick while it is active, or something is under way ([`AppWindow::ticks_often`]),
 /// or for [`LINGER`] after something came ([`faustian_app::wake`]).
 const TICK: Duration = Duration::from_millis(16);
@@ -95,8 +76,6 @@ fn tick_wait(often: bool, lingering: bool) -> Duration {
         IDLE_TICK
     }
 }
-/// The colour of the focus ring on a native stop.
-const FOCUS_RING: u32 = 0xffd60a;
 
 /// An island and the bridge session of its page.
 struct Page {
@@ -134,48 +113,6 @@ fn leave_button(answer: Leave) -> String {
 /// A button as a screen reader is told of it: its name, then what it is.
 fn said_button(label: &str) -> String {
     format!("{label}, {}", lang::say("düğme", "button"))
-}
-
-/// A band under the top bar as the close question's (the design's banner: `--bg-2` with a
-/// `--line-2` under it): its line, what that means under it, then the buttons the caller adds.
-/// The words give way (they wrap), not the buttons: in a narrow window they stay in it.
-fn band(line: gpui::Div, more: &'static str) -> gpui::Div {
-    div()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap_4()
-        .px_4()
-        .py_3()
-        .bg(tok(T.bg_2))
-        .border_b_1()
-        .border_color(tok(T.line_2))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(line.text_sm().font_weight(FontWeight::SEMIBOLD))
-                .child(div().text_xs().text_color(tok(T.tx_2)).child(more)),
-        )
-}
-
-/// A band's button: the main one in `--ember` (`--ember-on` text), the others `--bg-4`.
-fn band_button(b: gpui::Div, bg: gpui::Rgba, text: gpui::Rgba, first: bool) -> gpui::Div {
-    b.flex_none()
-        .px_3()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .border_color(bg)
-        .focus(|style| style.border_color(rgb(FOCUS_RING)))
-        .bg(bg)
-        .text_color(text)
-        .text_sm()
-        .when(first, |b| b.font_weight(FontWeight::SEMIBOLD))
-        .cursor_pointer()
 }
 
 /// What the window says under the top bar of a page the host gave up (`shell` or `chat`).
@@ -2631,10 +2568,11 @@ impl AppWindow {
         self.hub_said = Some(status);
     }
 
-    /// The line under the top bar, said to a screen reader as it appears: the window's own
-    /// elements are in no accessibility tree. The shell page says it in its alert region when
-    /// it is there (a chat's page did not open); with no shell page, macOS is asked to announce
-    /// it (`mac::announce`), and on Linux and Windows nothing says it yet.
+    /// The line under the top bar, said to a screen reader as it appears. The shell page says
+    /// it in its alert region when it is there (a chat's page did not open); with no shell
+    /// page, macOS is asked to announce it (`mac::announce`, while `skeleton::MAC_ANNOUNCES`),
+    /// and elsewhere its node in the window's tree is an assertive live region
+    /// (`skeleton::told`: a line said one way has no live region, so it is said once).
     fn say_page_failure(&self) {
         let Some(kind) = self.page_failed else {
             return;
@@ -2756,8 +2694,9 @@ impl AppWindow {
         {
             let working = l.working;
             window.focus(&self.leave_stops[0], cx);
-            // The question is the window's own, in no accessibility tree: it is said as it
-            // opens, with the button that has the keyboard.
+            // The question is said as it opens, with the button that has the keyboard: on macOS
+            // by `mac::announce` (its line then has no live region, `skeleton::told`); on Linux
+            // and Windows its line's live region says it.
             let line = faustian_app::leave::working_line(working, lang::turkish());
             let asked = format!("{line} {} {}", leave_more(), leave_button(Leave::ALL[0]));
             self.say_line("leave", &asked);
@@ -3089,6 +3028,185 @@ pub fn ms(since: Instant) -> f64 {
     (since.elapsed().as_secs_f64() * 10_000.0).round() / 10.0
 }
 
+/// What GPUI draws of the window, as [`skeleton`] takes it.
+impl AppWindow {
+    /// The top bar's and the bands' state now.
+    fn skeleton(&mut self, cx: &mut Context<Self>) -> Skeleton {
+        let button = |test_id: String, label, main, focus: &gpui::FocusHandle, press| BandButton {
+            test_id,
+            label,
+            main,
+            focus: focus.clone(),
+            press,
+        };
+        let mut bands = Vec::new();
+        // The hub could not be reached: what happened, what to do, and the detail (with the
+        // hub log's last lines).
+        if let Some(FromHub::Failed { why, .. }) = &self.hub_state {
+            bands.push(Band {
+                kind: BandKind::HubFailure,
+                line: why.clone(),
+                more: None,
+                buttons: Vec::new(),
+                told: false,
+            });
+        }
+        // A page the host gave up: what happened, and "Yeniden dene". "Yeniden dene" is a stop
+        // of the keyboard's ring (`focus::RETRY`): Enter or Space on it tries again
+        // (`focus_glue`'s key handler).
+        let retry = self.focus_state.handle(faustian_app::focus::RETRY, cx);
+        if let Some(kind) = self.page_failed {
+            bands.push(Band {
+                kind: BandKind::PageFailure,
+                line: page_failure_text(kind).to_string(),
+                more: None,
+                buttons: vec![button(
+                    "app.button.page-retry".into(),
+                    lang::say("Yeniden dene", "Try again"),
+                    false,
+                    &retry,
+                    Press::Retry,
+                )],
+                told: self.page_failure_told(kind),
+            });
+        }
+        // The close question: the pages stay in sight under it (a native view would cover
+        // anything drawn over them). What works, what the two ways of leaving do, and the
+        // three answers, "Arka planda bitsin" first, in v2's colours.
+        if let Some(l) = self.leaving.as_ref() {
+            bands.push(Band {
+                kind: BandKind::Leave,
+                line: faustian_app::leave::working_line(l.working, lang::turkish()),
+                more: Some(leave_more()),
+                buttons: Leave::ALL
+                    .iter()
+                    .zip(self.leave_stops.iter())
+                    .enumerate()
+                    .map(|(i, (&answer, stop))| {
+                        button(
+                            format!("app.button.leave-{}", answer.name()),
+                            answer.label(),
+                            answer == Leave::Finish,
+                            stop,
+                            Press::Leave(i),
+                        )
+                    })
+                    .collect(),
+                told: skeleton::told(BandKind::Leave, false),
+            });
+        }
+        // The hub does not take this window as its proven one (plan/19-pencere-kaniti-tr.md
+        // §2c): a band says so, with "Ajanları durdurup hub'ı yeniden başlat" (a stop of the
+        // keyboard's ring, `focus::RESTART`). Pressed, the band asks first, saying how many
+        // agents work: "Durdur ve yeniden başlat" or "Vazgeç". While the hub stops and starts
+        // again, it says so.
+        let restart_stop = self.focus_state.handle(faustian_app::focus::RESTART, cx);
+        if let Some(r) = self.restart_asked.as_ref() {
+            bands.push(Band {
+                kind: BandKind::RestartAsked,
+                line: faustian_app::leave::working_line(r.working, lang::turkish()),
+                more: Some(restart_more()),
+                buttons: Restart::ALL
+                    .iter()
+                    .zip(self.restart_stops.iter())
+                    .enumerate()
+                    .map(|(i, (&answer, stop))| {
+                        button(
+                            format!("app.button.restart-{}", answer.name()),
+                            answer.label(),
+                            answer == Restart::Stop,
+                            stop,
+                            Press::Restart(i),
+                        )
+                    })
+                    .collect(),
+                told: skeleton::told(BandKind::RestartAsked, false),
+            });
+        } else if self.restarting {
+            bands.push(Band {
+                kind: BandKind::Restarting,
+                line: restarting_line().to_string(),
+                more: Some(unproven_more()),
+                buttons: Vec::new(),
+                told: false,
+            });
+        } else if self.unproven() {
+            bands.push(Band {
+                kind: BandKind::Unproven,
+                line: unproven_line().to_string(),
+                more: Some(unproven_more()),
+                buttons: vec![button(
+                    "app.button.unproven-restart".into(),
+                    restart_button(),
+                    false,
+                    &restart_stop,
+                    Press::AskRestart,
+                )],
+                told: false,
+            });
+        }
+        Skeleton {
+            project: self.shown.as_ref().map(|s| s.project.clone()),
+            branch: self.shown.as_ref().and_then(|s| s.branch.clone()),
+            status: self.status.clone(),
+            // The ring on a stop of the top bar once the keyboard moved focus, not before
+            // (the window starts on the title) and not after a click.
+            keyed: self.focus_state.keyed,
+            bands,
+            turkish: lang::turkish(),
+        }
+    }
+
+    /// Whether the page failure's line is said as it appears by something other than its own
+    /// node ([`Self::say_page_failure`]): the shell page's alert region, or macOS's announcement.
+    fn page_failure_told(&self, kind: &str) -> bool {
+        let alert = self
+            .shell
+            .as_ref()
+            .is_some_and(|p| p.ready && kind != "shell");
+        skeleton::told(BandKind::PageFailure, alert)
+    }
+
+    /// Where the skeleton's presses and keys go.
+    fn skeleton_hooks(&mut self, cx: &mut Context<Self>) -> Hooks {
+        let me = cx.weak_entity();
+        let press: skeleton::PressFn = Rc::new(move |p, window, cx| {
+            let _ = me.update(cx, |this, cx| this.press(p, window, cx));
+        });
+        let me = cx.weak_entity();
+        let key: skeleton::KeyFn = Rc::new(move |kind, e, window, cx| {
+            let _ = me.update(cx, |this, cx| match kind {
+                BandKind::Leave => this.leave_key(e, window, cx),
+                BandKind::RestartAsked => this.restart_key(e, window, cx),
+                _ => {}
+            });
+        });
+        Hooks {
+            title: self.focus_state.handle(faustian_app::focus::TITLE, cx),
+            gear: self.focus_state.handle(faustian_app::focus::GEAR, cx),
+            press,
+            key,
+            tag: drive::tag,
+        }
+    }
+
+    /// A press on the skeleton, as its element's own handler did.
+    fn press(&mut self, p: Press, window: &mut Window, cx: &mut Context<Self>) {
+        match p {
+            Press::Settings => self.open_settings(window, cx),
+            Press::Retry => self.retry_page(window, cx),
+            Press::Leave(i) => self.leave(Leave::ALL[i], window, cx),
+            Press::Restart(i) => self.restart(Restart::ALL[i], window, cx),
+            Press::AskRestart => self.ask_restart(cx),
+            Press::Wake(chat) => {
+                report("pane_wake_click", json!({"chat": chat}));
+                let _ = self.to_shell.send(ShellIn::Show(chat));
+                cx.notify();
+            }
+        }
+    }
+}
+
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.area_w = Some(f64::from(window.viewport_size().width));
@@ -3108,197 +3226,8 @@ impl Render for AppWindow {
             self.drawn_at = drawn_at;
             self.moved = true;
         }
-        let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
-        let gear = self.focus_state.handle(faustian_app::focus::GEAR, cx);
-        // The ring on a stop of the top bar once the keyboard moved focus, not before (the
-        // window starts on the title) and not after a click.
-        let keyed = self.focus_state.keyed;
-        let ring = move |own: gpui::Rgba| if keyed { rgb(FOCUS_RING) } else { own };
-        let title_text = self
-            .shown
-            .as_ref()
-            .map_or_else(|| "Faustian".to_string(), |s| s.project.clone());
-        let mark = self.shown.as_ref().map(|s| {
-            // The design's `.mark`: 18 px, its letter in `--bg-0` on the project's colour.
-            div()
-                .size(px(18.0))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .rounded(px(5.0))
-                .bg(tok(faustian_app::crumb::color(&s.project)))
-                .text_color(tok(T.bg_0))
-                .text_size(px(10.0))
-                .font_weight(FontWeight::BOLD)
-                .child(faustian_app::crumb::mark(&s.project))
-        });
-        let branch = self.shown.as_ref().and_then(|s| s.branch.clone());
-        // The hub could not be reached: what happened, what to do, and the detail (with the
-        // hub log's last lines), under the top bar.
-        let failure = match &self.hub_state {
-            Some(FromHub::Failed { why, .. }) => Some(
-                drive::tag(div(), "app.label.hub-failure".into(), why)
-                    .px_3()
-                    .py_2()
-                    .text_xs()
-                    .bg(failure_bg())
-                    .text_color(failure_text())
-                    .child(why.clone()),
-            ),
-            _ => None,
-        };
-        // A page the host gave up: what happened, and "Yeniden dene", under the top bar.
-        // "Yeniden dene" is a stop of the keyboard's ring (`focus::RETRY`): Enter or Space
-        // on it tries again (`focus_glue`'s key handler).
-        let retry = self.focus_state.handle(faustian_app::focus::RETRY, cx);
-        let page_failure = self.page_failed.map(|kind| {
-            let why = page_failure_text(kind);
-            let again = lang::say("Yeniden dene", "Try again");
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_2()
-                .text_xs()
-                .bg(failure_bg())
-                .text_color(failure_text())
-                .child(drive::tag(div(), "app.label.page-failure".into(), why).child(why))
-                .child(
-                    drive::tag(div(), "app.button.page-retry".into(), again)
-                        .track_focus(&retry)
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(tok(T.line_2))
-                        .focus(move |style| style.border_color(ring(tok(T.line_2))))
-                        .bg(tok(T.bg_3))
-                        .text_color(tok(T.tx_1))
-                        .cursor_pointer()
-                        .child(again)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| this.retry_page(window, cx)),
-                        ),
-                )
-        });
-        // The close question, a band under the top bar: the pages stay in sight under it (a
-        // native view would cover anything drawn over them). What works, what the two ways
-        // of leaving do, and the three answers, "Arka planda bitsin" first, in v2's colours.
-        let question = self.leaving.as_ref().map(|l| {
-            let line = faustian_app::leave::working_line(l.working, lang::turkish());
-            // The design's banner ([`band`]); the first answer the main button.
-            let buttons: Vec<_> = Leave::ALL
-                .iter()
-                .zip(self.leave_stops.iter())
-                .map(|(&answer, stop)| {
-                    let label = answer.label();
-                    let first = answer == Leave::Finish;
-                    let (bg, text) = if first {
-                        (tok(T.ember), tok(T.ember_on))
-                    } else {
-                        (tok(T.bg_4), tok(T.tx_1))
-                    };
-                    band_button(
-                        drive::tag(div(), format!("app.button.leave-{}", answer.name()), label)
-                            .track_focus(stop),
-                        bg,
-                        text,
-                        first,
-                    )
-                    .child(label)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| this.leave(answer, window, cx)),
-                    )
-                })
-                .collect();
-            band(
-                drive::tag(div(), "app.label.leave".into(), &line).child(line.clone()),
-                leave_more(),
-            )
-            .on_key_down(cx.listener(Self::leave_key))
-            .child(div().flex().flex_none().gap_2().children(buttons))
-        });
-        // The hub does not take this window as its proven one (plan/19-pencere-kaniti-tr.md
-        // §2c): a band under the top bar says so, with "Ajanları durdurup hub'ı yeniden
-        // başlat" (a stop of the keyboard's ring, `focus::RESTART`). Pressed, the band asks
-        // first, saying how many agents work: "Durdur ve yeniden başlat" or "Vazgeç". While
-        // the hub stops and starts again, it says so.
-        let restart_stop = self.focus_state.handle(faustian_app::focus::RESTART, cx);
-        let unproven = if let Some(r) = self.restart_asked.as_ref() {
-            let line = faustian_app::leave::working_line(r.working, lang::turkish());
-            let buttons: Vec<_> = Restart::ALL
-                .iter()
-                .zip(self.restart_stops.iter())
-                .map(|(&answer, stop)| {
-                    let label = answer.label();
-                    let first = answer == Restart::Stop;
-                    let (bg, text) = if first {
-                        (tok(T.ember), tok(T.ember_on))
-                    } else {
-                        (tok(T.bg_4), tok(T.tx_1))
-                    };
-                    band_button(
-                        drive::tag(
-                            div(),
-                            format!("app.button.restart-{}", answer.name()),
-                            label,
-                        )
-                        .track_focus(stop),
-                        bg,
-                        text,
-                        first,
-                    )
-                    .child(label)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| this.restart(answer, window, cx)),
-                    )
-                })
-                .collect();
-            Some(
-                band(
-                    drive::tag(div(), "app.label.restart".into(), &line).child(line.clone()),
-                    restart_more(),
-                )
-                .on_key_down(cx.listener(Self::restart_key))
-                .child(div().flex().flex_none().gap_2().children(buttons)),
-            )
-        } else if self.restarting {
-            let line = restarting_line();
-            Some(band(
-                drive::tag(div(), "app.label.unproven".into(), line).child(line),
-                unproven_more(),
-            ))
-        } else if self.unproven() {
-            let line = unproven_line();
-            let label = restart_button();
-            Some(
-                band(
-                    drive::tag(div(), "app.label.unproven".into(), line).child(line),
-                    unproven_more(),
-                )
-                .child(
-                    band_button(
-                        drive::tag(div(), "app.button.unproven-restart".into(), label)
-                            .track_focus(&restart_stop),
-                        tok(T.bg_4),
-                        tok(T.tx_1),
-                        false,
-                    )
-                    .child(label)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.ask_restart(cx)),
-                    ),
-                ),
-            )
-        } else {
-            None
-        };
+        let hooks = self.skeleton_hooks(cx);
+        let skeleton = self.skeleton(cx);
         let shell_view = self.shell.as_ref().map(|p| p.island.view.clone());
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
@@ -3314,53 +3243,23 @@ impl Render for AppWindow {
                 .w(px(r[2] as f32))
                 .h(px(r[3] as f32))
                 .child(view)
+                .into_any_element()
         };
-        // A pane asleep: its last picture where it was, "duraklatıldı" over it; a click shows it
-        // (it wakes as the shown one).
-        let asleep = |r: [f64; 4], c: &ChatIsland, cx: &mut Context<Self>| {
-            let chat = c.chat.clone();
-            div()
-                .absolute()
-                .left(px(r[0] as f32))
-                .top(px(r[1] as f32))
-                .w(px(r[2] as f32))
-                .h(px(r[3] as f32))
-                .overflow_hidden()
-                .bg(island_bg())
-                .children(self.sleep.picture(&c.chat).map(|p| {
-                    use gpui::StyledImage as _;
-                    gpui::img(p).size_full().object_fit(gpui::ObjectFit::Fill)
-                }))
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(12.0))
-                        .left(px(12.0))
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .bg(tok(T.bg_3))
-                        .text_xs()
-                        .text_color(tok(T.tx_2))
-                        .child(lang::say(sleep::LABEL.0, sleep::LABEL.1)),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |w, _, _, cx| {
-                        report("pane_wake_click", json!({"chat": chat}));
-                        let _ = w.to_shell.send(ShellIn::Show(chat.clone()));
-                        cx.notify();
-                    }),
-                )
+        // A pane asleep: its last picture where it was, "duraklatıldı" over it; a press shows
+        // it (it wakes as the shown one).
+        let asleep = |r: [f64; 4], n: usize, c: &ChatIsland| {
+            let picture = self.sleep.picture(&c.chat);
+            skeleton::asleep(r, n, &c.chat, picture, lang::turkish(), &hooks.press)
+                .into_any_element()
         };
         let chat_view = self.chat.as_ref().and_then(|c| {
             let Some(page) = c.page.as_ref() else {
                 let r = places.as_ref()?.first().copied().flatten()?;
-                return Some(asleep(r, c, cx));
+                return Some(asleep(r, 0, c));
             };
             let view = page.island.view.clone();
             match self.slot() {
-                None => Some(div().absolute().size_full().child(view)),
+                None => Some(div().absolute().size_full().child(view).into_any_element()),
                 Some(Some(r)) => match &places {
                     Some(p) => p.first().copied().flatten().map(|r| at(r, view)),
                     None => Some(at([r.x, r.y, r.w, r.h], view)),
@@ -3372,11 +3271,12 @@ impl Render for AppWindow {
             .iter()
             .flat_map(|p| p.iter().skip(1))
             .zip(&self.beside)
-            .filter_map(|(r, pane)| {
+            .enumerate()
+            .filter_map(|(i, (r, pane))| {
                 let r = (*r)?;
                 match pane.page() {
                     Some(page) => Some(at(r, page.island.view.clone())),
-                    None => Some(asleep(r, pane.chat()?, cx)),
+                    None => Some(asleep(r, i + 1, pane.chat()?)),
                 }
             })
             .collect();
@@ -3413,89 +3313,7 @@ impl Render for AppWindow {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.focus_state.keyed = false),
             )
-            .child(
-                div()
-                    .h(px(TOP_BAR_HEIGHT))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pl(px(if cfg!(target_os = "macos") {
-                        TRAFFIC_LIGHTS
-                    } else {
-                        12.0
-                    }))
-                    .pr_3()
-                    .bg(tok(T.bg_0))
-                    .border_b_1()
-                    .border_color(tok(T.line_1))
-                    // macOS: the top bar is the title bar, so it moves the window, and a double
-                    // click does what the system's setting says (zoom or minimize).
-                    .on_mouse_down(MouseButton::Left, |e, window, _| {
-                        if cfg!(target_os = "macos") {
-                            if e.click_count >= 2 {
-                                window.titlebar_double_click();
-                            } else {
-                                window.start_window_move();
-                            }
-                        }
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .min_w_0()
-                            .text_sm()
-                            .child(
-                                // The top bar's first stop: Tab and F6 land here from the
-                                // island when no button is drawn. The shown chat's project
-                                // with its mark (the design's `.proj`; no menu yet, so no
-                                // chevron), else the app's name.
-                                drive::tag(div(), "app.label.title".into(), &title_text)
-                                    .track_focus(&title)
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(tok(T.bg_0))
-                                    .focus(move |style| style.border_color(ring(tok(T.bg_0))))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(tok(T.tx_1))
-                                    .children(mark)
-                                    .child(title_text.clone()),
-                            )
-                            .children(branch.map(|b| {
-                                // The design's `.crumb`: the branch, `--tx-2` medium.
-                                drive::tag(div(), "app.label.branch".into(), &b)
-                                    .text_xs()
-                                    .text_color(tok(T.tx_2))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(b.clone())
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .gap_3()
-                            .text_xs()
-                            .text_color(tok(T.tx_3))
-                            .children(
-                                (!self.status.is_empty()).then(|| {
-                                    div().text_color(tok(T.tx_2)).child(self.status.clone())
-                                }),
-                            )
-                            .child(gear_button(&gear, ring, cx)),
-                    ),
-            )
-            .children(failure)
-            .children(page_failure)
-            .children(question)
-            .children(unproven)
+            .children(skeleton::top(&skeleton, &hooks))
             // Under a maximised drawer the pages are not drawn (their islands hide), and keep
             // their places for when it is at its height again.
             .children((!maxed).then(|| {
@@ -3510,46 +3328,6 @@ impl Render for AppWindow {
             .children(drawer)
             .children(drive::frame_end())
     }
-}
-
-/// The top bar's gear at its right end (the design's `ib('gear', 'Ayarlar', {kbd: '⌘,'})`,
-/// `.ibtn`: 28 px, `--tx-2`, `--bg-3` under the pointer): the settings page, as ⌘, and
-/// Faustian > "Ayarlar…". A stop of the keyboard's ring (`focus::GEAR`): Enter or Space on it
-/// opens the page too (`focus_glue`'s key handler). Its press is its own, so it does not move
-/// the window as the rest of the bar does.
-fn gear_button(
-    gear: &gpui::FocusHandle,
-    ring: impl Fn(gpui::Rgba) -> gpui::Rgba + 'static,
-    cx: &mut Context<AppWindow>,
-) -> impl IntoElement {
-    let name = lang::say("Ayarlar", "Settings");
-    drive::tag(div(), "app.button.settings".into(), name)
-        .track_focus(gear)
-        .size(px(28.0))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(faustian_tokens::radius::SM))
-        .border_1()
-        .border_color(tok(T.bg_0))
-        .focus(move |style| style.border_color(ring(tok(T.bg_0))))
-        .text_color(tok(T.tx_2))
-        .hover(|style| style.bg(tok(T.bg_3)).text_color(tok(T.tx_1)))
-        .cursor_pointer()
-        .child(
-            gpui::svg()
-                .path(icons::GEAR)
-                .size(px(16.0))
-                .text_color(tok(T.tx_2)),
-        )
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.open_settings(window, cx);
-            }),
-        )
 }
 
 #[cfg(test)]
@@ -3584,6 +3362,7 @@ mod tests {
     /// `--ember-on` on `--ember` (WCAG AA, 4.5:1).
     #[test]
     fn the_windows_words_are_readable_on_their_grounds() {
+        use faustian_app::skeleton::failure_bg;
         use faustian_tokens::{contrast, over};
         let failure = over(T.err_soft, T.bg_0);
         for (what, fg, bg) in [

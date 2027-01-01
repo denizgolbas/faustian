@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use gpui::{AssetSource, SharedString};
 
 /// The top bar's settings button (the design's `ic-gear`, Lucide's `settings`).
-pub(crate) const GEAR: &str = "icons/gear.svg";
+pub(crate) const GEAR: &str = faustian_app::skeleton::GEAR;
 
 const ALL: [(&str, &[u8]); 1] = [(GEAR, include_bytes!("../../assets/icons/gear.svg"))];
 
