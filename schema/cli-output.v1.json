@@ -1,0 +1,818 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://faustian.dev/schema/cli-output.v1.json",
+  "title": "faustian CLI output, v1",
+  "$comment": "Generated from faustian-cli's document types (crates/faustian-cli/src/docs.rs): do not edit. `faustian schema > schema/cli-output.v1.json` writes it. Consumers ignore unknown fields and unknown values of open enums (x-open-enum); v changes only when a field is removed, renamed or retyped (plan/11 §4.2).",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/error"
+    },
+    {
+      "$ref": "#/$defs/event"
+    },
+    {
+      "$ref": "#/$defs/call"
+    },
+    {
+      "$ref": "#/$defs/version"
+    },
+    {
+      "$ref": "#/$defs/help"
+    },
+    {
+      "$ref": "#/$defs/status"
+    },
+    {
+      "$ref": "#/$defs/hub.status"
+    },
+    {
+      "$ref": "#/$defs/schema"
+    }
+  ],
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "required": [
+        "v",
+        "type"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      }
+    },
+    "error": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/ErrorDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "error"
+        },
+        "ok": {
+          "const": false
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "event": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/EventDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "event"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "call": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/CallDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "call"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "version": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/VersionDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "version"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "help": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/HelpDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "help"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "status": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/StatusDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "status"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "hub.status": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/HubStatusDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "hub.status"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "schema": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/SchemaDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "schema"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "ErrorDoc": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorBody"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "description": "`{\"type\":\"error\"}`: what failed (plan/11 §4.1). Written by [`crate::output::Output::error`]."
+    },
+    "ErrorBody": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "The word of plan/11 §4.4 (`no-chat`, `ambiguous`, `not-running`, …)."
+        },
+        "message": {
+          "type": "string"
+        },
+        "exit": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The process's exit code for it."
+        },
+        "detail": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true,
+          "description": "What the hub added: `candidates`, `what`, `resetsAt`, `retryAfterMs`, …"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "exit"
+      ]
+    },
+    "EventDoc": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "description": "`sent`, `state`, `item`, `permission`, `end`, … (an open set: ignore unknown ones).",
+          "x-open-enum": true
+        },
+        "seq": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The hub's event counter, the same for every client."
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "event"
+      ],
+      "additionalProperties": true,
+      "description": "`{\"type\":\"event\"}`: one line of a stream (plan/11 §4.1). The last line of a stream is\n`event: \"end\"` with its `reason`, and its `error` when it failed."
+    },
+    "CallDoc": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string"
+        },
+        "data": true
+      },
+      "required": [
+        "op",
+        "data"
+      ],
+      "description": "`faustian call <op>`: the hub's answer as it is."
+    },
+    "VersionDoc": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "This CLI's version (v2's field)."
+        },
+        "protocol": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The Link protocol it speaks."
+        },
+        "minProtocol": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The oldest hub protocol it talks to."
+        },
+        "schema": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The `v` of its documents."
+        },
+        "channel": {
+          "type": "string",
+          "description": "`stable` or `preview`."
+        },
+        "hub": {
+          "$ref": "#/$defs/VersionHub",
+          "description": "The hub as its `hub.json` says, read without connecting."
+        }
+      },
+      "required": [
+        "version",
+        "protocol",
+        "minProtocol",
+        "schema",
+        "channel",
+        "hub"
+      ],
+      "description": "`faustian version`."
+    },
+    "VersionHub": {
+      "type": "object",
+      "properties": {
+        "running": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "running"
+      ]
+    },
+    "HelpDoc": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "globals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArgSpec"
+          },
+          "description": "The flags every command takes, with their environment variables."
+        },
+        "nouns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeNoun"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeCmd"
+          }
+        },
+        "exitCodes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Each exit code and what it means (plan/11 §4.4), keyed by the code."
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "globals",
+        "nouns",
+        "commands",
+        "exitCodes"
+      ],
+      "description": "`faustian help --json`: the whole tree with flags and types (plan/11 §3.3)."
+    },
+    "ArgSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its id (a positional's name, a flag's long name)."
+        },
+        "kind": {
+          "type": "string",
+          "description": "`positional` or `flag`."
+        },
+        "short": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "Several values (a positional's `...`, a flag given several times)."
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The value's name in the help (`S`, `FILE`); none for a switch."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The only values it takes."
+        },
+        "env": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The environment variable that gives it (global flags)."
+        },
+        "about": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "required",
+        "multiple",
+        "values",
+        "about"
+      ],
+      "description": "One argument of a command, read from its spec."
+    },
+    "TreeNoun": {
+      "type": "object",
+      "properties": {
+        "word": {
+          "type": "string"
+        },
+        "about": {
+          "type": "string"
+        },
+        "default": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "v2": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "word",
+        "about"
+      ],
+      "description": "One noun of the tree."
+    },
+    "TreeCmd": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its words after `faustian` (v2: the command's name)."
+        },
+        "usage": {
+          "type": "string",
+          "description": "`faustian chat send <chat> <text> [--stdin] …`"
+        },
+        "about": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string",
+          "description": "`json`, `stream`, `json|stream`, `text` or `interactive`."
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArgSpec"
+          },
+          "description": "Its positionals."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TreeOption"
+          },
+          "description": "Its own flags (the global ones are the document's `globals`)."
+        },
+        "v2": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "v2's words for it, kept forever (plan/11 §12)."
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "implemented": {
+          "type": "boolean",
+          "description": "Whether this build runs it; one that does not says `not-available` (exit 1)."
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The hub ops whose v2 command this is (schema/ops.json `cli.path`)."
+        }
+      },
+      "required": [
+        "name",
+        "usage",
+        "about",
+        "out",
+        "args",
+        "options",
+        "v2",
+        "hidden",
+        "implemented",
+        "ops"
+      ],
+      "description": "The tree as `help --json` gives it (plan/11 §3.3: \"the whole tree with flags and types\").\n`name`, `usage`, `about` and `options` are v2's fields (its `cli/schema.json` `help`)."
+    },
+    "TreeOption": {
+      "type": "object",
+      "properties": {
+        "flag": {
+          "type": "string",
+          "description": "`--out`"
+        },
+        "type": {
+          "type": "string",
+          "description": "`bool`, `string`, `list` or `enum`."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its id (a positional's name, a flag's long name)."
+        },
+        "kind": {
+          "type": "string",
+          "description": "`positional` or `flag`."
+        },
+        "short": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "Several values (a positional's `...`, a flag given several times)."
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The value's name in the help (`S`, `FILE`); none for a switch."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The only values it takes."
+        },
+        "env": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The environment variable that gives it (global flags)."
+        },
+        "about": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "flag",
+        "type",
+        "name",
+        "kind",
+        "required",
+        "multiple",
+        "values",
+        "about"
+      ],
+      "description": "A flag of a command: v2's `flag`, `type` and `about`, and the rest of its [`ArgSpec`]."
+    },
+    "StatusDoc": {
+      "type": "object",
+      "properties": {
+        "running": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "running"
+      ],
+      "additionalProperties": true,
+      "description": "`faustian status`: the hub's `hub.status`, and whether it runs (exit 3 when not)."
+    },
+    "HubStatusDoc": {
+      "$ref": "#/$defs/HubStatus",
+      "description": "`faustian hub status`: the life-cycle files, read without connecting (HUB-12)."
+    },
+    "HubStatus": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "description": "`starting | ready | draining` while running; `stopping` (or `failed`, a start that\nfailed) while that hub is still exiting (`running: false`); `stopped` when its process is\ngone."
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "A `hub.json` is there but its process is gone without having written `stopping` or\n`failed`: the last hub crashed (or was killed), also while still starting. Counted in\n`crashes` already."
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "build": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "socket": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "httpPort": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "mcpPort": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "started": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "uptimeMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "crashes": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "crashLoop": {
+          "type": "boolean",
+          "description": "[`crate::start::CRASH_LOOP`] or more unclean ends within the crash window: what HUB-28's\nsafe mode acts on."
+        },
+        "root": {
+          "type": "string"
+        },
+        "lockFile": {
+          "type": "string"
+        },
+        "hubJson": {
+          "type": "string"
+        },
+        "logFile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "ok",
+        "running",
+        "state",
+        "stale",
+        "crashes",
+        "crashLoop",
+        "root",
+        "lockFile",
+        "hubJson",
+        "logFile"
+      ]
+    },
+    "SchemaDoc": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "`cli-output`, `ops` or `items`."
+        },
+        "schema": true
+      },
+      "required": [
+        "name",
+        "schema"
+      ],
+      "description": "`faustian schema --json`: a schema in a document."
+    }
+  }
+}

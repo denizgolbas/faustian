@@ -1,5 +1,5 @@
 //! HUB-12 acceptance: `faustian hub status --json` shows the hub's state.
-//! Runs the built `faustian` stand-in against a temp data root (`--home`), never the real one.
+//! Runs the built `faustian` against a temp data root (`--home`), never the real one.
 
 use faustian_hub_life::{Begin, Hub, HubInfo, HubState, Root, SystemClock, hub_json};
 use serde_json::Value;
