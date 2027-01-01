@@ -360,7 +360,23 @@
   "ajanlar/mcpRet/dark-warm/tr",
   "ajanlar/mcpRet/dark/tr/scale=125",
   "ajanlar/mcpRet/dark/tr/density=compact",
-  "ajanlar/mcpRet/dark/tr/rail=right"
+  "ajanlar/mcpRet/dark/tr/rail=right",
+  "projeler/ilerleme/dark/tr",
+  "projeler/ilerleme/dark/en",
+  "projeler/ilerleme/light/tr",
+  "projeler/ilerleme/light/en",
+  "projeler/ilerleme/dark-warm/tr",
+  "projeler/ilerleme/dark/tr/scale=125",
+  "projeler/ilerleme/dark/tr/density=compact",
+  "projeler/ilerleme/dark/tr/rail=right",
+  "projeler/ilerlemeDar/dark/tr",
+  "projeler/ilerlemeDar/dark/en",
+  "projeler/ilerlemeDar/light/tr",
+  "projeler/ilerlemeDar/light/en",
+  "projeler/ilerlemeDar/dark-warm/tr",
+  "projeler/ilerlemeDar/dark/tr/scale=125",
+  "projeler/ilerlemeDar/dark/tr/density=compact",
+  "projeler/ilerlemeDar/dark/tr/rail=right"
  ],
  "pseudoKnown": [
   "ajanlar/mcpDar|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
@@ -388,5 +404,6 @@
  "$s928ih": "s928ih (koordinatör onayı, 29 Aralık 2026): sohbet bölmesinin başlığına çipler (Bağlam, Konuşabilir, ↳ başlattı) girdi. Ajanlar ekranının normal, cok ve ipucu durumları ile arkasında ajanlar/normal'i çizen bildirimler, komut-paleti ve yeni-ajan ekranlarının her durumu bu yüzden farklı.",
  "$design-check": "design check (koordinatör onayı, 30 Aralık 2026): İşler tablosunda Bağımlılık taraması satırının son koşusu \"Kuyrukta · limit doldu\" yerine \"Limit doldu\" diyor (sıradaki koşu sütunu zaten \"19:50 (kuyrukta)\" diyor); sözde dilde 3 px kırpılıyordu. İşler ekranının normal, hata ve cok durumları bu yüzden farklı.",
  "$98k3ly": "98k3ly, Ayarlar nav'ına MCP sunucuları; koordinatör 30 Ara. Ayarlar ekranının var olan 13 durumu nav'daki yeni satır yüzünden farklı; mcp, mcpAcik, mcpEkle, mcpKaldir ve mcpDar yeni durumlar (tabanda yoklar). pseudoKnown'daki kayıtlar öbür Ayarlar durumlarında zaten bilinen ray kırpmasının aynısı; yeni bir kırpma değil.",
- "$98k3ly-panel": "98k3ly (b), sohbet başlığında MCP çipi ve paneli; koordinatör onayı 30 Ara. ajanlar/mcp, mcpDar ve mcpRet yeni durumlar (tabanda yoklar). Ayarlar'ın mcp durumları satırdaki Kapalı | Tüm sohbetler | Yalnız izin verdiklerim seçimi ve 'v2 penceresi bu ayarı bilmez' notu yüzünden farklı (sayfaları $98k3ly'de zaten izinli). pseudoKnown'daki 6 yeni kayıt öbür Ajanlar durumlarında bilinen ray kırpmasının aynısı."
+ "$98k3ly-panel": "98k3ly (b), sohbet başlığında MCP çipi ve paneli; koordinatör onayı 30 Ara. ajanlar/mcp, mcpDar ve mcpRet yeni durumlar (tabanda yoklar). Ayarlar'ın mcp durumları satırdaki Kapalı | Tüm sohbetler | Yalnız izin verdiklerim seçimi ve 'v2 penceresi bu ayarı bilmez' notu yüzünden farklı (sayfaları $98k3ly'de zaten izinli). pseudoKnown'daki 6 yeni kayıt öbür Ajanlar durumlarında bilinen ray kırpmasının aynısı.",
+ "$seocgl-3ihw46": "seocgl ve 3ihw46 (koordinatör onayı, 1 Ocak 2027): Projeler'e iki yeni durum, ilerleme ve ilerlemeDar (tabanda yoklar): aşamanın ve alt maddeli maddenin alt madde ilerlemesi (beş blok ve \"n/m alt madde\"), kendiliğinden kapanan sohbetin \"sohbet kapandı\" işareti ve yanında Sürdür. pseudoKnown'daki 6 kayıt projeler/normal'de zaten bilinen ray ve \"waits for\" kırpmasının aynısı; yeni bir kırpma değil."
 }
