@@ -405,6 +405,9 @@ fn v2_form_is_the_leaf(words: &str, cmd: &Cmd) -> bool {
 /// The whole tree.
 pub fn command() -> Command {
     let mut root = Command::new("faustian")
+        // Not argv[0]'s file name: usage and help read `faustian` on every platform (never
+        // `faustian.exe`, never a path or a renamed copy).
+        .bin_name("faustian")
         .about("Faustian from a terminal: chats, cards, jobs, projects, devices and the hub")
         .after_help("Text output may change in any release; scripts use --json (plan/11 §4.2).")
         .disable_help_subcommand(true)
