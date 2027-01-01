@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 /// What the dialog says when an agent is already starting.
 /// How many picked folders the dialog lists (v2 kept a short list of recent ones).
 const PICKED_MAX: usize = 8;
+/// How many ended owner cards the pane remembers ([`ShellPane`]'s `owner_ended`).
+const OWNER_ENDED: usize = 32;
 
 /// The limit registry's key of "Biten maddenin sohbeti kapansın" (v2's
 /// `faustian.projects.closeFinishedChats`).
@@ -154,6 +156,13 @@ pub enum HubIn {
     /// A chat's own MCP choices changed (`chat.mcpChanged {chat}`: a choice in its head's panel,
     /// of this window or another): its key.
     McpChanged(String),
+    /// The event stream is open, anew or again after a reset: what it may have missed is read
+    /// (the owner's open cards, `owner.cards`).
+    Subscribed,
+    /// An owner card (98k3ly, `owner.card {card, state, op, by, what, openedMs, expiresMs}`, to
+    /// the proven window only): opened, armed or ended. The page's owner layer draws it
+    /// (`assets/shell/owner.js`).
+    OwnerCard(Value),
     /// An agent made a work-item project (`projects.created {project, title, folder,
     /// personal, by: {chat, nickname}}`, to the app only): the user is told, as v2 tells
     /// ([`state::made_by_agent`]).
@@ -229,6 +238,10 @@ enum Waiting {
     },
     /// `chat.mcpRefresh` of this chat.
     McpRefresh(String),
+    /// `owner.cards`: the owner's open cards.
+    OwnerCards,
+    /// `owner.answer` of this card.
+    OwnerAnswer(String),
     History,
     /// `project.list` for the projects view.
     Projects,
@@ -413,6 +426,12 @@ pub struct ShellPane {
     /// The new agent dialog is open (from its `newAgent` until v2's `newClosed`): files dropped
     /// on the shell page go to it, and to nothing while it is closed.
     dialog_open: bool,
+    /// The owner's open cards (98k3ly), each as `owner.card` says it (`state` "open" or
+    /// "armed"): a page made again gets them.
+    owner: Vec<Value>,
+    /// The cards that ended lately (their ids, the last [`OWNER_ENDED`]): an `owner.cards`
+    /// answer read before one ended may come after its event, and does not open it again.
+    owner_ended: Vec<Value>,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -457,6 +476,8 @@ impl ShellPane {
             attachments: Attachments::default(),
             dialog_open: false,
             places_due: true,
+            owner: Vec::new(),
+            owner_ended: Vec::new(),
         }
     }
 
@@ -596,7 +617,7 @@ impl ShellPane {
             Out::Hub(Call {
                 op: "events.subscribe",
                 args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed", "reach.changed",
-                    "projects.created", "mcpServers.changed", "chat.mcpChanged"] }),
+                    "projects.created", "mcpServers.changed", "chat.mcpChanged", "owner.card"] }),
                 tag: None,
             }),
             accounts,
@@ -623,7 +644,11 @@ impl ShellPane {
     /// The page's `sys.ready`: it gets the state. A page made again gets it again.
     pub fn on_page_ready(&mut self) -> Vec<Out> {
         self.page_ready = true;
-        self.state().into_iter().collect()
+        let mut out: Vec<Out> = self.state().into_iter().collect();
+        if !self.owner.is_empty() {
+            out.extend(self.to_owner(json!({ "op": "cards", "cards": self.owner })));
+        }
+        out
     }
 
     /// The page is gone (its island closed): nothing is posted until the next ready.
@@ -653,6 +678,24 @@ impl ShellPane {
     fn to_page(&self, msg: Value) -> Option<Out> {
         self.page_ready
             .then(|| post("shell.pageMsg", json!({ "page": "v2", "msg": msg })))
+    }
+
+    /// To the page's owner layer (`shell.pageMsg {page: "owner", msg}`, `assets/shell/owner.js`),
+    /// to a ready page.
+    fn to_owner(&self, msg: Value) -> Option<Out> {
+        self.page_ready
+            .then(|| post("shell.pageMsg", json!({ "page": "owner", "msg": msg })))
+    }
+
+    /// An owner card as the page draws it: `owner.cards`'s row (its `armed`) in the event's
+    /// shape (`state` "open" or "armed").
+    fn owner_row(mut row: Value) -> Value {
+        let armed = row["armed"] == true;
+        if let Some(o) = row.as_object_mut() {
+            o.remove("armed");
+            o.insert("state".into(), json!(if armed { "armed" } else { "open" }));
+        }
+        row
     }
 
     /// The chat list's row of `chat` (null when it has none).
@@ -1746,6 +1789,13 @@ impl ShellPane {
                 out.push(self.call("chat.mcpSet", args, Waiting::McpSet { chat, key }));
                 out
             }
+            // The owner layer's "Onayla" or "Reddet" (or Esc): the hub says whether it took it;
+            // the card's own event closes it.
+            Ask::OwnerAnswer { card, allow } => vec![self.call(
+                "owner.answer",
+                json!({ "card": card, "allow": allow }),
+                Waiting::OwnerAnswer(card),
+            )],
             Ask::McpRefresh(chat) => {
                 if self.shell.mcp.busy.is_some() {
                     return vec![];
@@ -2750,6 +2800,24 @@ impl ShellPane {
                 }
                 self.read_servers().into_iter().collect()
             }
+            HubIn::Subscribed => vec![self.call("owner.cards", json!({}), Waiting::OwnerCards)],
+            // Kept while it is open, gone once it ended; the page is told either way (it shows
+            // an expired card, or one whose asker left, until it is closed there).
+            HubIn::OwnerCard(card) => {
+                let id = card["card"].clone();
+                self.owner.retain(|c| c["card"] != id);
+                if matches!(card["state"].as_str(), Some("open" | "armed")) {
+                    self.owner.push(card.clone());
+                } else if !self.owner_ended.contains(&id) {
+                    if self.owner_ended.len() == OWNER_ENDED {
+                        self.owner_ended.remove(0);
+                    }
+                    self.owner_ended.push(id);
+                }
+                self.to_owner(json!({ "op": "card", "card": card }))
+                    .into_iter()
+                    .collect()
+            }
             // Read at the next step ([`ShellPane::background`]) when it is the shown chat's.
             HubIn::McpChanged(chat) => {
                 if self.shell.mcp.chat.as_deref() == Some(chat.as_str()) {
@@ -2879,6 +2947,10 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::McpSet { .. }));
+                let owner = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::OwnerAnswer(_)));
                 let servers = self.waiting.iter().any(|(t, w)| {
                     *t == tag
                         && matches!(
@@ -2949,6 +3021,8 @@ impl ShellPane {
                 } else if let Some(why) =
                     mcp_set.then(|| state::chat_mcp_refusal(&detail)).flatten()
                 {
+                    why
+                } else if let Some(why) = owner.then(|| state::owner_refusal(&detail)).flatten() {
                     why
                 } else {
                     state::refusal(&detail).unwrap_or(text)
@@ -3428,6 +3502,31 @@ impl ShellPane {
                             });
                         }
                         self.state().into_iter().collect()
+                    }
+                    // Not the proven window (or an older hub): no cards. Said only when there
+                    // are some, or were.
+                    (Waiting::OwnerCards, result) => {
+                        let mut rows = result
+                            .ok()
+                            .and_then(|v| v["cards"].as_array().cloned())
+                            .unwrap_or_default();
+                        rows.retain(|r| !self.owner_ended.contains(&r["card"]));
+                        if rows.is_empty() && self.owner.is_empty() {
+                            return vec![];
+                        }
+                        self.owner = rows.into_iter().map(Self::owner_row).collect();
+                        self.to_owner(json!({ "op": "cards", "cards": self.owner }))
+                            .into_iter()
+                            .collect()
+                    }
+                    (Waiting::OwnerAnswer(card), result) => {
+                        let msg = match result {
+                            Ok(v) => {
+                                json!({ "op": "answered", "card": card, "allowed": v["allowed"] })
+                            }
+                            Err(e) => json!({ "op": "answered", "card": card, "error": e }),
+                        };
+                        self.to_owner(msg).into_iter().collect()
                     }
                     (Waiting::McpRefresh(chat), result) => {
                         let m = &mut self.shell.mcp;

@@ -536,6 +536,47 @@ fn shown(r: &Run, island: &str) -> Result<(), String> {
 /// Clicks the rail's place `route` ("chat", "review", "projects", "history") once the shell has
 /// drawn it, as a user waits for it to show: a slow machine draws the shell's chats view a moment
 /// after the chat's page is ready (no element yet, on the CI's).
+/// The app's events named one of `names` after seq `after`, each as `name data`: what a
+/// failed wait says of how the islands and panes went meanwhile.
+fn said_since(r: &Run, after: u64, names: &[&str]) -> Vec<String> {
+    r.call("events", json!({}))
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e["seq"].as_u64().unwrap_or(0) > after)
+        .filter(|e| names.iter().any(|n| e["name"] == *n))
+        .map(|e| format!("{} {}", e["name"].as_str().unwrap_or("?"), e["data"]))
+        .collect()
+}
+
+/// Waits for the first event `event` after seq `after` whose data holds `key` equal to `want`;
+/// its data. Others of that name are passed over, and said when none comes.
+fn event_where(r: &Run, event: &str, after: u64, key: &str, want: &Value) -> Result<Value, String> {
+    let mut seen = after;
+    loop {
+        let e = r
+            .call(
+                "wait_for",
+                json!({"cond": {"event": event, "after": seen}, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                format!(
+                    "no {event} with {key} {want}: {e}; meanwhile {:?}",
+                    said_since(
+                        r,
+                        after,
+                        &[event, "chat_slot", "panes_kept", "chat_ready", "chat_call"]
+                    )
+                )
+            })?;
+        seen = e["event"]["seq"].as_u64().ok_or("an event with no seq")?;
+        if e["event"]["data"][key] == *want {
+            return Ok(e["event"]["data"].clone());
+        }
+    }
+}
+
 fn go_to(r: &Run, route: &str) -> Result<Value, String> {
     let sel = format!("#root .ajan .fa-place[data-route=\"{route}\"]");
     r.call(
@@ -8827,7 +8868,11 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         let hidden = format!("{draft}, gizliyken");
         let got = r.call("island.type", json!({"selector": "#input", "text": hidden}))?;
         assert_eq!(got["value"], hidden.as_str());
+        let before = r.seq()?;
         go_to(&r, "projects")?;
+        // The chat has no place once the shell said so (Windows once answered 2000 calls as
+        // drawn, drive.rs:8896 in the 44mkbl probe; this says how its place went then).
+        event_where(&r, "chat_slot", before, "slot", &Value::Null)?;
         let mut call = Err(String::new());
         for _ in 0..2000 {
             let t = std::time::Instant::now();
@@ -13041,6 +13086,39 @@ fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
         );
         let failure = r.call("query", json!({"test_id": "app.label.page-failure"}))?;
         assert_eq!(failure, json!([]), "no failure line");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Windows: a live chat's island thread is held by another island's build (the terminal's,
+/// which never ends) and left. The chat's page is given up with it and made anew on the next
+/// generation's thread, with the draft typed a moment before: the page sends its box to the
+/// pane a second after the last key, too late here; what it saved as the box changed goes to
+/// the new page. The shell, on the same thread, answers again too.
+#[cfg(windows)]
+#[test]
+fn a_chat_made_anew_when_its_island_thread_is_left_has_its_draft_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "term:once")]);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let draft = "yarım kalan mesaj ğüşiöç";
+        let typed = r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+        // What the page saved as it was typed is with the host.
+        saved_with_host(&r)?;
+        let after = r.seq()?;
+        r.call("key", json!({"keys": "ctrl-`"}))?;
+        let gave_up = r.event("island_gave_up", after)?;
+        assert_eq!(gave_up["island"], "term", "{gave_up}");
+        r.event("chat_ready", after)?;
+        assert_eq!(remade_of(&r, after, "chat")?, 1, "the chat made anew once");
+        drawn(&r, "echo: merhaba")?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(input[0]["value"], draft, "the draft is back: {input}");
+        shell_answers(&r)?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -18809,7 +18887,9 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
             .unwrap_or_default();
             format!("\"Sürdür\" did not show the chat: {e}; the detail said {note}")
         })?;
-        r.event("chat_ready", t)?;
+        // The item's own chat made ready, not another's (the one shown before was taken for it
+        // once, and the item's chat was gone again: the 44mkbl probe on Windows).
+        event_where(&r, "chat_ready", t, "chat", &json!(key))?;
         drawn(&r, "echo: You are working on item")?;
         r.call(
             "island.wait_for",
@@ -21742,7 +21822,9 @@ fn the_settings_add_turn_off_and_remove_an_mcp_server_whose_value_is_never_shown
 /// The settings' "MCP istemcileri" with the app as its own hub: "İstemci bağla" connects a client
 /// (`mcpClients.add`) and shows the settings to paste, its token in them this once, the command
 /// in them the one the hub wrote; through that command the token reads the chats. "Tamam" and
-/// the token is not on the page any more; "Kaldır", asked once more, and the token opens nothing.
+/// the token is not on the page any more; its "MCP sunucularını değiştirme" (98k3ly) is off, says
+/// that turning it on loosens things, and ticked the hub keeps it; "Kaldır", asked once more, and
+/// the token opens nothing.
 /// No "Kopyala" is clicked (it would write to the computer's clipboard). A picture goes to
 /// `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
@@ -21856,12 +21938,38 @@ fn the_settings_connect_an_mcp_client_whose_token_works_until_it_is_removed() {
         )?;
         assert_eq!(left, false, "the token is not shown again");
 
-        // "Kaldır", asked once more: gone, and the token opens nothing.
+        // "MCP sunucularını değiştirme" (98k3ly): off, saying that turning it on loosens things;
+        // ticked, the hub keeps it.
         let id = r.call(
             "island.eval",
             json!({"island": "shell", "js": "return document.querySelector('#root .fa-sx-client').dataset.client;"}),
         )?;
         let id = id.as_str().ok_or("no client row")?.to_string();
+        let servers = format!("#root .fa-sx-client input[data-k=\"grant:{id}:mcpServers\"]");
+        let grant = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("const b = document.querySelector({}); \
+                const d = document.getElementById(b.getAttribute('aria-describedby')); \
+                return [b.checked, b.closest('label').querySelector('.nm').textContent, d && d.textContent];",
+                json!(servers))}),
+        )?;
+        assert_eq!(grant[0], false, "off until turned on: {grant}");
+        assert_eq!(grant[1], "MCP sunucularını değiştirmegüvenlik", "{grant}");
+        assert!(
+            grant[2]
+                .as_str()
+                .is_some_and(|t| t.starts_with("Açmak bir gevşetmedir")),
+            "{grant}"
+        );
+        click(&servers)?;
+        wait("#root .fa-sx-client .fa-sx-said")?;
+        // Read again from the hub: another section, then this one.
+        click("#root .fa-sx [data-k=\"section:servers\"]")?;
+        wait("#root .fa-sx .fa-sx-servers")?;
+        click("#root .fa-sx [data-k=\"section:mcp\"]")?;
+        wait(&format!("{servers}:checked"))?;
+
+        // "Kaldır", asked once more: gone, and the token opens nothing.
         click(&format!("#root .fa-sx-client [data-k=\"remove:{id}\"]"))?;
         wait(&format!("#root .fa-sx-client [data-k=\"remove-yes:{id}\"]"))?;
         click(&format!("#root .fa-sx-client [data-k=\"remove-yes:{id}\"]"))?;
@@ -21876,6 +21984,279 @@ fn the_settings_connect_an_mcp_client_whose_token_works_until_it_is_removed() {
             gone["isError"], true,
             "a removed client's token opens nothing"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The owner layer's card (98k3ly), as `island.wait_for` finds it: its first card in `state`.
+const OWNER_CARD: &str = "body > .st-scrim.fa-owner .fa-owner-d[role=alertdialog] .fa-oc";
+
+/// What the owner layer shows: its title, each card's state, who asks, what it wants, its rows
+/// and buttons (with whether each is off), and where the focus is.
+const OWNER_JS: &str = "const d = document.querySelector('body > .fa-owner .fa-owner-d'); \
+    if (!d) return null; \
+    const a = document.activeElement; \
+    return { title: d.querySelector('h2').textContent, \
+      cards: [...d.querySelectorAll('.fa-oc')].map(c => ({ card: c.dataset.card, state: c.dataset.state, \
+        op: c.querySelector('.fa-oc-op').textContent, by: c.querySelector('.fa-oc-by b').textContent, \
+        rows: [...c.querySelectorAll('dt')].map(t => [t.textContent, t.nextElementSibling.textContent]), \
+        buttons: [...c.querySelectorAll('.fa-oc-acts button')].map(b => [b.firstChild.textContent, b.getAttribute('aria-disabled') === 'true']) })), \
+      focus: a && d.contains(a) ? a.dataset.k : null };";
+
+/// Where the two chats in panes are drawn now: each island's place, or none when it is not
+/// drawn (the driver says it is hidden).
+fn pane_places(r: &Run, dir: &std::path::Path, step: &str) -> Result<Vec<Option<Value>>, String> {
+    ["chat", "side"]
+        .iter()
+        .map(|island| {
+            match r.call(
+                "island.snapshot",
+                json!({"island": island, "path": dir.join(format!("owner-{step}-{island}.png")),
+                    "timeout_ms": 20000}),
+            ) {
+                Err(e) if e.contains(": hidden: ") => Ok(None),
+                got => Ok(Some(got?["place"].clone())),
+            }
+        })
+        .collect()
+}
+
+/// The owner card in the window (98k3ly box 5b, design/app/screens/sahip-karti.js): the user's
+/// terminal asks to add an MCP server and the hub asks the owner; the card comes in a layer of
+/// its own over the page, saying who asks ("Terminal"), what (the server, masked: the key's
+/// value is never there, its variable by name) and with "Reddet" focused. "Onayla" is off until
+/// the hub says the card is armed (the page drew it off first, on) — a click before does
+/// nothing. While the layer is open the two chats in panes are not drawn over it; once it closes
+/// both are drawn where they were. "Reddet": the terminal is refused `owner_card_rejected` and
+/// nothing is added; asked again, "Onayla": it is added, and the terminal gets the hub's answer.
+#[test]
+fn the_users_terminal_asks_the_owner_on_a_card_in_the_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let steps = (|| {
+        opening_size(&r)?;
+        let first = chat(&r, "birinci")?;
+        chat(&r, "ikinci")?;
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Yan yana böl"}))?;
+        assert_eq!(r.event("chat_side", after)?["chat"], first.as_str());
+        r.call(
+            "island.wait_for",
+            json!({"island": "side", "selector": "#log", "text": "echo: birinci",
+                "timeout_ms": 20000}),
+        )?;
+        let live = pane_places(&r, &look, "before")?;
+        assert!(live.iter().all(Option::is_some), "{live:?}");
+        let add = json!({"name": "notlar", "command": "notlar-mcp",
+            "args": ["--key", "sk-secret-value-123456"],
+            "env": [{"name": "NOTLAR_ANAHTARI", "value": "not-a-shown-value"}]});
+
+        // Asked: the card, "Onayla" off until armed.
+        let asked = r.seq()?;
+        let got = s.terminal_asks("mcpServers.add", add.clone());
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{OWNER_CARD}[data-state=\"armed\"]"),
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no armed owner card: {e}"))?;
+        let drawn = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return window.faustianOwner.drawn();"}),
+        )?;
+        let states: Vec<(Value, Value)> = drawn
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|d| (d["state"].clone(), d["approve"].clone()))
+            .collect();
+        assert_eq!(
+            states.first(),
+            Some(&(json!("open"), json!(false))),
+            "drawn off before armed: {drawn}"
+        );
+        assert_eq!(
+            states.last(),
+            Some(&(json!("armed"), json!(true))),
+            "{drawn}"
+        );
+        assert!(
+            states.iter().all(|(s, on)| (s == "armed") == (on == true)),
+            "Onayla on only when armed: {drawn}"
+        );
+        let shown = r.call("island.eval", json!({"island": "shell", "js": OWNER_JS}))?;
+        let text = shown.to_string();
+        assert!(
+            !text.contains("sk-secret") && !text.contains("not-a-shown-value"),
+            "a value shown: {shown}"
+        );
+        let card = &shown["cards"][0];
+        assert_eq!(
+            (&shown["title"], &card["op"], &card["by"]),
+            (
+                &json!("Onayın gerekiyor"),
+                &json!("MCP sunucusu eklemek istiyor"),
+                &json!("Terminal")
+            ),
+            "{shown}"
+        );
+        assert_eq!(
+            card["rows"],
+            json!([
+                ["Ad", "notlar"],
+                ["Nasıl ulaşılır", "Komut"],
+                ["Komut", "notlar-mcp --key ••••"],
+                ["Ortam değişkenleri", "NOTLAR_ANAHTARI (yalnız adı)"],
+                ["Nerede", "Her yerde"]
+            ]),
+            "{shown}"
+        );
+        assert_eq!(
+            card["buttons"],
+            json!([["Reddet", false], ["Onayla", false]]),
+            "{shown}"
+        );
+        let id = card["card"].as_str().unwrap_or_default().to_string();
+        assert_eq!(shown["focus"], format!("owner-reject:{id}"), "{shown}");
+        // The chats are not drawn over the layer.
+        let hidden = r.call(
+            "wait_for",
+            json!({"cond": {"event": "chat_slot", "after": asked}, "timeout_ms": 20000}),
+        )?;
+        assert_eq!(hidden["event"]["data"]["slot"], Value::Null, "{hidden}");
+        assert_eq!(pane_places(&r, &look, "open")?, [None, None]);
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("owner-open-shell.png"), "timeout_ms": 20000}),
+        )?;
+
+        // "Reddet": refused, nothing added; the layer goes and both chats are drawn again.
+        let back = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("[data-k=\"owner-reject:{id}\"]")}),
+        )?;
+        assert_eq!(
+            common::terminal_got(&got)?,
+            Err("owner_card_rejected".to_string())
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-owner') ? null : true;"}),
+        )?;
+        slot_back(&r, back)?;
+        let again = pane_places(&r, &look, "closed")?;
+        assert_eq!(again, live, "both drawn where they were");
+        let list = rt
+            .block_on(s.client(&rt).call_raw("mcpServers.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        assert!(!list.to_string().contains("notlar"), "{list}");
+
+        // Asked again, "Onayla": added; the terminal has the hub's answer.
+        let back = r.seq()?;
+        let got = s.terminal_asks("mcpServers.add", add);
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{OWNER_CARD}[data-state=\"armed\"]"),
+                "timeout_ms": 20000}),
+        )?;
+        let id = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("return document.querySelector('{OWNER_CARD}').dataset.card;")}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("[data-k=\"owner-approve:{}\"]", id.as_str().unwrap_or_default())}),
+        )?;
+        let added = common::terminal_got(&got)?.map_err(|e| format!("not added: {e}"))?;
+        assert!(added.to_string().contains("notlar"), "{added}");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-owner') ? null : true;"}),
+        )?;
+        slot_back(&r, back)?;
+        assert_eq!(pane_places(&r, &look, "after")?, live);
+        let list = rt
+            .block_on(s.client(&rt).call_raw("mcpServers.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        assert!(list.to_string().contains("notlar"), "{list}");
+        assert!(!list.to_string().contains("not-a-shown-value"), "{list}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// An owner card left unanswered (its time, `FAUSTIAN_REACH_ASK_SECONDS`, is short here): the
+/// terminal is refused `owner_card_expired` and the card stays in the layer saying so, with no
+/// "Onayla", until "Kapat"; then the layer goes and the chat is drawn again. A window that did
+/// not listen to the hub's cards would show nothing and the terminal would be refused all the
+/// same: this test fails there.
+#[test]
+fn an_owner_card_left_unanswered_is_refused_and_says_so_until_closed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "2")]);
+    let steps = (|| {
+        open_chat(&r)?;
+        // The window hears the hub's events once its chat is in the shell's list (the list
+        // comes by the same subscription): a card that opened and expired before that is not
+        // the window's to show (stress, Linux under load, run 53137241933: the chat was ready
+        // at 8.9 s, the shell's hub at 14.5 s).
+        list_until(&r, "shows the chat", "rows.length === 1")?;
+        let got = s.terminal_asks(
+            "mcpServers.add",
+            json!({"name": "notlar", "command": "notlar-mcp"}),
+        );
+        assert_eq!(
+            common::terminal_got(&got)?,
+            Err("owner_card_expired".to_string())
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{OWNER_CARD}[data-state=\"expired\"]"),
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no expired card in the window: {e}"))?;
+        let shown = r.call("island.eval", json!({"island": "shell", "js": OWNER_JS}))?;
+        let card = &shown["cards"][0];
+        assert_eq!(card["buttons"], json!([["Kapat", false]]), "{shown}");
+        let id = card["card"].as_str().unwrap_or_default().to_string();
+        assert_eq!(shown["focus"], format!("owner-close:{id}"), "{shown}");
+        let said = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const c = document.querySelector('body > .fa-owner .fa-oc'); \
+                return [c.querySelector('.fa-oc-st').textContent, c.querySelector('.fa-oc-ended').textContent];"}),
+        )?;
+        assert_eq!(
+            said,
+            json!([
+                "Süresi doldu",
+                "2 saniye içinde cevap gelmedi; istek reddedildi, hiçbir şey değişmedi."
+            ])
+        );
+        let back = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("[data-k=\"owner-close:{id}\"]")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-owner') ? null : true;"}),
+        )?;
+        slot_back(&r, back)?;
         Ok(())
     })();
     r.end(steps, "quit");

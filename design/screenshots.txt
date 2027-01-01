@@ -21,3 +21,4 @@ onizleme-telefon
 -eslestirme
 -ayarlar
 -bildirimler
+-sahip-karti

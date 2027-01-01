@@ -146,9 +146,10 @@ struct Paced {
     /// `compositionupdate` and one `input`, Return's commit too, where the page may get no
     /// key down of it (in run 52961259972 a Return after a conversion had none, the next
     /// key came as if in the reading; at 4 ms a key, the runs before lost keys there,
-    /// "東京ｎ巣" in 52931877486). An Escape's wait ends at its key up too (`__escUps`): WebView2
-    /// gives no input for it (`WEBVIEW2_ESCAPE`). Otherwise any event of the page's (a key down
-    /// too): the send cells' Return that sends goes into no reading.
+    /// "東京ｎ巣" in 52931877486). An Escape's is the cancel's, the host's (`fa-island-host`'s
+    /// `cancel_reading`, jncu5t), WebView2 with Microsoft IME giving the page none of its own.
+    /// Otherwise any event of the page's (a key down too): the send cells' Return that sends
+    /// goes into no reading.
     ime: bool,
 }
 
@@ -211,8 +212,7 @@ fn cells(input: Input) -> Vec<Cell> {
     // Japanese on Windows typed a key at a time, as a person types (969eq8): WebView2 with
     // Microsoft IME lost keys that came at once at 4 ms a key ([`Paced::ime`]). Typing at once
     // stays the "at once" cell's, Pinyin's (its platform red, `EXPECTED_RED`). The cancel's
-    // Escape too, its wait ended by its key up as well: WebView2 with Microsoft IME does not
-    // cancel the reading at Escape (`WEBVIEW2_ESCAPE`), so no input of it comes.
+    // Escape too, waiting for the cancel's input (`Paced::ime`).
     if cfg!(windows) && input == Input::Japanese {
         for c in &mut cells {
             c.paced = vec![Paced {
@@ -499,9 +499,9 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 ///
 /// The input method's events are counted for the paced keys (`__inputs`, `__imeSeen`, see
 /// `Paced::ime`), and Escape's key ups (`__escUps`). A reading ends at its `compositionend`, or
-/// at an input of text that is not the reading's: the Japanese reading the cancel left open
-/// (`WEBVIEW2_ESCAPE`) is committed at the switch as `insertText` with no `compositionend`
-/// (runs 52983182246, 52983186296, 52983190486).
+/// at an input of text that is not the reading's: a Japanese reading left open is committed at
+/// the switch as `insertText` with no `compositionend` (runs 52983182246, 52983186296,
+/// 52983190486; the cancel left it open before jncu5t).
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
@@ -631,11 +631,6 @@ fn typed_into(
         let mut seen_by = Vec::new();
         for k in keys {
             let before = eval(&format!("return {count};"))?.as_u64().unwrap_or(0);
-            let ups = if ime && matches!(k, Key::Escape) {
-                eval("return window.__escUps;")?.as_u64().unwrap_or(0)
-            } else {
-                0
-            };
             let from = if ime {
                 eval("return window.__imeSeen.length;")?
                     .as_u64()
@@ -647,12 +642,7 @@ fn typed_into(
             d.call(
                 "island.wait_for",
                 json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
-                "until": match (ime, k) {
-                    (true, Key::Escape) => format!(
-                        "return {count} > {before} || window.__escUps > {ups} || null;"
-                    ),
-                    _ => format!("return {count} > {before} || null;"),
-                }}),
+                "until": format!("return {count} > {before} || null;")}),
             )
             .map_err(|e| {
                 if ime {
@@ -678,6 +668,8 @@ fn typed_into(
     let mut paced_by: Vec<(usize, Vec<String>)> = Vec::new();
     // The page as each input method was switched to, by its first cell's place in `marks`.
     let mut switches: Vec<(usize, serde_json::Value)> = Vec::new();
+    #[cfg(windows)]
+    let mut imes: Vec<(usize, serde_json::Value)> = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
     // An input method's cell with no mark: its later cells are not typed (its reading may be
@@ -694,8 +686,8 @@ fn typed_into(
         let mut switch = None;
         if first {
             // What the page holds as the input method changes, and the switch's own marks: a
-            // reading the last cell left open (Japanese cancel, `WEBVIEW2_ESCAPE`) is to be
-            // closed by then, nothing of it in the box the next cell is typed into (969eq8).
+            // reading the last cell left open is to be closed by then, nothing of it in the box
+            // the next cell is typed into (969eq8).
             let state = "const b = document.activeElement; return { composing: window.__composing, \
                          box: b && 'value' in b ? b.value : null, events: window.__got.slice() };";
             let before = eval(state).unwrap_or_default();
@@ -720,6 +712,10 @@ fn typed_into(
             marks.push(json!({"text": null, "error": e}));
             continue;
         }
+        // The input method as the cancel found it, to be left so (jncu5t).
+        #[cfg(windows)]
+        let ime_before =
+            (c.input == Input::Japanese && c.what == "cancel").then(winkeys::ime_state);
         let mut tries = 0;
         let mut seen_by = Vec::new();
         let mark = loop {
@@ -803,6 +799,54 @@ fn typed_into(
                 continue;
             }
         };
+        // The input method after the cancel; in the composer, Escape again with no reading: the
+        // page's own key (a card closed by it sees it), nothing of the host's (jncu5t). Not in
+        // the dialog, which Escape closes.
+        #[cfg(windows)]
+        if let Some(before) = ime_before {
+            let mut ime = json!({"before": before, "after": winkeys::ime_state()});
+            if island != "shell" {
+                let ups = eval("return window.__escUps;")?.as_u64().unwrap_or(0);
+                let inputs = eval("return window.__inputs;")?.as_u64().unwrap_or(0);
+                os.type_keys(&[Key::Escape])?;
+                d.call(
+                    "island.wait_for",
+                    json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+                        "until": format!("return window.__escUps > {ups} || null;")}),
+                )
+                .map_err(|e| format!("no key up of Escape with no reading: {e}"))?;
+                let page = eval(&format!(
+                    "const b = document.activeElement; return {{ got: window.__got.splice(0), \
+                     inputs: window.__inputs - {inputs}, composing: window.__composing, \
+                     box: b && 'value' in b ? b.value : null }};"
+                ))?;
+                ime["plain_escape"] = json!({"page": page, "ime": winkeys::ime_state()});
+                // The input method off, as its user may have it, and Escape: the page's own key,
+                // the input method left off (the host sends it nothing then); on again after.
+                winkeys::ime_set_open(false)?;
+                let off = winkeys::ime_state();
+                let ups = eval("return window.__escUps;")?.as_u64().unwrap_or(0);
+                let inputs = eval("return window.__inputs;")?.as_u64().unwrap_or(0);
+                os.type_keys(&[Key::Escape])?;
+                d.call(
+                    "island.wait_for",
+                    json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+                        "until": format!("return window.__escUps > {ups} || null;")}),
+                )
+                .map_err(|e| format!("no key up of Escape with the input method off: {e}"))?;
+                let page = eval(&format!(
+                    "const b = document.activeElement; return {{ got: window.__got.splice(0), \
+                     inputs: window.__inputs - {inputs}, composing: window.__composing, \
+                     box: b && 'value' in b ? b.value : null }};"
+                ))?;
+                let after = winkeys::ime_state();
+                winkeys::ime_set_open(true)?;
+                ime["off_escape"] = json!({"before": off, "page": page, "after": after,
+                    "on_again": winkeys::ime_state()});
+            }
+            println!("{island}: ja cancel, the input method: {ime}");
+            imes.push((marks.len(), ime));
+        }
         let closed = island == "shell" && mark["dialog"] == false;
         marks.push(mark);
         if closed && marks.len() < cells.len() {
@@ -826,6 +870,10 @@ fn typed_into(
     }
     for (i, s) in switches {
         marks[i]["switch"] = s;
+    }
+    #[cfg(windows)]
+    for (i, ime) in imes {
+        marks[i]["ime"] = ime;
     }
     Ok(marks)
 }
@@ -1002,17 +1050,45 @@ fn verdict(
             if text != Some("") {
                 wrong.push(format!("a cancelled reading left {text:?}"));
             }
-            // The Escape's paced wait (`Paced::ime`) ended by its key up, not by an input.
-            let escape = held["paced"].as_array().and_then(|by| {
-                by.iter()
-                    .filter_map(|k| k.as_str())
-                    .find(|k| k.starts_with("Escape:"))
-            });
-            if escape.is_some_and(|k| !k.contains("input")) {
-                wrong.push(format!(
-                    "the cancel had not come by the Escape's key up ({})",
-                    escape.unwrap_or_default()
-                ));
+            // The input method left as the cancel found it; Escape with no reading the page's
+            // own key down (not the input method's), with no input, the box as it was (jncu5t).
+            let ime = &held["ime"];
+            if !ime.is_null() && ime["after"] != ime["before"] {
+                wrong.push(format!("the cancel left the input method otherwise: {ime}"));
+            }
+            let off = &ime["off_escape"];
+            if !off.is_null() {
+                let own = off["page"]["got"]
+                    .as_array()
+                    .is_some_and(|g| g.iter().any(|e| e == "down Escape Escape 27"));
+                if off["before"]["open"] != 0
+                    || off["after"] != off["before"]
+                    || !own
+                    || off["page"]["inputs"] != 0
+                    || off["page"]["box"] != ""
+                    || off["on_again"] != ime["before"]
+                {
+                    wrong.push(format!(
+                        "Escape with the input method off changed something, or it did not \
+                         come back as it was: {off}"
+                    ));
+                }
+            }
+            let plain = &ime["plain_escape"];
+            if !plain.is_null() {
+                let own = plain["page"]["got"]
+                    .as_array()
+                    .is_some_and(|g| g.iter().any(|e| e == "down Escape Escape 27"));
+                if !own
+                    || plain["page"]["inputs"] != 0
+                    || plain["page"]["box"] != ""
+                    || plain["ime"] != ime["before"]
+                {
+                    wrong.push(format!(
+                        "Escape with no reading was not the page's own key, or changed something: \
+                         {plain}"
+                    ));
+                }
             }
         }
         "return" if !goes_on => {
@@ -1343,36 +1419,7 @@ const EXPECTED_RED: &[Red] = &[
         why: AT_ONCE_WEBVIEW2,
         by: AT_ONCE_BY,
     },
-    Red {
-        place: "dialog",
-        cell: "cancel",
-        lang: "ja",
-        kind: "platform",
-        why: WEBVIEW2_ESCAPE,
-        by: "969eq8",
-    },
-    Red {
-        place: "composer",
-        cell: "cancel",
-        lang: "ja",
-        kind: "platform",
-        why: WEBVIEW2_ESCAPE,
-        by: "969eq8",
-    },
 ];
-
-/// Escape in a Japanese reading, typed on its own as a person does: WebView2 with Microsoft IME
-/// gives the page the key down and the key up (as `Process`, 229) and nothing else, the reading
-/// left as it was; a plain `<textarea>` in an iframe with none of the app's handlers the same,
-/// and one more key after it did not cancel it either (runs 52974419363, 52974423205 and
-/// 52974427161). The RichEdit control and GPUI's field cancel it at the same key. The app's
-/// handlers do not see it: each looks for `key === 'Escape'` or skips a composing key. Typed
-/// at once with the reading the cancel came at times, before the Pause that came with it.
-/// The app's side of it is jncu5t.
-#[cfg(windows)]
-const WEBVIEW2_ESCAPE: &str = "WebView2 with Microsoft IME does not cancel the reading at \
-     Escape (key down and key up, nothing else); a plain textarea neither (runs 52974419363, \
-     52974423205, 52974427161); the app's side is jncu5t";
 
 /// The islands' "at once" cell; GPUI's field types it too, with no listing, to show whether
 /// the keys are lost in WebView2 or before any window gets them.

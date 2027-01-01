@@ -2975,16 +2975,6 @@ pub struct ItemsUpdateArgs {
     pub folders: Option<Vec<String>>,
 }
 
-/// `item.claim` arguments.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ItemClaimArgs {
-    /// The project.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project: Option<String>,
-    /// The item.
-    pub item: String,
-}
-
 /// `item.setStatus` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemSetStatusArgs {
@@ -3026,29 +3016,6 @@ pub struct ItemFlagsArgs {
     /// Flags to remove.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remove: Option<Vec<serde_json::Value>>,
-}
-
-/// `item.attach` arguments.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ItemAttachArgs {
-    /// The project.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project: Option<String>,
-    /// The item (your own by default).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item: Option<String>,
-    /// The result, shown under ## Result.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
-    /// The pull request link.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pr: Option<String>,
-    /// Notes for the reviewer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notes: Option<String>,
-    /// Paths of files produced.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub files: Option<Vec<serde_json::Value>>,
 }
 
 /// `item.requestReview` arguments.
@@ -6616,28 +6583,6 @@ pub const OPS: &[OpInfo] = &[
         has_data: false,
     },
     OpInfo {
-        name: "item.claim",
-        area: "projects",
-        grant: "items",
-        tool: None,
-        agents: true,
-        agents_if: None,
-        agent_grant: None,
-        read_only: false,
-        destructive: false,
-        confirm: None,
-        routable: false,
-        since: "v2",
-        feature: None,
-        cli: Cli::None("agents' work-item tools and the app in v2"),
-        description: "Take an unblocked todo item and bind this chat to it (only with faustian.projects.agentsMayClaim).",
-        args: &[
-            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
-            ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
-        ],
-        has_data: false,
-    },
-    OpInfo {
         name: "item.setStatus",
         area: "projects",
         grant: "items",
@@ -6685,32 +6630,6 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "item", kind: "string", required: false, cli: false, description: "The item (your own by default)." },
             ArgInfo { name: "add", kind: "array", required: false, cli: false, description: "Flags to add." },
             ArgInfo { name: "remove", kind: "array", required: false, cli: false, description: "Flags to remove." },
-        ],
-        has_data: false,
-    },
-    OpInfo {
-        name: "item.attach",
-        area: "projects",
-        grant: "items",
-        tool: None,
-        agents: true,
-        agents_if: None,
-        agent_grant: None,
-        read_only: false,
-        destructive: false,
-        confirm: None,
-        routable: false,
-        since: "v2",
-        feature: None,
-        cli: Cli::None("agents' work-item tools and the app in v2"),
-        description: "Attach results to your item: a summary, a pull request link, notes, paths of produced files.",
-        args: &[
-            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
-            ArgInfo { name: "item", kind: "string", required: false, cli: false, description: "The item (your own by default)." },
-            ArgInfo { name: "summary", kind: "string", required: false, cli: false, description: "The result, shown under ## Result." },
-            ArgInfo { name: "pr", kind: "string", required: false, cli: false, description: "The pull request link." },
-            ArgInfo { name: "notes", kind: "string", required: false, cli: false, description: "Notes for the reviewer." },
-            ArgInfo { name: "files", kind: "array", required: false, cli: false, description: "Paths of files produced." },
         ],
         has_data: false,
     },

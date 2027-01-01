@@ -2195,6 +2195,9 @@ pub enum Ask {
     /// The panel's "Araçları yenile" (`mcpRefresh {chat}`): `chat.mcpRefresh`, the agent
     /// connects its servers again.
     McpRefresh(String),
+    /// The owner layer's answer to a card (98k3ly, `assets/shell/owner.js`: `ownerAnswer
+    /// {card, allow}`): `owner.answer`.
+    OwnerAnswer { card: String, allow: bool },
     /// Stop this chat's team: it and every chat its agents started, down the chain (the same
     /// menu's "Ekibi durdur", `teamStop {chat}`; `team.stop`).
     TeamStop(String),
@@ -2441,7 +2444,7 @@ pub fn dialog_team(m: &Value) -> bool {
 }
 
 /// The MCP clients' grants (v2's) the settings show, in v2's order.
-pub const CLIENT_GRANTS: [&str; 7] = [
+pub const CLIENT_GRANTS: [&str; 8] = [
     "read",
     "message",
     "autoChats",
@@ -2449,6 +2452,8 @@ pub const CLIENT_GRANTS: [&str; 7] = [
     "permissions",
     "jobs",
     "jobsAdmin",
+    // Not v2's (98k3ly): changing the MCP servers, each change an owner card.
+    "mcpServers",
 ];
 
 /// The grants a page sent: an object of v2's alone, each true or false; anything else, none.
@@ -2587,6 +2592,10 @@ pub fn ask(m: &Value) -> Ask {
                     _ => Ask::Nothing,
                 },
                 Some("mcpRefresh") => text(&a["chat"]).map_or(Ask::Nothing, Ask::McpRefresh),
+                Some("ownerAnswer") => match (text(&a["card"]), a["allow"].as_bool()) {
+                    (Some(card), Some(allow)) => Ask::OwnerAnswer { card, allow },
+                    _ => Ask::Nothing,
+                },
                 Some("flag") => {
                     let flag = match a["flag"].as_str() {
                         Some("starred") => Some(Flag::Starred),
@@ -3701,6 +3710,29 @@ pub fn chat_mcp_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
         }
         .to_string(),
     )
+}
+
+/// Why the hub did not take an answer on an owner card (98k3ly, `owner.answer`), in the user's
+/// language, as the card says it. `None` for another refusal.
+pub fn owner_refusal(detail: &Value) -> Option<String> {
+    owner_refusal_in(language(), detail)
+}
+
+/// [`owner_refusal`] in `lang`.
+pub fn owner_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    let (tr, en) = match detail["code"].as_str()? {
+        "owner_card_not_armed" => (
+            "Kart daha yeni açıldı; bir an sonra yeniden onayla.",
+            "The card has only just opened; approve again in a moment.",
+        ),
+        "owner_card_gone" => ("Bu kart artık açık değil.", "This card is no longer open."),
+        "proven_window_only" => (
+            "Kartı yalnız hub'ı başlatan pencere cevaplar.",
+            "Only the window that started the hub answers the card.",
+        ),
+        _ => return None,
+    };
+    Some(if lang == Lang::En { en } else { tr }.to_string())
 }
 
 /// Each setting `item.set` refused (`item_run_invalid`), by field, in the user's language: the

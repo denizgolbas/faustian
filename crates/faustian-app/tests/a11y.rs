@@ -1924,3 +1924,85 @@ fn bekleyenler_says_what_a_screen_reader_needs() {
         Ok(())
     });
 }
+
+/// The owner card (98k3ly) for a keyboard and a reader: the user's terminal asks to add an MCP
+/// server and the card comes in the app's own layer (not `confirm()`): an alert dialog, modal,
+/// named by its title and described by what is asked; the card a group named by who asks and
+/// what. The focus starts on "Reddet" (Escape its key, said by `aria-keyshortcuts`); "Onayla" is
+/// a Tab stop with no key, off until the card is armed; Tab goes round the card's two buttons and
+/// stays in the layer. Escape rejects the card: the terminal is refused, the layer goes and the
+/// keyboard is back where it was.
+#[test]
+fn an_owner_card_is_answered_from_the_keyboard_and_said_to_a_reader() {
+    const ASK_JS: &str = "const q = document.querySelector('body > .fa-owner .fa-owner-d'); \
+         const a = document.activeElement; \
+         if (!q) return { open: false, inLayer: !!(a && a.closest('.fa-owner')) }; \
+         const name = document.getElementById(q.getAttribute('aria-labelledby')); \
+         const says = document.getElementById(q.getAttribute('aria-describedby')); \
+         const c = q.querySelector('.fa-oc'); \
+         const yes = c.querySelector('.fa-oc-yes'); const no = c.querySelector('.fa-oc-no'); \
+         return { open: true, role: q.getAttribute('role'), modal: q.getAttribute('aria-modal'), \
+           name: name && name.textContent, says: says && says.textContent, \
+           card: [c.getAttribute('role'), c.getAttribute('aria-label')], \
+           no: [no.firstChild.textContent, no.getAttribute('aria-keyshortcuts'), no.tabIndex], \
+           yes: [yes.firstChild.textContent, yes.getAttribute('aria-keyshortcuts'), yes.tabIndex, yes.getAttribute('aria-disabled')], \
+           on: a && q.contains(a) ? a.dataset.k : null };";
+    let s = common::Scratch::new();
+    let drv = t01_driver::client::Scratch::new(s.dir.path()).unwrap();
+    driven::driven_on(&s, &drv, None, "quit", |d| {
+        d.there("shell", "#root .inbox")?;
+        let got = s.terminal_asks(
+            "mcpServers.add",
+            json!({"name": "notlar", "command": "notlar-mcp"}),
+        );
+        d.there("shell", "body > .fa-owner .fa-oc[data-state=\"armed\"]")?;
+        let q = d.shell(ASK_JS)?;
+        let card = q["on"].as_str().unwrap_or_default().to_string();
+        let id = card.strip_prefix("owner-reject:").unwrap_or_default();
+        assert!(!id.is_empty(), "the focus is not on Reddet: {q}");
+        assert_eq!(
+            (&q["role"], &q["modal"], &q["name"]),
+            (
+                &json!("alertdialog"),
+                &json!("true"),
+                &json!("Onayın gerekiyor")
+            ),
+            "{q}"
+        );
+        assert!(
+            q["says"]
+                .as_str()
+                .is_some_and(|t| t.contains("MCP sunucularını değiştirmek istiyor")),
+            "the layer is not described: {q}"
+        );
+        assert_eq!(
+            q["card"],
+            json!(["group", "Terminal: MCP sunucusu eklemek istiyor"])
+        );
+        assert_eq!(q["no"], json!(["Reddet", "Escape", 0]), "{q}");
+        assert_eq!(q["yes"], json!(["Onayla", null, 0, null]), "{q}");
+        // Tab goes round the card's two buttons and stays in the layer.
+        let mut seen = vec![q["on"].clone()];
+        for _ in 0..2 {
+            assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+            seen.push(d.shell(ASK_JS)?["on"].clone());
+        }
+        assert_eq!(
+            seen,
+            [
+                json!(format!("owner-reject:{id}")),
+                json!(format!("owner-approve:{id}")),
+                json!(format!("owner-reject:{id}"))
+            ]
+        );
+        // Escape: rejected; the layer goes and the keyboard is not left in it.
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        assert_eq!(
+            common::terminal_got(&got)?,
+            Err("owner_card_rejected".to_string())
+        );
+        d.there("shell", "body:not(:has(.fa-owner))")?;
+        assert_eq!(d.shell(ASK_JS)?, json!({"open": false, "inLayer": false}));
+        Ok(())
+    });
+}

@@ -178,6 +178,50 @@ pub fn window_of(pid: u32) -> Result<isize, String> {
     }
 }
 
+/// `WM_IME_CONTROL` to the default IME window of the window with the keyboard (it takes it from
+/// any process: WebView2's window is its browser process's): its answer, none where there is no
+/// such window or it does not answer.
+fn ime_control(what: usize, value: isize) -> Option<usize> {
+    use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_IME_CONTROL,
+    };
+    // SAFETY: a plain query of a window.
+    let ime = unsafe { ImmGetDefaultIMEWnd(keyboard_window()) };
+    if ime.is_invalid() {
+        return None;
+    }
+    let mut got = 0usize;
+    // SAFETY: a message with no pointer in it, to a window of any process; a hung one is given
+    // up after a moment.
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            ime,
+            WM_IME_CONTROL,
+            WPARAM(what),
+            LPARAM(value),
+            SMTO_ABORTIFHUNG,
+            2000,
+            Some(&mut got),
+        )
+    };
+    (sent.0 != 0).then_some(got)
+}
+
+/// The input method of the window with the keyboard: whether it is open and its conversion mode
+/// (imm.h's `IMC_GETOPENSTATUS` and `IMC_GETCONVERSIONMODE`, not in the windows crate).
+pub fn ime_state() -> serde_json::Value {
+    serde_json::json!({"open": ime_control(0x0005, 0), "mode": ime_control(0x0001, 0)})
+}
+
+/// The input method of the window with the keyboard turned off or on (`IMC_SETOPENSTATUS`), as
+/// its user may have it.
+pub fn ime_set_open(open: bool) -> Result<(), String> {
+    ime_control(0x0006, open as isize)
+        .map(drop)
+        .ok_or_else(|| format!("the input method did not take its open status {open}"))
+}
+
 /// The window with the keyboard: the foreground window's focus, or the foreground window.
 fn keyboard_window() -> HWND {
     // SAFETY: plain queries of the foreground window and its thread.
