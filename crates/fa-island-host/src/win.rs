@@ -313,7 +313,13 @@ fn build(
             NewWindowResponse::Deny
         })
         .with_download_started_handler(|_, _| false)
+        .with_initialization_script(ESCAPE_IN_READING)
         .with_ipc_handler(move |request| {
+            // On the island thread, at once: the input method's reading is open now.
+            if request.body() == READING_ESCAPED {
+                cancel_reading();
+                return;
+            }
             let from = request.uri().to_string();
             message(&messages, from, request.into_body());
         })
@@ -328,6 +334,81 @@ fn build(
         .map_err(|e| format!("web view: {e}"))?;
     VIEWS.with(|v| v.borrow_mut().insert(id, Rc::new(view)));
     Ok(())
+}
+
+// The windows crate's value, where it has one.
+const _: () =
+    assert!(crate::imc::SET_OPEN == windows::Win32::UI::Input::Ime::IMC_SETOPENSTATUS as usize);
+
+/// What a page posts when Escape's key goes up in an input method's reading ([`cancel_reading`]).
+const READING_ESCAPED: &str = "faustian:reading-escaped";
+
+/// Every island's page, before its own scripts (jncu5t): Escape's key up while a reading is open
+/// tells the host. Only listened to, in the capture phase: the page's own handlers get the key
+/// down and the key up as before.
+const ESCAPE_IN_READING: &str = r#"addEventListener("keyup", (e) => {
+  if (e.isTrusted && e.code === "Escape" && e.isComposing && window.ipc) {
+    try { window.ipc.postMessage("faustian:reading-escaped"); } catch (_) {}
+  }
+}, true);"#;
+
+/// The input method's reading cancelled, as a RichEdit control's is at Escape (jncu5t): WebView2
+/// with Microsoft IME gives the page Escape's key down and key up and leaves the reading open
+/// (the IME matrix's Japanese cancel; a plain textarea the same, runs 52974419363, 52974423205,
+/// 52974427161). The window with the keyboard is WebView2's, of its browser process, where
+/// IMM32's calls on an input context do not reach (`ImmGetContext` gives none, runs
+/// 53134299640, 53134305897, 53134312097); its default IME window takes `WM_IME_CONTROL` from
+/// any process. Closing the input method drops the reading (the page gets an empty
+/// `compositionupdate`, `input` and `compositionend`, the box as before the reading); it is
+/// opened again and its conversion mode put back, as the user had them. Nothing when the input
+/// method is not open.
+fn cancel_reading() {
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::{
+            Input::Ime::ImmGetDefaultIMEWnd,
+            WindowsAndMessaging::{
+                GUITHREADINFO, GetGUIThreadInfo, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+                WM_IME_CONTROL,
+            },
+        },
+    };
+    let control = |ime: HWND, what: usize, value: isize| {
+        let mut got = 0usize;
+        // SAFETY: a message with no pointer in it, to a window that may be of another process;
+        // a hung one is given up after a moment.
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                ime,
+                WM_IME_CONTROL,
+                WPARAM(what),
+                LPARAM(value),
+                SMTO_ABORTIFHUNG,
+                500,
+                Some(&mut got),
+            )
+        };
+        (sent.0 != 0).then_some(got)
+    };
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the foreground thread's state into a struct of ours, its size set; the island's
+    // child window shares that thread's input, so its focus is the key's window.
+    if unsafe { GetGUIThreadInfo(0, &mut info) }.is_err() || info.hwndFocus.is_invalid() {
+        errln!("fa-island-host: no window with the keyboard to cancel the reading in");
+        return;
+    }
+    // SAFETY: a plain query of a window.
+    let ime = unsafe { ImmGetDefaultIMEWnd(info.hwndFocus) };
+    if ime.is_invalid() {
+        errln!("fa-island-host: no input method window to cancel the reading with");
+        return;
+    }
+    if crate::cancel_reading_with(&mut |what, value| control(ime, what, value)) == Some(false) {
+        errln!("fa-island-host: the input method did not take the cancel of its reading");
+    }
 }
 
 /// Whether an island's web view was made yet: written once by the island thread, read by

@@ -2,9 +2,9 @@
 # the runner's own user: the Turkish Q and F layouts, Microsoft IME (Japanese), Microsoft Pinyin
 # (Chinese, simplified) and the Microsoft Korean IME, each language's own input method, with
 # nothing downloaded. What the runner has is written to OUT_DIR/engines.txt: the user's language
-# list as it is set, the input methods (TSF text services) the system has, and the Windows
-# language features installed. Only on a CI runner (s1-ime.yml): it changes the user's language
-# list. Usage: setup-windows.ps1 OUT_DIR
+# list as it is set, the input methods (TSF text services) the system has, the Windows
+# language features installed, the WebView2 Runtime's version and the Windows build. Only on a
+# CI runner (s1-ime.yml): it changes the user's language list. Usage: setup-windows.ps1 OUT_DIR
 param([Parameter(Mandatory = $true)][string] $Out)
 $ErrorActionPreference = 'Stop'
 if ($env:CI -ne 'true') {
@@ -48,5 +48,17 @@ if (Test-Path $tips) {
 Get-WindowsCapability -Online -Name 'Language.*' -ErrorAction SilentlyContinue |
   Where-Object State -eq 'Installed' | ForEach-Object { $_.Name } |
   Out-File $engines -Append -Encoding utf8
+
+# The WebView2 Runtime the islands run on (jncu5t: for a report upstream): EdgeUpdate's `pv` of
+# its client, machine-wide or the user's.
+"== WebView2 Runtime (EdgeUpdate pv)" | Out-File $engines -Append -Encoding utf8
+$client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+foreach ($key in "HKLM:\SOFTWARE\WOW6432Node\$client", "HKLM:\SOFTWARE\$client", "HKCU:\SOFTWARE\$client") {
+  $pv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+  if ($pv) { "$key $pv" | Out-File $engines -Append -Encoding utf8 }
+}
+"== Windows build" | Out-File $engines -Append -Encoding utf8
+$nt = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+"$($nt.ProductName) $($nt.DisplayVersion) $($nt.CurrentBuild).$($nt.UBR)" | Out-File $engines -Append -Encoding utf8
 
 Get-Content $engines
