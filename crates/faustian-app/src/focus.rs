@@ -202,6 +202,10 @@ pub enum AppAction {
 /// A new agent opens the new agent dialog (its button names ⌘N); a new chat starts one with
 /// the defaults, as design/KLAVYE.md and v2 have it.
 pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
+    // Only an action of the registry (fa-actions, UI-1.9), with arguments its schema takes.
+    // Whatever asked for it (a key, the menu, the shell page) was checked where it came in;
+    // `Surfaces::NONE` checks no surface here.
+    fa_actions::check(id, args, fa_actions::Surfaces::NONE).ok()?;
     match id {
         "agent.stop" => Some(AppAction::StopTurn),
         "pane.close" => Some(AppAction::ClosePane),
@@ -1204,6 +1208,13 @@ mod tests {
         assert_eq!(action(&key(&mut f, "cmd-1")), Some(AppAction::GotoChat(1)));
         assert_eq!(action(&key(&mut f, "cmd-9")), Some(AppAction::GotoChat(9)));
         assert_eq!(app_action("agent.goto", None), None);
+        // Arguments the registry's schema refuses are nothing, as an unknown id is.
+        assert_eq!(app_action("agent.goto", Some(&json!({"index": 10}))), None);
+        assert_eq!(
+            app_action("layout.set", Some(&json!({"mode": "tabs"}))),
+            None
+        );
+        assert_eq!(app_action("pane.nothing", None), None);
         assert_eq!(app_action("agent.goto", Some(&json!({"index": 0}))), None);
         assert_eq!(
             goto_msg(3).to_json(),

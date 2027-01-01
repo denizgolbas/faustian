@@ -73,6 +73,8 @@ required-features = ["test-acp-stub"]
 
 [dependencies]
 anyhow = "1"
+# The action registry (UI-1.9): an action the app runs is one of it.
+fa-actions = { path = "../fa-actions" }
 fa-chat-live = { path = "../fa-chat-live" }
 fa-chat-pane = { path = "../fa-chat-pane" }
 # The island host on every OS: WKWebView on macOS, WebKitGTK on Linux, WebView2 on Windows.
