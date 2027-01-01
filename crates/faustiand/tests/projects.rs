@@ -5064,6 +5064,125 @@ async fn an_items_chat_started_before_a_restart_is_closed_once_it_is_finished() 
     stop(c, &root).await;
 }
 
+/// Item `id`'s last worker row in `project.snapshot`'s runtime (v2's `lastChat`).
+#[cfg(unix)]
+async fn last_worker_row(c: &HubClient, id: &str) -> Value {
+    let snap = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id)
+        .and_then(|i| i["runtime"]["chats"].as_array())
+        .and_then(|l| l.iter().rfind(|r| r["role"] == "worker").cloned())
+        .unwrap_or(Value::Null)
+}
+
+/// The projects' `projects.changed` events, from now on.
+#[cfg(unix)]
+async fn projects_events(c: &HubClient) -> EventStream {
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    c.subscribe(Subscription::events(kinds)).await.unwrap().1
+}
+
+/// v2's `live` of an item's chat row (its window's `liveState`), which v2's Projects view reads
+/// with `closed` to say "sohbet kapandı" (workitems-close: "the Projects view shows the chat
+/// closed and offers Open Chat", "the item no longer shows the chat closed"): the state of the
+/// hub's chat the row names while it is open, null once it is closed. Sürdür (`item.continue`)
+/// opens it again: `closed` stays written, `live` says it is open, and the projects' watchers
+/// are told (`projects.changed`) so a page reads it again. A hub started again after that takes
+/// the open chat up as its item's (its row's `closed` notwithstanding), and closes it once the
+/// item is finished again (v2: "done again: to review, and the chat closes again").
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_chat_row_says_whether_its_chat_is_open_and_continuing_opens_it_again() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let root = Root::from_flag(base.join("data"));
+    let connect = || async {
+        HubClient::connect(ui(opts(&root, &base.join("home"))))
+            .await
+            .unwrap()
+    };
+    let folders = json!({"folders": [repo.to_string_lossy()]});
+    let c = connect().await;
+    let mut events = projects_events(&c).await;
+    c.call_raw("project.list", folders.clone()).await.unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: You are working on item 3.2").await;
+    drop(chat_events);
+    // Open and its turn over: the chat's state.
+    let row = last_worker_row(&c, "m0n1p2").await;
+    assert_eq!(
+        (&row["chat"], &row["live"], &row["closed"]),
+        (&json!(a), &json!("idle"), &Value::Null),
+        "an open chat's row: {row}"
+    );
+    // Done: closed by the hub, its row says when and that it is not open.
+    settled(&mut events).await;
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "m0n1p2", "status": "done"}),
+    )
+    .await
+    .unwrap();
+    until_closed(&c, &a).await;
+    settled(&mut events).await;
+    let row = last_worker_row(&c, "m0n1p2").await;
+    assert!(
+        row["closed"].is_u64() && row["live"].is_null(),
+        "a closed chat's row: {row}"
+    );
+    // Sürdür: the same chat open again, said to the projects' watchers.
+    let go = c
+        .call_raw("item.continue", json!({"item": "m0n1p2"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&go["chat"], &go["resumed"]),
+        (&json!(a), &json!("reopened"))
+    );
+    let said = told(&mut events, Duration::from_secs(5)).await;
+    assert!(
+        said.as_ref()
+            .is_some_and(|d| d["project"] == "fixt01" && d["items"] == json!(["m0n1p2"])),
+        "Sürdür is told to the projects' watchers: {said:?}"
+    );
+    let row = last_worker_row(&c, "m0n1p2").await;
+    assert!(
+        row["closed"].is_u64() && row["live"].is_string(),
+        "a chat open again after Sürdür: {row}"
+    );
+    settled(&mut events).await;
+    drop(events);
+    stop(c, &root).await;
+
+    // A new hub: the chat came back open; set to work and done again, it is closed again.
+    let c = connect().await;
+    let mut events = projects_events(&c).await;
+    c.call_raw("project.list", folders).await.unwrap();
+    assert!(open_chats(&c).await.contains(&a), "the chat came back");
+    settled(&mut events).await;
+    for to in ["running", "done"] {
+        c.call_raw("item.setStatus", json!({"item": "m0n1p2", "status": to}))
+            .await
+            .unwrap();
+        settled(&mut events).await;
+    }
+    until_closed(&c, &a).await;
+    stop(c, &root).await;
+}
+
 /// The notices with `code` in chat `chat`, once there is one (at most 15 s): the hub says
 /// them just after the turn's end.
 async fn notices(c: &HubClient, chat: &str, code: &str) -> Vec<Value> {

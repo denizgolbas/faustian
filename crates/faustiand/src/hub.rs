@@ -2992,6 +2992,11 @@ impl Hub {
         });
         let last = tokio::task::block_in_place(|| start::last_worker(&all, args))?;
         let (chat, nickname, resumed) = self.item_chat(&last)?;
+        // Its chat is open now (its row's `live`, [`Hub::items_live`]): a page reads it again.
+        self.events
+            .lock()
+            .unwrap()
+            .projects(&last.project, vec![last.item.clone()]);
         Ok(last.answer(&chat, &nickname, resumed))
     }
 
@@ -3259,7 +3264,7 @@ impl Hub {
             && self.rules(conn) == crate::tree::Rules::User;
         tokio::task::block_in_place(|| {
             let ui = conn.role() == Role::Ui;
-            let r = crate::projects::call_seen(
+            let mut r = crate::projects::call_seen(
                 op,
                 args,
                 places::home().as_deref(),
@@ -3267,6 +3272,9 @@ impl Hub {
                 &self.projects_seq,
                 self.item_limits(),
             );
+            if let (Ok(snap), "project.snapshot") = (&mut r, op) {
+                self.items_live(snap);
+            }
             // The projects the page shows are the ones watched: the app's folders, and the
             // home's again each time it lists them (one added there meanwhile).
             if ui && r.is_ok() {
@@ -3284,6 +3292,29 @@ impl Hub {
             }
             r
         })
+    }
+
+    /// v2's `live` of the items' chat rows in a snapshot (its window's `liveState`, which its
+    /// Projects view reads with `closed` to say "sohbet kapandı"): the state of the hub's chat a
+    /// row names while that chat is open, else null. The projects' files do not know it.
+    fn items_live(&self, snap: &mut Value) {
+        let chats = self.chats.lock().unwrap();
+        let items = snap.get_mut("items").and_then(Value::as_array_mut);
+        for it in items.into_iter().flatten() {
+            let rows = it
+                .get_mut("runtime")
+                .and_then(|r| r.get_mut("chats"))
+                .and_then(Value::as_array_mut);
+            for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
+                let live = row
+                    .get("chat")
+                    .and_then(Value::as_str)
+                    .and_then(|k| chats.get(k))
+                    .filter(|e| !e.chat.closed)
+                    .map_or(Value::Null, |e| json!(e.chat.state.as_str()));
+                row.insert("live".into(), live);
+            }
+        }
     }
 
     /// Chat `chat` works on the item `b` keeps: its session id goes in its runtime row once
