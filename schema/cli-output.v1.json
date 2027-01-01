@@ -476,11 +476,9 @@
         "name",
         "kind",
         "required",
-        "multiple",
-        "values",
-        "about"
+        "multiple"
       ],
-      "description": "One argument of a command, read from its spec."
+      "description": "One argument of a command, read from its spec. (A field left out when empty has\n`serde(default)`, so the schema does not require it.)"
     },
     "TreeNoun": {
       "type": "object",
@@ -571,10 +569,7 @@
         "out",
         "args",
         "options",
-        "v2",
-        "hidden",
-        "implemented",
-        "ops"
+        "implemented"
       ],
       "description": "The tree as `help --json` gives it (plan/11 §3.3: \"the whole tree with flags and types\").\n`name`, `usage`, `about` and `options` are v2's fields (its `cli/schema.json` `help`)."
     },
@@ -643,9 +638,7 @@
         "name",
         "kind",
         "required",
-        "multiple",
-        "values",
-        "about"
+        "multiple"
       ],
       "description": "A flag of a command: v2's `flag`, `type` and `about`, and the rest of its [`ArgSpec`]."
     },

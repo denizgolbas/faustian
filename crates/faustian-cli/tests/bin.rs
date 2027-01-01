@@ -189,3 +189,18 @@ fn head_1_in_a_shell() {
     assert_eq!(String::from_utf8_lossy(&sh.stdout), "{\n");
     assert_eq!(String::from_utf8_lossy(&sh.stderr), "exit=0\n");
 }
+
+/// The help names each variable, never the value the caller has in it.
+#[test]
+fn help_names_variables_never_their_values() {
+    let (code, out, _) = run(
+        &["--help"],
+        &[
+            ("FAUSTIAN_HOST", "ssh://someone@private-box"),
+            ("FAUSTIAN_TIMEOUT", "77"),
+        ],
+    );
+    assert_eq!(code, 0);
+    assert!(out.contains("[env: FAUSTIAN_HOST]"), "{out}");
+    assert!(!out.contains("private-box") && !out.contains("77"), "{out}");
+}
