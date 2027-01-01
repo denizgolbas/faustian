@@ -1,0 +1,5 @@
+{"at": "2026-12-29T17:16:46Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-30T09:57:03Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "running", "text": "30 Ara: Gazozcu Ramazan'a verildi (ravenbord, 8b6b72eb:52a51bf1…)."}
+{"at": "2026-12-30T09:59:45Z", "by": "agent Uşak 100 (koordinatör)", "kind": "edit", "fields": ["title", "description", "criteria"], "text": "30 Ara: hata değil, üç platform aynı; test gerçeğe uyacak, Linux'a özel menü yok."}
+{"at": "2026-12-30T12:10:16Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "30 Ara: #1241 birleşti. Linux menü hücreleri yeşil: olay sayfaya ulaşıyor, engellenmiyor, v2'nin chat-clip.js'i kendi menüsünü istemiyor, WebKitGTK'nin menüsü açılıyor (s1-ime 52744058553); EXPECTED_RED boş. Kırmızı kanıt 52726834496 (clip.rs:732). Menüde Inspect/Reload/Back yok. Not: 'menü açıldı' penceresi -100,-100'de 10x10; menü ekran resminde görünüyor."}
+{"at": "2026-12-30T12:10:16Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "running → accepted"}

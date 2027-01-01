@@ -1,0 +1,3 @@
+{"at": "2026-12-30T13:05:26Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-30T17:25:30Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "30 Ara: #1260 birleşti (Gazozcu Ramazan). Satır adı görünen metinle, çizildiği sırayla ve avatar harfleriyle başlıyor (\"S1, Sohbet 1, şimdi, Henüz mesaj yok, Başlıyor\"); geniş ve dar ray. a11y a_rails_row_is_named_with_what_it_shows (eski hâl iki genişlikte kırmızı, a11y.rs:1020). design check.mjs ince rayı da açıyor, 0 axe ihlali. v2 oracle'ı satır adına bakmıyor."}
+{"at": "2026-12-30T17:25:30Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "todo → accepted"}

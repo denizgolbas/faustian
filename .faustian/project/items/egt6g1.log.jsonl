@@ -4,3 +4,4 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"edit","fields":["tool","model","effort","mode","account","reviewModel","reviewAccount","blockedBy","description"]}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:58:00Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at": "2026-12-31T14:00:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "98k3ly'den: `faustian mcp list/add/edit/remove/enable/disable` ve `faustian chat mcp <sohbet> [on|off|refresh]` sözcükleri burada; hub işlemleri ve kartlı kapı 98k3ly (a)'da. Anahtar değerleri komut satırından değil stdin'den."}

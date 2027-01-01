@@ -3,13 +3,13 @@ id: pekyk9
 parent: 37fmyg
 order: yb
 title: "Kapı G0: yapıma geç / geçme"
-status: todo
+status: running
 flags: [fable]
 blockedBy: [gnqk3g, esk68f, 4q2zwf, a155pd, wqeph2, gqmexy, 6gk242, zw4cd2, vpqs1k, c82jnn, nf7db4, a2nmkz, 1p6q73, jb9f44, j42x8a, z68jk3, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-29T08:16:13Z
-rev: 15
+updated: 2027-01-01T21:40:00Z
+rev: 16
 account: claude-altay-ea-claude
 effort: high
 mode: plan
