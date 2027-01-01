@@ -90,13 +90,13 @@ Karar sahibin.
 
 ### 1. S1, S4, S5, S8 ve S12 bütün hedeflerde geçti
 
-Kısmen. S1, S4 ve S12 geçti; S5 Linux ve Windows'ta geçti; S8 geçmedi.
+Kısmen. S1, S4 ve S12 geçti. S5 `--hub=node` Linux, Windows ve macOS arm64'te geçti; HUB-01 7 aracın 6'sında. S8 geçmedi.
 
 | Deneme | Kanıt | Eksik |
 |---|---|---|
 | S1 | `spikes/y78ybh/RAPOR.md` ve bu dosya. Linux: koşu 53133630261 (9c946011). Windows: koşu 52993432323 (40b825a0). macOS alt denemeleri: "Alt denemeler" tablosu. | macOS insan oturumu (`spikes/y78ybh/SAHIP-OTURUMU.md`). Bu bir **yapım sırasındaki koşul**; G0'ı tutmuyor. Windows'ta en yüksek gecikme iki koşuda 2 kareyi aştı. |
 | S4 | `plan/p0/s4-editor-cekirdegi.md` (#1239). Bütçe başına geç/geçme var. Linux ve Windows 5'er koşu. Bütün alt maddeler kabul (nyy0ch, mnn733, 8s4v35). | macOS arm64'te 5 değil 3 koşu (R-mac kuralı tutmadı). Pencere isteyen kısımlar (B4a/B5 uçtan uca, B12, B22, B23 "ekranda") P2'de ölçülecek: p82967, sfr5ta, a58qk6. |
-| S5 | `spikes/nbhdjh/`. Kâhin koşusu 53170506747 (v3 3f851d64): `--hub=node` 29 dosyanın 29'u ubuntu-24.04'te ve windows-2025'te yeşil. HUB-05 Rust hub'la karşılandı. | macOS x86_64 P0 dışı (koordinatör kararı 29 Aralık, koşu 52491532115: Node SEA macOS x64'te çalışmıyor). macOS arm64'te `--hub=node` koşmadı. HUB-01 7 aracın 6'sında. |
+| S5 | `spikes/nbhdjh/`. Kâhin koşusu 53170506747 (v3 3f851d64): `--hub=node` 29 dosyanın 29'u ubuntu-24.04'te ve windows-2025'te yeşil. macOS arm64 (macos-15): koşu 53197898272, 29/29 yeşil (cfurxf; v3 1543d2c0, yalnız iş akışı macos-15'e indirilmiş bir yoklama dalında). HUB-05 Rust hub'la karşılandı. HUB-01: `plan/05-hub01-mcp-yetenekleri-tr.md`, macOS arm64'te ölçüldü. | macOS x86_64 P0 dışı (koordinatör kararı 29 Aralık, koşu 52491532115: Node SEA macOS x64'te çalışmıyor). HUB-01 7 aracın 6'sında: Antigravity sahibin kuralıyla başlatılmıyor. |
 | S8 | `spikes/y92dkr/RAPOR.md`. MSIX WACK geçti. Altı hedefin soğuk derleme süresi var (§3.6). | Altı yapıtın temiz makinede kurulum kanıtı depoda yok. REL-0.1 kısmen. REL-0.2 (gerçek imza ve noter) koşmadı: sırlar 19 Aralık'tan beri depoda, son s8 koşuları (51622142691, 51622143425) 24 Aralık'ta durduruldu. REL-0.7 kısmen. |
 | S12 | `plan/p0/s12-v2-temel.md`, `spikes/7sveb0/`. Altı senaryo çalışıyor. B6, B8, B10, B16'nın v2 temeli: macos-15-intel koşu 52460798839, macos-15 arm64 koşu 52471138216. | Referans makine alınmadı (sahip kararı 24 Aralık). Sayılar GitHub koşucusunun, M5'in değil. |
 
@@ -144,7 +144,7 @@ Sınırlar:
 
 ### 4. Plan, deneme sayılarıyla yeniden tahmin edildi
 
-Ölçüm yapıldı; takvimin yeniden yazılması koşul.
+Evet, plan düzeyinde (cfurxf). Madde dosyalarındaki süreler değişmedi.
 
 - Ölçüm `plan/p0/g0-ajan-sureleri.md`'de. plan/15 §11'in G0'da istediği ilk ayar bu: 27 P0 maddesinin gerçek
   süresi, maddenin tahminiyle yan yana.
@@ -154,8 +154,12 @@ Sınırlar:
 - P0 takvimde 8 gün sürdü. plan/00 "3–3,5 ay" diyordu.
 - Sonuç: yazma süresi tahmin edilenden çok kısa; takvimi bekleme belirliyor. plan/15'in "madde başına ek süre"
   varsayımı (olası 3 sa) bunu karşılamıyor.
-- plan/15 §11'in çarpanı, takvim tablosu ve madde dosyalarındaki "ajan ~X saat" satırları henüz yeniden
-  yazılmadı. Bu madde dosyalarına yazmayı gerektiriyor; planlayıcının işi.
+- Yeniden tahmin aynı dosyanın "Yeniden tahmin (plan düzeyinde)" bölümünde. Ölçülen oran 188 açık maddenin 6.080
+  ajan-saatine uygulandı; 9 paralel ajan. Kabul beklemesi ayrı bir kalem.
+- Olası durum: 1.131 ajan-saati; **G1 ~26 gün, G4 ~94 gün** (1 Ocak'tan). plan/15 §12'nin olası sayısı 58 ve
+  153 gündü.
+- Olası G4'ün 11 günü yazma, 11 günü kabul beklemesi, 72 günü kapı beklemesi.
+- Madde dosyalarındaki "ajan ~X saat" satırları değişmedi; oran bütün plana uygulanıyor.
 
 ### G0 sonrası koşullar
 
@@ -168,8 +172,8 @@ Hiçbiri yapımı durdurmuyor. Her biri G1'den önce kapanır; hepsi cfurxf'in k
    bağlı.
 4. **S4:** macos-15 arm64'te 5 koşu. Pencere isteyen bütçeler P2 maddelerinde: p82967, sfr5ta, a58qk6.
 5. **S5:**
-   - HUB-01'in yedinci aracı;
-   - macOS arm64'te `--hub=node` kâhin koşusu;
+   - HUB-01'in yedinci aracı (Antigravity): ajanlar başlatamaz. Sahip kendi makinesinde
+     `spikes/nbhdjh/probe/hub01-probe.js`'te `skip`'i kaldırıp bir kez koşabilir;
    - Intel Mac'te hub gerekirse yol SEA değil (paketli node + hub.js).
 6. **S8 (gehhva, üretim sürüm hattı):**
    - REL-0.2: gerçek sırlarla, elle başlatılan bir koşuda imza, noter ve `spctl`;
@@ -179,5 +183,5 @@ Hiçbiri yapımı durdurmuyor. Her biri G1'den önce kapanır; hepsi cfurxf'in k
 7. **Derleme süresi (gehhva):**
    - `faustian-app`'in sürüm derleme süresi her Mac havuzunda ölçülür; ilk etiket koşusu yeter;
    - kendi Mac havuzumuz kurulursa orada da ölçülür.
-8. **Yeniden tahmin:** plan/15 §11'in çarpanı, takvimi ve madde süreleri `plan/p0/g0-ajan-sureleri.md`'ye göre
-   yeniden yazılır. Kabul beklemesi ayrı bir kalem olur.
+8. **Yeniden tahmin:** plan düzeyinde yapıldı (`plan/p0/g0-ajan-sureleri.md`). Oran, yapımın ilk haftalarında
+   P1 maddelerinin gerçek süreleriyle yeniden ölçülmeli. Kanıtı deneme maddeleri; üretim kodu daha uzun sürebilir.

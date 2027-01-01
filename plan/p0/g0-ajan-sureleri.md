@@ -1,6 +1,6 @@
 # P0 alt işlerinin gerçek süreleri (G0 için ilk ayar)
 
-1 Ocak 2027, pekyk9 (G0 kapanış denetimi). plan/15 §11 şunu istiyor: "P0 denemeleri bittiğinde her alt işin
+1 Ocak 2027, pekyk9 (G0 kapanış denetimi), cfurxf. plan/15 §11 şunu istiyor: "P0 denemeleri bittiğinde her alt işin
 gerçek ajan-saati (başlangıç–kabul) ölçülür." Bu dosya o ölçüm. plan/20'nin "G0 kararı" bölümü buna dayanıyor.
 
 ## Nasıl ölçüldü
@@ -76,3 +76,67 @@ gerçek ajan-saati (başlangıç–kabul) ölçülür." Bu dosya o ölçüm. pla
   değiştirmiş.
 - Kapanışı ~110–136 saat olanlar 29–30 Aralık'taki toplu kabulü bekledi. Kapanışı kısa olanlar birleşince
   (`done`) ya da incelemeden hemen sonra kapandı.
+
+## Yeniden tahmin (plan düzeyinde)
+
+1 Ocak 2027, cfurxf. plan/15 §11–12'nin takvimi, yukarıdaki ölçümle yeniden hesaplandı. Madde dosyalarındaki
+"ajan ~X saat" satırları değişmedi; oran bütün plana uygulanır. Hesap G0'dan (1 Ocak) başlar.
+
+### Girdiler
+
+| | İyimser | Olası | Kötümser | Kaynak |
+|---|---:|---:|---:|---|
+| Yazma oranı (gerçek süre / plan/15 tahmini) | 0,065 | 0,19 | 0,45 | P0 ölçümü: ortanca, toplam oranı (160 / 861), p90 |
+| Dalga başına kabul beklemesi | 2,7 sa | 8,1 sa | 53 sa | P0 ölçümü, ilk teslimden kapanışa (29 madde) |
+| Etkin gün (ajan başına) | 18 sa | 14 sa | 12 sa | plan/15 §11 |
+| Kapı beklemeleri (D-G, G1–G4) | 36 gün | 72 gün | 110 gün | plan/15 §11, değişmedi |
+
+- Kalan iş: tahmini olan 188 açık madde, toplam **6.080 ajan-saati** (aralık 2.170–14.996). 231 açık maddenin 43'ünde
+  tahmin yok; hesapta değiller.
+- Paralel ajan: 9.
+- Kabul beklemesinin dağılımı ikiye ayrılıyor. 29 P0 maddesinin 16'sı 24 saatten kısa bekledi (ortalama 2,7 sa,
+  koordinatörün incelemesi). 13'ü 24 saatten uzun bekledi (ortanca 116 sa). Bunlar sahibin kabulünü bekledi; sahip
+  onaylarını 29 Aralık'ta koordinatöre devredince toplu kabul edildiler. Ortanca 8,1 sa, ortalama 53 sa.
+  Kötümser sütun, sahibin kabulünün yeniden yolda olduğu durum.
+
+### Yöntem
+
+- **Yazma:** her dalga, ya en uzun maddesi kadar sürer ya da 9 ajanın kapasitesi kadar; hangisi uzunsa. Süre =
+  tahmin × oran.
+- **Kabul:** her dalga bir sonrakinden önce bir kez kabul bekler. Dalga sayısı × dalga başına bekleme.
+- **Kapı:** plan/15'in kapı beklemeleri (2 hafta kullanım, betalar, kademeli dağıtım). Bunlar ajan hızıyla
+  kısalmaz.
+- G1'e kadar 13 dalga (P1'in son dalgası 22). G4'e kadar 32 dalga (P4'ün son dalgası 41).
+
+### Sonuç (takvim günü, 1 Ocak 2027'den)
+
+| | İyimser | **Olası** | Kötümser |
+|---|---:|---:|---:|
+| Yazma, ajan-saati (6.080 × oran) | 395 | **1.131** | 2.736 |
+| **G1** · yazma | 1,8 | **5,2** | 13,1 |
+| G1 · kabul beklemesi (13 dalga) | 1,5 | **4,4** | 28,7 |
+| G1 · kapı beklemesi (D-G + G1) | 8 | **16** | 26 |
+| **G1 toplam** | **11 gün** | **26 gün (~4 hafta)** | **68 gün** |
+| **G4** · yazma | 3,8 | **11,4** | 28,6 |
+| G4 · kabul beklemesi (32 dalga) | 3,6 | **10,8** | 70,7 |
+| G4 · kapı beklemesi (D-G + G1…G4) | 36 | **72** | 110 |
+| **G4 toplam** | **43 gün** | **94 gün (~3 ay)** | **209 gün** |
+
+Karşılaştırma: plan/15 §12 (Tur 4, 8 yazan) olası G1'i 58 gün, G4'ü 153 gün buluyordu.
+
+Okuma:
+- **Olası durumda G1 ~4 hafta, G4 ~3 ay.** Tur 4'ün olası sayısının G1'de ~%45'i, G4'te ~%60'ı.
+- **Yazma artık takvimin küçük parçası.** Olası G4'ün 11 günü yazma, 11 günü kabul beklemesi, 72 günü kapı
+  beklemesi.
+- **Kabul beklemesi yazma kadar tutuyor.** Kötümser durumda, yani sahibin kabulü yeniden yolda olursa, G4'te
+  yazmanın 2,5 katı (71 gün). Takvimi en çok kısaltan şey, kabulün koordinatörde kalması.
+- Kapı beklemeleri sahibin ölçütleri (plan/15 §11). Kısaltmanın tek yolu onları değiştirmek. Örneğin G3'ün 4
+  haftalık açık betası tek başına olası G4'ün ~%30'u.
+
+Sınırlar:
+- Oran 27 P0 maddesinden. Bunların çoğu deneme; üretim kodu daha uzun sürebilir. Kötümser oran (p90) bunun
+  için.
+- Kritik yol dalga sırasıyla yaklaşık alındı; madde madde bağımlılık çizilmedi.
+- Dalgasız 28 madde (941 sa) yalnız toplam kapasiteye girdi.
+- İlk teslimden sonraki inceleme ve düzeltme turları kabul beklemesinin içinde sayıldı. Ayrı bir düzeltme oranı
+  ölçülmedi.
