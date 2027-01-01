@@ -92,14 +92,17 @@
         clientName: 'İstemcinin adı', clientNameHelp: 'Mesajları bu adla etiketlenir.', clientNameHint: 'Örneğin Claude Desktop',
         mayDo: 'Neler yapabilsin', noClients: 'Henüz bağlı bir MCP istemcisi yok.',
         grants: {
-          read: ['Okuma', 'sohbetleri listele ve oku, hesapları ve projeleri listele'],
+          read: ['Okuma', 'sohbetleri listele ve oku; hesapları, projeleri ve MCP sunucularını listele'],
           message: ['Mesaj', 'mesaj gönder, cevap bekle, bir turu durdur'],
           autoChats: ['Otomatik sohbetlere mesaj', 'izin sormadan çalışan sohbetlere mesaj gönder'],
           start: ['Ajan başlatma', 'hesaplarından biriyle bir ajan başlat'],
           permissions: ['İzinleri yanıtlama', 'bir sohbetin izin sorusuna bir kez izin ver ya da reddet'],
           jobs: ['Görevler', 'görevleri ve çalışmalarını listele, görev çalıştır, çalışma iptal et'],
           jobsAdmin: ['Görevleri değiştir', 'görev oluştur, değiştir, duraklat ve sil (kapalı başlarlar)'],
+          mcpServers: ['MCP sunucularını değiştirme', 'sunucu ekle, değiştir, kaldır; bir sohbete ver ya da al'],
         },
+        security: 'güvenlik',
+        loose: 'Açmak bir gevşetmedir: bu istemci ajanlarının ulaştığı araçları değiştirebilir. Her değişiklik yine bu pencerede bir kartla sorulur; onaylamadıkça hiçbir şey değişmez.',
         notYet: 'Bu sürümde henüz bunun aracı yok.',
         online: 'bağlı', lastSeen: (when) => `son bağlantı ${when}`, never: 'hiç bağlanmadı',
         removeAsk: (n) => `${n} kaldırılsın mı? Bağlantısı hemen kesilir.`,
@@ -169,14 +172,17 @@
         clientName: "The client's name", clientNameHelp: 'Its messages are labelled with it.', clientNameHint: 'For example Claude Desktop',
         mayDo: 'What it may do', noClients: 'No MCP client is connected yet.',
         grants: {
-          read: ['Read', 'list chats and read them, list accounts and projects'],
+          read: ['Read', 'list chats and read them; list accounts, projects and MCP servers'],
           message: ['Message', 'send messages, wait for replies, stop a turn'],
           autoChats: ['Message automatic chats', 'message chats that run without permission questions'],
           start: ['Start agents', 'start an agent with one of your accounts'],
           permissions: ['Answer permissions', "allow once or reject a chat's permission question"],
           jobs: ['Jobs', 'list jobs and their runs, run jobs, cancel runs'],
           jobsAdmin: ['Change jobs', 'create, change, pause and delete jobs (they start turned off)'],
+          mcpServers: ['Change MCP servers', 'add, change and remove servers; give one to a chat or take it away'],
         },
+        security: 'security',
+        loose: 'Turning this on loosens things: this client can change the tools your agents reach. Each change is still asked on a card in this window; nothing changes unless you approve.',
         notYet: 'This version has no tool for it yet.',
         online: 'connected', lastSeen: (when) => `last connected ${when}`, never: 'never connected',
         removeAsk: (n) => `Remove ${n}? It is cut off at once.`,
@@ -398,7 +404,9 @@
   let saving = null;
   let refocus = null;
   const blank = () => ({ name: '', type: 'stdio', command: '', url: '', pairs: [{ name: '', value: '' }], scope: '' });
-  const GRANTS = ['read', 'message', 'autoChats', 'start', 'permissions', 'jobs', 'jobsAdmin'];
+  const GRANTS = ['read', 'message', 'autoChats', 'start', 'permissions', 'jobs', 'jobsAdmin', 'mcpServers'];
+  /** The grants that loosen what reaches the agents (98k3ly): a row of their own, saying so. */
+  const LOOSE = new Set(['mcpServers']);
   /** v2's defaults for a new client: reading and messaging. */
   const fresh = () => Object.fromEntries(GRANTS.map((g) => [g, g === 'read' || g === 'message']));
   /** The grants this version has no tool for yet (the hub keeps them, as v2's table has them). */
@@ -479,7 +487,7 @@
     list.setAttribute('aria-label', W.mayDo);
     for (const g of GRANTS) {
       const [name, hint] = W.grants[g];
-      const row = el('label', 'fa-sx-grant');
+      const row = el('label', LOOSE.has(g) ? 'fa-sx-grant loose' : 'fa-sx-grant');
       const box = el('input');
       box.type = 'checkbox';
       box.checked = !!now[g];
@@ -489,6 +497,13 @@
       box.addEventListener('change', () => change(g, box.checked));
       const txt = el('span', 'fa-sx-optt');
       txt.append(el('span', 'nm', name), el('span', 'hl', LATER.has(g) ? `${hint}. ${W.notYet}` : hint));
+      if (LOOSE.has(g)) {
+        txt.querySelector('.nm').append(el('span', 'fa-sx-sec', W.security));
+        const warn = el('span', 'fa-sx-loose', W.loose);
+        warn.id = `${key}:${g}:loose`;
+        box.setAttribute('aria-describedby', warn.id);
+        txt.append(warn);
+      }
       row.append(box, txt);
       list.append(row);
     }

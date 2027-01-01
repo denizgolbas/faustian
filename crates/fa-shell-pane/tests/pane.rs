@@ -573,7 +573,8 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
             "reach.changed",
             "projects.created",
             "mcpServers.changed",
-            "chat.mcpChanged"
+            "chat.mcpChanged",
+            "owner.card"
         ])
     );
     assert_eq!(c[0].tag, None, "a stream, not a reply");
@@ -8668,4 +8669,158 @@ fn the_chats_mcp_panel_reads_its_servers_and_sends_a_choice() {
         state_of(&out)["areaData"]["mcp"]["note"],
         json!({"refresh": true, "queued": true})
     );
+}
+
+/// The owner's cards (98k3ly): once the event stream is open (anew or after a reset) the open
+/// ones are read (`owner.cards`, an armed one drawn as such) and given to the page's owner
+/// layer; each `owner.card` event goes to it too, and the open ones are kept for a page made
+/// again (an ended one is not). "Onayla" and "Reddet" send `owner.answer`; the hub's answer goes
+/// back to the card, a refusal in the user's words. Not the proven window (`owner.cards`
+/// refused): no cards, nothing posted. An `owner.cards` answer that comes after a card it lists
+/// ended does not open that card again.
+#[test]
+fn the_owners_cards_reach_the_pages_layer_and_its_answer_reaches_the_hub() {
+    use fa_shell_pane::state::{Lang, owner_refusal_in};
+    let owner = |out: &[Out]| -> Vec<Value> {
+        posts(out)
+            .into_iter()
+            .filter(|e| e.t == "shell.pageMsg")
+            .map(|e| e.b.clone().unwrap())
+            .filter(|b| b["page"] == "owner")
+            .map(|b| b["msg"].clone())
+            .collect()
+    };
+    let card = |id: &str, state: &str| {
+        json!({"card": id, "state": state, "op": "mcpServers.add", "by": {"kind": "terminal"},
+            "what": {"name": "notlar", "type": "stdio", "target": "notlar-mcp --key ••••",
+                "envKeys": ["NOTLAR_ANAHTARI"], "headerKeys": []},
+            "openedMs": 1000, "expiresMs": 121_000})
+    };
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    // Not the proven window: the hub refuses; nothing for the layer.
+    let read = calls(&p.on_hub(HubIn::Subscribed))
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!((read.len(), read[0].op), (1, "owner.cards"));
+    let out = p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Err("proven_window_only".into()),
+    });
+    assert!(owner(&out).is_empty(), "{out:?}");
+    // The proven window: its open cards, as the events say them.
+    let read = calls(&p.on_hub(HubIn::Subscribed))[0].clone();
+    let mut row = card("k1", "open");
+    row.as_object_mut().unwrap().remove("state");
+    row["armed"] = json!(true);
+    let out = p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"cards": [row]})),
+    });
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "cards", "cards": [card("k1", "armed")]})]
+    );
+    // A second asker's card: to the layer, kept; a page made again has both.
+    let out = p.on_hub(HubIn::OwnerCard(card("k2", "open")));
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "card", "card": card("k2", "open")})]
+    );
+    p.on_hub(HubIn::OwnerCard(card("k2", "armed")));
+    p.on_page_gone();
+    assert!(
+        p.on_hub(HubIn::OwnerCard(card("k3", "open"))).is_empty(),
+        "no page"
+    );
+    p.on_hub(HubIn::OwnerCard(card("k3", "expired")));
+    let out = p.on_page_ready();
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "cards", "cards": [card("k1", "armed"), card("k2", "armed")]})]
+    );
+    // An answer: owner.answer; the hub's word goes back to the card.
+    for (m, want) in [
+        (
+            json!({"op": "ownerAnswer", "card": "k1", "allow": true}),
+            Ask::OwnerAnswer {
+                card: "k1".into(),
+                allow: true,
+            },
+        ),
+        (json!({"op": "ownerAnswer", "card": "k1"}), Ask::Nothing),
+        (json!({"op": "ownerAnswer", "allow": false}), Ask::Nothing),
+    ] {
+        assert_eq!(ask(&area_msg(m)), want);
+    }
+    let out = p.on_page(&area(
+        json!({"op": "ownerAnswer", "card": "k1", "allow": true}),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        (c.len(), c[0].op, &c[0].args),
+        (1, "owner.answer", &json!({"card": "k1", "allow": true}))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"card": "k1", "allowed": true})),
+    });
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "answered", "card": "k1", "allowed": true})]
+    );
+    // Ended: not kept.
+    p.on_hub(HubIn::OwnerCard(card("k1", "allowed")));
+    let out = p.on_page(&area(
+        json!({"op": "ownerAnswer", "card": "k2", "allow": true}),
+    ));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Refused {
+        tag,
+        text: "refused: owner_card_not_armed".into(),
+        detail: json!({"code": "owner_card_not_armed", "args": {"card": "k2"}}),
+    });
+    let why = owner_refusal_in(
+        fa_shell_pane::state::language(),
+        &json!({"code": "owner_card_not_armed"}),
+    )
+    .unwrap();
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "answered", "card": "k2", "error": why})]
+    );
+    assert_eq!(
+        owner_refusal_in(Lang::Tr, &json!({"code": "owner_card_gone"})).as_deref(),
+        Some("Bu kart artık açık değil.")
+    );
+    assert_eq!(
+        owner_refusal_in(Lang::En, &json!({"code": "owner_card_gone"})).as_deref(),
+        Some("This card is no longer open.")
+    );
+    assert_eq!(owner_refusal_in(Lang::Tr, &json!({"code": "other"})), None);
+    p.on_page_gone();
+    let out = p.on_page_ready();
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "cards", "cards": [card("k2", "armed")]})]
+    );
+    // Subscribed again (the hub's stream came back): `owner.cards` read while k2 was open,
+    // answered after its `expired` event. The late answer does not open it again.
+    let read = calls(&p.on_hub(HubIn::Subscribed))[0].clone();
+    let out = p.on_hub(HubIn::OwnerCard(card("k2", "expired")));
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "card", "card": card("k2", "expired")})]
+    );
+    let mut row = card("k2", "open");
+    row.as_object_mut().unwrap().remove("state");
+    row["armed"] = json!(true);
+    let out = p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"cards": [row]})),
+    });
+    assert!(owner(&out).is_empty(), "{out:?}");
+    assert!(owner(&p.on_page_ready()).is_empty(), "no card is open");
 }

@@ -180,6 +180,7 @@ pub async fn run(
                 Done::Opened(Ok((first, stream))) => {
                     events = Some(stream);
                     outs = pane.on_hub(HubIn::List(list(&first)));
+                    outs.extend(pane.on_hub(HubIn::Subscribed));
                 }
                 // No list (the hub refused): the page shows none; nothing to retry here.
                 Done::Opened(Err(_)) => {}
@@ -208,6 +209,9 @@ pub async fn run(
                 StreamItem::Event(ev) if ev.event == "mcpServers.changed" => {
                     outs = pane.on_hub(HubIn::ServersChanged);
                 }
+                StreamItem::Event(ev) if ev.event == "owner.card" => {
+                    outs = pane.on_hub(HubIn::OwnerCard(Value::Object(ev.data)));
+                }
                 StreamItem::Event(ev) if ev.event == "chat.mcpChanged" => {
                     if let Some(h) = mcp_changed(&ev.data) {
                         outs = pane.on_hub(h);
@@ -216,6 +220,7 @@ pub async fn run(
                 // A new hub, or missed changes: its answer is the list from the start.
                 StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {
                     outs = pane.on_hub(HubIn::List(list(&data)));
+                    outs.extend(pane.on_hub(HubIn::Subscribed));
                 }
                 StreamItem::End(_) => events = None,
                 _ => {}
@@ -238,7 +243,7 @@ fn mcp_changed(data: &Map<String, Value>) -> Option<HubIn> {
 }
 
 /// Whether `op` is something the user did, to reach the hub in order. Not a read, nor the
-/// subscription; and not a start (`agent.start`, `item.start`, `chat.handover`, and
+/// subscription, nor an owner card's answer (its card expires); and not a start (`agent.start`, `item.start`, `chat.handover`, and
 /// `item.continue`, which may start a chat taking the item's session up): the hub answers one
 /// once its agent started (up to its start limit), and a stop, a mark or a message must not
 /// wait behind an agent that is slow to.
@@ -256,6 +261,8 @@ fn in_order(op: &str) -> bool {
             | "project.snapshot"
             | "reach.get"
             | "chat.mcp"
+            | "owner.cards"
+            | "owner.answer"
             | "agent.start"
             | "item.start"
             | "item.continue"

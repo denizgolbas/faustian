@@ -408,7 +408,23 @@
   "terminal/ajan-yeniden/dark-warm/tr",
   "terminal/ajan-yeniden/dark/tr/scale=125",
   "terminal/ajan-yeniden/dark/tr/density=compact",
-  "terminal/ajan-yeniden/dark/tr/rail=right"
+  "terminal/ajan-yeniden/dark/tr/rail=right",
+  "ayarlar/istemci/dark/tr",
+  "ayarlar/istemci/dark/en",
+  "ayarlar/istemci/light/tr",
+  "ayarlar/istemci/light/en",
+  "ayarlar/istemci/dark-warm/tr",
+  "ayarlar/istemci/dark/tr/scale=125",
+  "ayarlar/istemci/dark/tr/density=compact",
+  "ayarlar/istemci/dark/tr/rail=right",
+  "ayarlar/istemciAcik/dark/tr",
+  "ayarlar/istemciAcik/dark/en",
+  "ayarlar/istemciAcik/light/tr",
+  "ayarlar/istemciAcik/light/en",
+  "ayarlar/istemciAcik/dark-warm/tr",
+  "ayarlar/istemciAcik/dark/tr/scale=125",
+  "ayarlar/istemciAcik/dark/tr/density=compact",
+  "ayarlar/istemciAcik/dark/tr/rail=right"
  ],
  "pseudoKnown": [
   "ajanlar/mcpDar|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
@@ -431,11 +447,21 @@
   "terminal/ajan-bitti|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
   "terminal/ajan-bitti|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
   "terminal/ajan-yeniden|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
-  "terminal/ajan-yeniden|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]"
+  "terminal/ajan-yeniden|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "ayarlar/istemci|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
+  "ayarlar/istemciAcik|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
+  "ayarlar/istemci|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "ayarlar/istemciAcik|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "sahip-karti/gitti|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "sahip-karti/iki|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "sahip-karti/kurulmamis|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "sahip-karti/normal|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "sahip-karti/sure|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]"
  ],
  "$s928ih": "s928ih (koordinatör onayı, 29 Aralık 2026): sohbet bölmesinin başlığına çipler (Bağlam, Konuşabilir, ↳ başlattı) girdi. Ajanlar ekranının normal, cok ve ipucu durumları ile arkasında ajanlar/normal'i çizen bildirimler, komut-paleti ve yeni-ajan ekranlarının her durumu bu yüzden farklı.",
  "$design-check": "design check (koordinatör onayı, 30 Aralık 2026): İşler tablosunda Bağımlılık taraması satırının son koşusu \"Kuyrukta · limit doldu\" yerine \"Limit doldu\" diyor (sıradaki koşu sütunu zaten \"19:50 (kuyrukta)\" diyor); sözde dilde 3 px kırpılıyordu. İşler ekranının normal, hata ve cok durumları bu yüzden farklı.",
  "$98k3ly": "98k3ly, Ayarlar nav'ına MCP sunucuları; koordinatör 30 Ara. Ayarlar ekranının var olan 13 durumu nav'daki yeni satır yüzünden farklı; mcp, mcpAcik, mcpEkle, mcpKaldir ve mcpDar yeni durumlar (tabanda yoklar). pseudoKnown'daki kayıtlar öbür Ayarlar durumlarında zaten bilinen ray kırpmasının aynısı; yeni bir kırpma değil.",
  "$98k3ly-panel": "98k3ly (b), sohbet başlığında MCP çipi ve paneli; koordinatör onayı 30 Ara. ajanlar/mcp, mcpDar ve mcpRet yeni durumlar (tabanda yoklar). Ayarlar'ın mcp durumları satırdaki Kapalı | Tüm sohbetler | Yalnız izin verdiklerim seçimi ve 'v2 penceresi bu ayarı bilmez' notu yüzünden farklı (sayfaları $98k3ly'de zaten izinli). pseudoKnown'daki 6 yeni kayıt öbür Ajanlar durumlarında bilinen ray kırpmasının aynısı.",
- "$m8yolw": "m8yolw, ajan terminali salt okunur (ekran PR'ı; koordinatör onayı 31 Ara 2026). Ajan bölmesinden Devral ⌥⌘T düğmesi kalktı; yerine sekmede kilit, başlıkta Salt okunur etiketi ve neden yazılamadığını ve ne yapılacağını söyleyen bant geldi; satırlar hub'ın yazdığı gibi ($ komut, [exit N]). Terminal ekranının normal, cok ve sag durumları bu yüzden farklı; ajan, ajan-bitti ve ajan-yeniden yeni durumlar (tabanda yoklar). pseudoKnown'daki 6 kayıt öbür Terminal durumlarında bilinen ray kırpmasının aynısı."
+ "$m8yolw": "m8yolw, ajan terminali salt okunur (ekran PR'ı; koordinatör onayı 31 Ara 2026). Ajan bölmesinden Devral ⌥⌘T düğmesi kalktı; yerine sekmede kilit, başlıkta Salt okunur etiketi ve neden yazılamadığını ve ne yapılacağını söyleyen bant geldi; satırlar hub'ın yazdığı gibi ($ komut, [exit N]). Terminal ekranının normal, cok ve sag durumları bu yüzden farklı; ajan, ajan-bitti ve ajan-yeniden yeni durumlar (tabanda yoklar). pseudoKnown'daki 6 kayıt öbür Terminal durumlarında bilinen ray kırpmasının aynısı.",
+ "$98k3ly-kart": "98k3ly kutu 5 (b), sahip kartının pencere ekranı (tasarım 2027-01-01 koordinatörce onaylandı). Ayarlar nav'ına MCP istemcileri satırı geldi (uygulamada zaten var); istemci ve istemciAcik yeni durumlar (tabanda yoklar), yeni mcpServers izni ve gevşetme notu. Var olan Ayarlar sayfaları nav satırı yüzünden farklı ($98k3ly'de zaten izinli). sahip-karti yeni ekran (tabanda yok, same-as-base onu atlar). pseudoKnown'daki 9 kayıt öbür Ayarlar ve Ajanlar durumlarında bilinen ray kırpmasının aynısı."
 }

@@ -58,6 +58,10 @@ try {
   const page = await ctx.newPage();
   await page.goto(u(headView, 'screen=__none__'));
   const screens = await page.evaluate(() => Object.values(F.screens).map(s => ({ id: s.id, states: s.states })));
+  // Tabanda olmayan ekran (bu sürümde eklenen) karşılaştırılmaz: tabanı yok. Adıyla yazılır.
+  await page.goto(u(baseView, 'screen=__none__'));
+  const inBase = new Set(await page.evaluate(() => Object.keys(F.screens)));
+  const added = screens.filter(s => !inBase.has(s.id)).map(s => s.id);
   const plant = arg('plant-css');
   const plantFlaky = process.argv.includes('--plant-base-flaky');
   const shot = async (view, q, planted = false) => {
@@ -84,6 +88,7 @@ try {
   const diff = [], flakyFound = [], flakyBad = [];
   for (const s of screens) {
     if (only && !only.includes(s.id)) continue;
+    if (!inBase.has(s.id)) continue;
     for (const state of s.states) for (const [theme, lang, extra] of COMBOS) {
       const q = `screen=${s.id}&state=${state}&theme=${theme}&lang=${lang}${extra ? '&' + extra : ''}`;
       const key = `${s.id}/${state}/${theme}/${lang}${extra ? '/' + extra : ''}`;
@@ -121,6 +126,7 @@ try {
   for (const k of grown) console.log(`BİLİNENLERE EKLENMİŞ (tabanda yok, izinli değil) ${k}`);
   if (flakyFound.length > flakyDoc.max) console.log(`oynak sayfa sayısı ${flakyFound.length} > üst sınır ${flakyDoc.max}`);
   console.log(`oynak sayfalar (${flakyFound.length}): ${flakyFound.join(', ') || '—'}`);
+  console.log(`tabanda olmayan yeni ekranlar (karşılaştırılmadı): ${added.join(', ') || '—'}`);
   console.log(JSON.stringify({ base, identical: checked, flaky: flakyFound.length, flakyMaskedOk: maskedOk, allowed, different: diff.length, flakyNotListed: flakyBad.length, pseudoKnownGrown: grown.length }));
   process.exitCode = diff.length || flakyBad.length || grown.length || flakyFound.length > flakyDoc.max ? 1 : 0;
 } finally {
