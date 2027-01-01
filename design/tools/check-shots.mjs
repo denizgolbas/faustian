@@ -5,10 +5,13 @@
 // Karşılaştırma 4×4 piksellik blokların ortalama rengiyle yapılır. WebP'nin ince çizgide ve renkli küçük yazıda
 // bıraktığı kayıp blokta dağılır ve [BLOCK_TOL]'ün altında kalır; yer değiştiren ya da değişen bir yazı kalmaz.
 // Ortalaması [BLOCK_TOL]'den fazla ayrılan blok sayısı [MAX_BLOCKS]'u aşan görüntü eskidir.
-// Kullanım: node check-shots.mjs [--screen a,b] [--out dir] [--all]
+// Kullanım: node check-shots.mjs [--screen a,b] [--out dir] [--all] [--summary file]
 //   --out: eski görüntülerin farkı, PNG (farklı bloklar kırmızı).  --all: her görüntünün farklı blok sayısı.
+//   --summary: sonuç Markdown olarak bu dosyaya eklenir (CI'da $GITHUB_STEP_SUMMARY).
+// Kırmızıda: eskiyen her görüntü adıyla, yeniden çekme komutu tam olarak ve ekranın dosyasını en son değiştiren commit.
 import { chromium } from 'playwright';
-import { readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, mkdirSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { catalogue, open } from './shoot.mjs';
@@ -125,15 +128,54 @@ export async function checkShots(root, { only, out, design = root } = {}) {
   }
 }
 
+/** Eskiyen görüntülerin yeniden çekilme komutu, depo kökünden: ekran başına bir shoot.mjs (durum, tema, dil). */
+export function regenCommand(names) {
+  const by = new Map();
+  for (const n of names) {
+    const [screen, rest] = n.split('/');
+    const [state, theme, lang] = rest.split('.');
+    const k = `${screen} ${theme} ${lang}`;
+    if (!by.has(k)) by.set(k, { screen, theme, lang, states: [] });
+    by.get(k).states.push(state);
+  }
+  const shots = [...by.values()].map(g => `node shoot.mjs --screen ${g.screen} --state ${g.states.join(',')} --theme ${g.theme} --lang ${g.lang}`);
+  return `cd design/tools && rm -rf ../shots-raw && ${shots.join(' && ')} && python3 pack.py`;
+}
+
+/** Ekranın dosyasını en son değiştiren commit ("kısa-sha başlık", başlıkta PR numarası); git yoksa ya da dosya yoksa null. */
+function lastChange(screen) {
+  const f = join(here, '..', 'app', 'screens', `${screen}.js`);
+  if (!existsSync(f)) return null;
+  try {
+    return execFileSync('git', ['log', '-1', '--format=%h %s', '--', f], { cwd: here, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+  } catch { return null; }
+}
+
 async function main() {
   const only = arg('screen') ? arg('screen').split(',') : null;
   const results = await checkShots(join(here, '..'), { only, out: arg('out') });
   const bad = results.filter(r => r.error);
   if (process.argv.includes('--all')) for (const r of results) console.log(`${r.blocks ?? '-'}\t${r.name}`);
-  for (const r of bad) console.log(`HATA ${r.name}: ${r.error}`);
   const most = Math.max(0, ...results.filter(r => !r.error).map(r => r.blocks));
-  console.log(`${results.length} görüntü bugünkü çizimle karşılaştırıldı, ${bad.length} hata; eski olmayanlarda en çok ${most} farklı blok`);
-  if (bad.length) console.log('Eski görüntüyü yeniden çek: node shoot.mjs --screen <ekran> --state <durum> --theme <tema> --lang <dil> && python3 pack.py');
+  const head = `${results.length} görüntü bugünkü çizimle karşılaştırıldı, ${bad.length} hata; eski olmayanlarda en çok ${most} farklı blok`;
+  const lines = [];
+  for (const r of bad) console.log(`HATA ${r.name}: ${r.error}`);
+  console.log(head);
+  const stale = bad.filter(r => /^eski:/.test(r.error)).map(r => r.name);
+  if (stale.length) {
+    const cmd = regenCommand(stale);
+    console.log(`Yeniden çek (depo kökünden, macOS'ta) ve commit et:\n  ${cmd}`);
+    const screens = [...new Set(stale.map(n => n.split('/')[0]))];
+    for (const sc of screens) { const c = lastChange(sc); if (c) console.log(`${sc}: ekranın dosyasını en son değiştiren ${c}`); }
+    lines.push('### design/shots: eskiyen görüntüler', '', ...bad.map(r => `- \`${r.name}\`: ${r.error}`), '',
+      'Yeniden çek (depo kökünden, macOS\'ta) ve commit et:', '', '```sh', cmd, '```', '',
+      ...screens.map(sc => [sc, lastChange(sc)]).filter(([, c]) => c).map(([sc, c]) => `- ${sc}: ekranın dosyasını en son değiştiren ${c}`));
+  } else if (bad.length) {
+    lines.push('### design/shots', '', ...bad.map(r => `- \`${r.name}\`: ${r.error}`));
+  } else {
+    lines.push('### design/shots', '', head);
+  }
+  if (arg('summary')) appendFileSync(arg('summary'), lines.join('\n') + '\n');
   process.exit(bad.length ? 1 : 0);
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(e => { console.error(e); process.exit(1); });

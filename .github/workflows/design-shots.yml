@@ -1,0 +1,54 @@
+name: design-shots
+
+# 16a8m4: design/shots'taki her görüntü (dark-warm dahil) ekranın bugünkü çizimiyle karşılaştırılır
+# (design/tools/check-shots.mjs, 4×4 blok ortalaması); eskiyen görüntü kırmızı. Görüntüler macOS'ta çekilir ve
+# yazıları sistem yazı tipidir (--font-ui yığınının ilki): Linux'ta başka yazı tipiyle çizileceği için karşılaştırma
+# macOS'ta koşar. macOS işi pull request'te koşmaz: v3'te v3-heavy başlatır (design/** değiştiyse, en çok saatte bir),
+# bir de elle. Birleşmeden önceki koruma yazarın kendi Mac'inde koşusu: design/README.md.
+# Kırmızıda iş, eskiyen her görüntüyü adıyla, yeniden çekme komutunu tam olarak ve ekranın dosyasını en son
+# değiştiren commit'i yazar (düzeltecek olan o değişikliğin yazarı).
+on:
+  # Only so that GitHub knows the workflow: one that starts only by hand and is not on the default
+  # branch cannot be started by name (v3-heavy does so). On a pull request its job is skipped.
+  pull_request:
+    paths:
+      - ".github/workflows/design-shots.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when design/** changed).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Manual runs are alone in their group and never cancelled.
+concurrency:
+  group: design-shots-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    name: design/shots güncel mi (macOS)
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: design/tools
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Eskiyen ekranın dosyasını en son değiştiren commit için.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --only-shell chromium
+      - name: design/shots güncel mi (16a8m4)
+        run: node check-shots.mjs --out ../shots-fark --summary "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: design-shots-fark
+          path: design/shots-fark/
+          if-no-files-found: ignore
