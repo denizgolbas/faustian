@@ -349,13 +349,19 @@ mod tests {
     /// over a direct path. Guards the probe logic itself.
     #[tokio::test(flavor = "multi_thread")]
     async fn local_pair_direct() -> Result<()> {
-        let server = Endpoint::builder(presets::Minimal)
-            .alpns(vec![ALPN.to_vec()])
-            .bind()
-            .await?;
+        // On the loopback only, with no gateway probing: nothing listens on the machine's
+        // network, so macOS's firewall asks no question (orm6oj: with the default `0.0.0.0`
+        // bind and the portmapper, its question came to the front on a runner).
+        let local = || -> Result<_> {
+            Ok(Endpoint::builder(presets::Minimal)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")?
+                .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled))
+        };
+        let server = local()?.alpns(vec![ALPN.to_vec()]).bind().await?;
         let addr = server.addr();
         tokio::spawn(serve(server.clone(), true));
-        let client = Endpoint::builder(presets::Minimal).bind().await?;
+        let client = local()?.bind().await?;
         let conn = client.connect(addr, ALPN).await?;
         let (mut s, mut r) = conn.open_bi().await?;
         s.write_all(&[7u8; FRAME]).await?;
