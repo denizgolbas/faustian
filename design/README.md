@@ -43,6 +43,7 @@ Komutlar (`design/tools` içinde, bir kez `npm ci`):
 | `node selftest.mjs` | denetimin sınanması: bilinen 29 bozukluğun her biri kırmızı vermeli; CI'da da koşar |
 | `node regen-screenshots.mjs` | cbs19b: beta ekran görüntüleri, tek komut: `screenshots.txt`'teki ekranlar, koyu·TR ve açık·EN, macOS / Windows / Linux pencere çerçevesiyle (çerçeve HTML/CSS/SVG, kendi çizimimiz), ≥ 2560 px, `design/screenshots/<ekran>.<tema>.<dil>.<os>.webp`; sonunda girdi damgasını (`INPUT.sha256`) yazar. İçinde: `frame.mjs` (çizim), `pack-screenshots.py` (WebP, Pillow) |
 | `node check-screenshots.mjs [--selftest]` | listede karar verilmemiş ekran, eksik görüntü, 2560 px'ten dar, ad uyuşmazlığı, fazladan dosya ya da **eski görüntü** (girdi özeti damgayla aynı değil) ise kırmızı; `--selftest` bilerek bozar (WebP türleri, 2559/2560 sınırı, boş liste, çıkış kodu dahil) |
+| `node check-shots.mjs [--screen a,b] [--out dir]` | 16a8m4: `shots/`'taki her görüntü (dark-warm dahil) ekranın bugünkü çizimiyle karşılaştırılır (4×4 blok ortalaması); eskiyen görüntü kırmızı, `--out` farkı PNG olarak yazar. Görüntüler macOS'ta çekildiği için macOS'ta koşar. `shoot.mjs`'in varsayılan temaları dark ve light'tır: bir ekranı değiştirince `--theme dark-warm --state normal --lang tr` ile sıcak koyuyu da yeniden çek |
 | `node icons.mjs <lucide-static/icons>` | `icons/kaynak.json` → `icons.css` |
 
 **Beta ekran görüntüleri (cbs19b) nasıl çizilir.**

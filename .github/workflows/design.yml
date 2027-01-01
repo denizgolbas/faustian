@@ -11,6 +11,8 @@ name: design
 #   güncelliği denetlenir. Bileşen kataloğu (design/catalogue, katalog ekranı): her bileşenin altı durumu (varsayılan, üzerinde,
 #   basılı, odakta, devre dışı, hata) iki temada, sıcak koyuda, TR ve EN'de çizilir; eksik durum, ayırt edilemeyen durum, rol/ad,
 #   odak halkası ve test_id (design/components.md) kırmızı verir. selftest bunların bilerek bozulmuş örneklerini de koşturur.
+# 16a8m4 (shots işi): design/shots'taki her görüntü (dark-warm dahil) ekranın bugünkü çizimiyle karşılaştırılır; eskiyen
+#   görüntü kırmızı. macOS'ta koşar: görüntüler macOS'ta çekilir, yazıları sistem yazı tipidir (--font-ui yığınının ilki).
 # Görünmez Chromium (Playwright headless shell); pencere açılmaz.
 on:
   push:
@@ -65,4 +67,29 @@ jobs:
         with:
           name: design-denetim
           path: design/denetim/
+          if-no-files-found: ignore
+
+  shots:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: design/tools
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --only-shell chromium
+      - name: design/shots güncel mi (16a8m4)
+        run: node check-shots.mjs --all --out ../shots-fark
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: design-shots-fark
+          path: design/shots-fark/
           if-no-files-found: ignore
