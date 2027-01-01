@@ -73,9 +73,11 @@ pub fn item_now(home: Option<&Path>, b: &Bound, chat: &str) -> Option<ItemNow> {
 }
 
 /// The worker chats the items name in their runtime now, each with its item and the item's
-/// status: an item's last worker row with a chat and not closed (v2's `lastChat`, which v2's
-/// window takes from each snapshot). What the hub took up after a restart: its own bindings
-/// are gone with it, the runtime files are not.
+/// status: an item's last worker row with a chat (v2's `lastChat`, which v2's window takes from
+/// each snapshot), closed once or not: one opened again (Sürdür, a review sent back) keeps its
+/// row's `closed`, and the hub takes up only the ones open now, as v2 looks at the open
+/// session. What the hub took up after a restart: its own bindings are gone with it, the
+/// runtime files are not.
 pub fn bound_chats(home: Option<&Path>, folders: &[String]) -> Vec<(String, Bound, String)> {
     let all = Projects::discover(home, folders);
     let mut out = Vec::new();
@@ -92,7 +94,6 @@ pub fn bound_chats(home: Option<&Path>, folders: &[String]) -> Vec<(String, Boun
                 .flatten()
                 .rfind(|c| c["role"] == "worker");
             let Some(chat) = last
-                .filter(|c| c.get("closed").is_none_or(Value::is_null))
                 .and_then(|c| c["chat"].as_str())
                 .filter(|c| !c.is_empty())
             else {
