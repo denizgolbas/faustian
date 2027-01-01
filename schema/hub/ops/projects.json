@@ -605,35 +605,6 @@
       }
     },
     {
-      "name": "item.claim",
-      "grant": "items",
-      "agents": true,
-      "since": "v2",
-      "cli": {
-        "none": "agents' work-item tools and the app in v2"
-      },
-      "description": "Take an unblocked todo item and bind this chat to it (only with faustian.projects.agentsMayClaim).",
-      "args": {
-        "type": "object",
-        "properties": {
-          "project": {
-            "type": "string",
-            "description": "The project.",
-            "maxLength": 10000
-          },
-          "item": {
-            "type": "string",
-            "description": "The item.",
-            "maxLength": 10000
-          }
-        },
-        "required": [
-          "item"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "item.setStatus",
       "grant": "items",
       "agents": true,
@@ -721,54 +692,6 @@
             "type": "array",
             "description": "Flags to remove.",
             "maxItems": 20,
-            "x-maxJson": 200000
-          }
-        },
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "item.attach",
-      "grant": "items",
-      "agents": true,
-      "since": "v2",
-      "cli": {
-        "none": "agents' work-item tools and the app in v2"
-      },
-      "description": "Attach results to your item: a summary, a pull request link, notes, paths of produced files.",
-      "args": {
-        "type": "object",
-        "properties": {
-          "project": {
-            "type": "string",
-            "description": "The project.",
-            "maxLength": 10000
-          },
-          "item": {
-            "type": "string",
-            "description": "The item (your own by default).",
-            "maxLength": 10000
-          },
-          "summary": {
-            "type": "string",
-            "description": "The result, shown under ## Result.",
-            "maxLength": 10000
-          },
-          "pr": {
-            "type": "string",
-            "description": "The pull request link.",
-            "maxLength": 10000
-          },
-          "notes": {
-            "type": "string",
-            "description": "Notes for the reviewer.",
-            "maxLength": 10000
-          },
-          "files": {
-            "type": "array",
-            "description": "Paths of files produced.",
-            "maxItems": 200,
             "x-maxJson": 200000
           }
         },
