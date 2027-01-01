@@ -2,3 +2,5 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-27T14:17:38Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "Yazar başlatıldı (Opus 5.5, retrocket), sohbet 8b6b72eb:9fa04c1b."}
 {"at": "2026-12-28T01:10:48Z", "by": "agent fpbz85 yazarı", "kind": "note", "note": "bekliyor: ajan terminali. ⌥⌘T (KLAVYE.md ekran 16, \"Ajan terminalini devral\"; Windows/Linux'ta Alt+Shift+T) hub'da ajan terminali olunca yapılır: term.open'ın purpose'u şimdilik yalnız user ya da signin."}
+{"at": "2026-12-30T12:05:48Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "30 Ara: kabul kutusu HUB-33 işaretli (52202634264); 'sonraya' notu (macOS 15'te chat_slots) 6ywhky'de #1109 ve #1126 ile karşılandı. Ajan terminalini devral (⌥⌘T, KLAVYE.md ekran 16) v2'de yok, kabulde de yok: ayrı madde m8yolw (P2)."}
+{"at": "2026-12-30T12:05:48Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "running → accepted"}

@@ -1,0 +1,7 @@
+{"at": "2026-12-31T06:00:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-31T06:40:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "dialog ja \"ｎ\" artığı yine: 52944814081 (2mwct1 iz dalı)."}
+{"at": "2026-12-31T08:00:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "todo → running (Gazozcu Ramazan)"}
+{"at": "2026-12-31T09:30:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "52956175389: dialog ja sentence 2 'ｎ' artığı (üçüncü) ve yeni: composer send ja send 1 'きょうあいい天気ですね。' (beklenen 今日はいい天気ですね。; 'h' kaybı, aynı hız yarışı)."}
+{"at": "2026-12-31T11:30:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "cancel ayrıştı: platform (WebView2 + Microsoft IME, düz iframe textarea'da da iptal yok; 52974419363, 52974423205, 52974427161). #1281 cancel'sız; ikinci PR: ja cancel EXPECTED_RED platform, sınır Esc keyup ya da IME input. Uygulama tarafı azaltma: jncu5t."}
+{"at": "2027-01-01T12:10:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "#1281 birleşti: Windows ja hücreleri IME input'undan sonra tek tek basılıyor (gönderim hücreleri dahil; commit ve gönderim Return'leri art arda kalır); ja cancel EXPECTED_RED platform (WebView2 + Microsoft IME Esc iptal etmiyor, uygulama tarafı jncu5t); geçiş kaydı. 3 koşu (52993423213, 52993432323, 52993441556): dialog/composer 30 yeşil + 2 platform, gpui 32/32, send 5/5."}
+{"at": "2027-01-01T12:10:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "running → accepted"}

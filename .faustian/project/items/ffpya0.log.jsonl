@@ -1,3 +1,5 @@
 {"at":"2026-12-24T10:24:03Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:39:44Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria"]}
 {"at":"2026-12-24T10:52:21Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at": "2027-01-01T12:30:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "gsf3xb'den: jobs.get (v2 CLI job show/run/pause/resume/edit, telefon PHONE_JOB_OPS, İşler ekranı) ve runs.wait (faustian run wait, job run --wait) bu maddenin işi; agent_tree.rs'te ffpya0'a açık liste olarak bağlanıyor."}
+{"at": "2027-01-01T16:35:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "gsf3xb (#1292, 932577e6): jobs.get ve runs.wait hub işlem tablosunda kaldı, hub'ın yanıtı yok; bu maddeyle yazılacaklar. tree.rs'teki test ikisini bu maddenin adıyla listeliyor; yazılınca oradan çıkarılmalı."}

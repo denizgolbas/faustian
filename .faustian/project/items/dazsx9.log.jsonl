@@ -1,0 +1,2 @@
+{"at": "2026-12-31T05:00:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-31T05:15:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "Adaptör kontrolü (dvvkc0, ~/faustian-kanit/m8yolw/adaptor-kontrolu.md): Claude Code claude-agent-acp 0.116.0, Codex codex-acp 2.13.0, Gemini CLI 0.72.1, OpenCode 1.19.6 terminal/create çağırmıyor; Claude Code ve Codex yalnız _meta.terminal_output görüntü meta'sı. Antigravity bakılmadı. Bir araç terminal/create kullanana dek bekler."}

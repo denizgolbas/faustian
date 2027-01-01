@@ -1,0 +1,4 @@
+{"at": "2027-01-01T16:55:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2027-01-01T16:56:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "todo → running; yazar 98k3ly (5ea003a7)"}
+{"at": "2027-01-01T19:30:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "PR #1297 birleşti, baş 9f19a794. Görüntü yeniden çekildi. Neden: design/shots'u bugünkü çizimle karşılaştıran denetim yoktu; shoot.mjs dark-warm'ı varsayılan çekmiyor. Yeni check-shots.mjs (4×4 blok), design-shots.yml (macos-15, yalnız v3 push ve elle), selftest 70/70. Yeşil 53156939390 (348/348 0 blok), kırmızı 53156956925 (288 blok, 85015a4d'yi adıyla)."}
+{"at": "2027-01-01T19:30:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "running → done"}

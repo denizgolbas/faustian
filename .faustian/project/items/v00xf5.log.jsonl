@@ -1,0 +1,3 @@
+{"at": "2026-12-29T17:16:46Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-30T09:50:07Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "running", "text": "30 Ara: c98tv5 yazarına verildi (ravenbord, 8b6b72eb:f4dc37db…)."}
+{"at": "2026-12-30T10:48:17Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "text": "30 Ara: v3'te (#1240, 6b94aa62): Linux'ta iki adanın sayfasına edit-keys.js; Ctrl+Z geri alır, Ctrl+Shift+Z ve Ctrl+Y yineler; IME sırasında karışmaz; macOS/Windows'ta betik yok. s1-ime: undo hücreleri 8/8 yeşil, EXPECTED_RED'den çıktı. Bilinen sınır: yineleme için matris hücresi yok."}

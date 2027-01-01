@@ -1,0 +1,3 @@
+{"at": "2026-12-29T17:16:46Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-30T09:58:27Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "running", "text": "30 Ara: dvvkc0 yazarına verildi (ravenbord, 8b6b72eb:f79e69f9…)."}
+{"at": "2026-12-30T10:49:34Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "text": "30 Ara: v3'te (#1242, d38fe218): Linux'ta Ctrl+V / Shift+Insert'te barındırıcı panodaki resmi okuyup composer'a ek olarak veriyor (clip.readFiles; 5 sn, tek kullanımlık izin; basışsız okuma reddediliyor). Resim diske ve log'a gitmiyor. Bilinen sınır: WebKitGTK menüsündeki Yapıştır resmi getirmiyor."}

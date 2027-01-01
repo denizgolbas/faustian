@@ -1,0 +1,4 @@
+{"at": "2026-12-31T09:00:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-31T15:00:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "todo → running (dvvkc0 yazarı, f79e69f9)"}
+{"at": "2027-01-01T16:15:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "PR #1286 birleşti (236f9ad3), baş 5f19192b. Hub ui.free (yalnız rol ui), link redial, app kanıtsız pencere ui.free'de bir kez yeniden bağlanıyor. Kırmızılar ~/faustian-kanit/ehv13x/. faustian-app 53134831515 (macOS, Windows, Linux, IME) yeşil; PR 26 geçti."}
+{"at": "2027-01-01T16:15:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "running → done"}

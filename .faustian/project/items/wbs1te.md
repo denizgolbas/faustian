@@ -3,14 +3,14 @@ id: wbs1te
 parent: 37fmyg
 order: zy
 title: "Deneme: sürdürülebilir güncelleyici, dosya başına delta ve çökme yakalama"
-status: running
+status: accepted
 flags: [p0, release, opus]
 createdBy: agent
 owner: agent Fable (wbs1te)
 pr: https://github.com/denizgolbas/faustian/pull/122
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-29T14:32:46Z
-rev: 11
+updated: 2026-12-29T15:59:12Z
+rev: 12
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -45,6 +45,8 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 - [x] REL-0.4: Against GitHub's asset host: kill the network at 50% and resume with ≤ 8 MB lost. `tc`/`pfctl` throttled to 1 Mbit/s shows progress within 1 s and updates at least every 250 ms. A 30 s stall triggers a retry. A feed with a bad signature is refused. Notes in the bench folder.
 - [x] REL-0.5: A Rust crate (`qbsdiff` or `bidiff`, licence checked) reproduces the bench: ≤ 15% for the Zed hotfix pair and ≤ 45% for the weekly pair. The delta applies into a staging tree and every file's sha256 matches. On macOS, a signed app rebuilt from a delta passes `codesign --verify` and `spctl`.
-- [ ] REL-0.6: Panic, segfault and hang are each captured on 3 OSes (plus Windows arm64 with the fallback). The report is scrubbed (a test home path never appears). A Sentry test project symbolicates the trace.
+- [x] REL-0.6: Panic, segfault and hang are each captured on 3 OSes (plus Windows arm64 with the fallback). The report is scrubbed (a test home path never appears). A Sentry test project symbolicates the trace.
 
 29 Aralık, koordinatör kararı (sahip 'diğer şeyleri sen yap'; P0 kararı 9 ile aynı yol): REL-0.6 Sentry hesabı beklemiyor. Panik, segfault ve takılma yakalaması ve raporun temizlenmesi (test home yolunun hiç görünmemesi) yerel sahte bir uç noktaya karşı kanıtlanır; gerçek Sentry projesine bağlamak sürümle birlikte sahipte kalır.
+
+29 Aralık, REL-0.6 #1212 (92f45cdc): panik, segfault ve takılma Linux x64, macOS arm64, Windows x64 ve Windows arm64'te yakalandı (dispatch 52549415628, baş c62e9d15). Rapor yerel sahte Sentry uç noktasına temizlenmiş ulaştı; dört gizli değerin (test ev yolu, hesap, jeton, e-posta) hiçbiri yok, temizleme kapalıyken her türde 4/4 görüldü (kırmızı kanıt). Segfault ve takılma uç noktadaki temizlenmiş dökümden modülün debug id'siyle çözüldü; panik süreç içi geri izlemeyle (Windows'ta PDB ile). Windows arm64 yedeksiz geçti. Sınır: gerçek Sentry projesi sürümle birlikte sahipte (koordinatör kararı); ürünün Windows panik raporu xq2je7'de. Bütün kutular işaretli; koordinatör kabulü.

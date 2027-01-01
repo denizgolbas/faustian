@@ -10,8 +10,8 @@ createdBy: agent Planlayıcı
 owner: agent Uşak 94
 pr: https://github.com/denizgolbas/faustian/pull/172
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-29T08:51:40Z
-rev: 8
+updated: 2027-01-01T14:40:00Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -43,7 +43,7 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-S1.9: açılır pencere aynı karede çıkıyor, titreme yok, odak geri dönüyor
+- [x] UI-S1.9: açılır pencere aynı karede çıkıyor, titreme yok, odak geri dönüyor
 - [x] Açılır kart sınırı (varsayılan 24) limit kaydından okunuyor (test)
 
 #1188 (v3 90d40ec4, c98tv5): s1-freeze kart sınırını faustiand'ın kendi limit kaydındaki ui.popupCards satırından okuyor (varsayılan 24, aralık 4–100, sınıf N); testleri yerinde değişti.
