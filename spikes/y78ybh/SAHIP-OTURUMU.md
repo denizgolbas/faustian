@@ -33,14 +33,17 @@ cd /tmp/faustian-sahip-v3
 FAUSTIAN_HOME="$(mktemp -d /tmp/faustian-sahip.XXXX)" target/release/faustian-app
 ```
 
-- **Bak:** pencere açılıyor. Solda liste var, ortada bir sohbet ve altında yazma kutusu.
+- **Bak:** pencere açılıyor.
+  - Solda liste var, en üstte "+ Yeni ajan ⌘N".
+  - Ortada "Önce giriş yap" yazıyor. Bu normal: geçici klasör senin Claude girişini görmüyor. **Giriş yapma**, bu oturumda gerekmiyor.
+  - Henüz sohbet yok, bu yüzden yazma kutusu da yok. Yazma kutusunu 2. adımda ⌘J açar.
 - **Dikkat:** oturum boyunca hiçbir iletiyi göndermeyin. Return yalnız okuma açıkken basılır. Kutuyu boşaltmak için ⌘A, sonra Sil.
 
 ### 2. IME: iletişim kutusu ve yazma kutusu (7 dk)
 
 İki yer var:
-- **İletişim kutusu:** listedeki "yeni ajan" düğmesi açar; içinde görev kutusu var. Kutuyu Esc ile kapat; Esc iletişim kutusunu da kapatır.
-- **Yazma kutusu:** sohbetin altındaki kutu.
+- **İletişim kutusu:** soldaki "+ Yeni ajan" düğmesi (ya da ⌘N) açar. "Görev" altındaki kutuya tıkla ve yaz. Bitince Esc kapatır; kutudaki okuma kapalıyken basılmalı.
+- **Yazma kutusu:** ⌘J yeni bir sohbet açar; yazma kutusu sohbetin altında. Bir kez açmak yeter.
 
 Her giriş kaynağında (menü çubuğundan seçilir, ya da ⌃Boşluk), önce iletişim kutusuna, sonra yazma kutusuna aşağıdakini yaz:
 
