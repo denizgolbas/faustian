@@ -100,7 +100,7 @@ Hiçbir araç pencere açmaz ve öne gelmez (Playwright headless).
 
 ## Kapsam
 
-**Çizilenler (20 ekran):** 01 ilk açılış · 02 içe aktarma · 03 Pano (iki varyant) · 04 Ajanlar · 05 Odak · 06 yeni ajan · 07 Kod · 08 İnceleme · 09 Fark · 10 Bekleyenler · 11 Projeler · 12 İşler · 13 Hesaplar · 14 Önizleme tarayıcı · 15 Önizleme telefon · 16 terminal · 17 komut paleti · 18 eşleştirme · 19 Ayarlar (Görünüm, Klavye, Limitler ve yedi bölüm: Ajanlar ve hesaplar, Bağlantı ve telefon, Güncellemeler, Bildirimler, Ses, Gizlilik ve güvenlik, Gelişmiş) · 20 bildirim merkezi. Her ekranda normal, boş, yükleniyor, hata, çok veri; ekrana özgü ek durumlar `index.html`'de.
+**Çizilenler (21 ekran):** 01 ilk açılış · 02 içe aktarma · 03 Pano (iki varyant) · 04 Ajanlar · 05 Odak · 06 yeni ajan · 07 Kod · 08 İnceleme · 09 Fark · 10 Bekleyenler · 11 Projeler · 12 İşler · 13 Hesaplar · 14 Önizleme tarayıcı · 15 Önizleme telefon · 16 terminal · 17 komut paleti · 18 eşleştirme · 19 Ayarlar (Görünüm, Klavye, Limitler ve yedi bölüm: Ajanlar ve hesaplar, Bağlantı ve telefon, Güncellemeler, Bildirimler, Ses, Gizlilik ve güvenlik, Gelişmiş) · 20 bildirim merkezi · 21 sahip kartı (98k3ly: pencerenin dışından gelen MCP sunucusu değişikliğine sahibin onayı; kendi katmanında, her sayfada). Her ekranda normal, boş, yükleniyor, hata, çok veri; ekrana özgü ek durumlar `index.html`'de.
 
 **Çizilmeyenler, bilerek:**
 - Projeler'in pano ve plan görünümü, İşler'in takvimi: sekmeleri var, içleri yok. Plan bunları istemiyor; tasarımın kendi eklemesi. Sahip isterse sonraki tur.
