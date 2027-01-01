@@ -135,10 +135,27 @@ Evet, iki Mac havuzunda. Üçüncü havuz yok.
 | x86_64-pc-windows-msvc | windows-2025 | 3 dk 13 sn | 4 dk 47 sn | 6 dk 42 sn |
 | aarch64-pc-windows-msvc | windows-11-arm | 2 dk 20 sn | 3 dk 49 sn | 4 dk 15 sn |
 
+**Ürünün kendisi (`faustian-app`), hata ayıklama derlemesi, macos-15 arm64:**
+
+- Kaynak: faustian-app.yml'in macOS işi. v3-heavy'nin başlattığı koşular, 28 Aralık – 1 Ocak (v3 60eabf7f …
+  3f851d64). Örnek koşular: 53172788210, 53138667713, 52774770160.
+- Önbellek kaydedilmiyor (`save-if: false`); bakılan koşularda "No cache found". Yani ilk derleme soğuk.
+- Bu iş yalnız macos-15'te koşuyor. Intel havuzunda ürün derlenmiyor.
+
+| Adım | Ne derliyor | Koşu | En kısa | Ortanca | p90 | En uzun |
+|---|---|---:|---:|---:|---:|---:|
+| build the tests (soğuk) | `cargo test -p faustian-app --all-features --no-run` | 51 | 1 dk 13 sn | 3 dk 23 sn | 3 dk 53 sn | 5 dk 07 sn |
+| build (as shipped) (sıcak) | `cargo build -p faustian-app`, test derlemesinin hemen ardından | 32 | 35 sn | 52 sn | 59 sn | 1 dk 19 sn |
+
+- "Sıcak" süre, bağımlılıkların çoğu test derlemesinden hazırken geçen süre. Ayrı bir artımlı ölçüm değil.
+- 51 ile 32 arasındaki fark: eski koşularda "as shipped" adımı yoktu.
+- **Sürüm derlemesi neden yok:** sürüm hattı (gehhva) henüz kurulmadı. CI'daki uygulama işleri test ve imzalı hub
+  denetimi için hata ayıklama derlemesi yapıyor. `--release` derlemesi yalnız deneme ikililerinde var (yukarıdaki
+  s1-hello tablosu).
+
 Sınırlar:
 
-- Bu bir deneme ikilisi, ürün değil. `faustian-app`'in sürüm derlemesi CI'da hiç yapılmıyor. Uygulamanın işleri
-  hata ayıklama derlemesi kullanıyor.
+- s1-hello tablosu bir deneme ikilisi. Ürünün sürüm derleme süresi ilk etiket koşusunda ölçülecek.
 - Kendi Mac havuzumuz (üçüncü havuz) yok.
 - Kuyruk süreleri S8'deki 3 örnekte kaldı.
 
