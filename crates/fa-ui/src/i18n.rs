@@ -237,6 +237,27 @@ mod tests {
         assert_eq!(names.len(), Key::ALL.len());
     }
 
+    /// The `Act*` keys are fa-actions' titles (00fyzh, UI-1.9): labels for a palette row and a
+    /// menu item, not sentences. No placeholder (an action's title does not depend on its
+    /// arguments), no closing full stop, at most 40 characters in either language.
+    #[test]
+    fn action_titles_are_short_labels() {
+        let acts: Vec<_> = Key::ALL
+            .iter()
+            .filter(|k| k.name().starts_with("Act"))
+            .collect();
+        assert!(acts.len() >= 44, "{} action titles", acts.len());
+        for k in acts {
+            for t in [k.tr(), k.en()] {
+                assert!(
+                    !t.contains('{') && !t.ends_with('.') && t.chars().count() <= 40,
+                    "{}: {t:?}",
+                    k.name()
+                );
+            }
+        }
+    }
+
     #[test]
     fn pseudo_is_longer_accented_and_keeps_placeholders() {
         let en = "{count} items selected";
