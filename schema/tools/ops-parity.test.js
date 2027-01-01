@@ -35,6 +35,8 @@ const V3_ADDS = {
   'agent.start': { description: true, args: ['nickname', 'worktree', 'attachments', 'team'] },
   'chat.option': { description: true }, // on the running agent; NEEDS_CONFIRM for a mode that does not ask
   'chat.close': { args: ['stop'] },
+  // xxn13c: how v3's hub reads them (docker ps), and its refusals docker_not_found and docker_failed.
+  'docker.containers': { description: true },
   // dvvkc0: refused when the item's revision is another (CONFLICT), as v2's item edit does.
   'item.setStatus': { args: ['expectRev'] },
   'item.accept': { args: ['expectRev'] },
