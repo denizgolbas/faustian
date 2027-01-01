@@ -130,9 +130,26 @@ struct Cell {
     ends: Option<String>,
     /// Typed into the page all at once, not a key at a time (see `typed_into`).
     at_once: bool,
-    /// From this key on, each key is typed once the page has had an event of the one before
-    /// (the composer's send cells: the reading after a message is sent, see [`send_cells`]).
-    paced_from: Option<usize>,
+    /// Keys typed a key at a time, each once the page has had the one before (see
+    /// [`Paced`]), in order; the others go at once.
+    paced: Vec<Paced>,
+}
+
+/// A cell's keys `from..to` typed a key at a time (`typed_into`).
+#[cfg(any(target_os = "linux", windows))]
+#[derive(Debug, Clone, Copy)]
+struct Paced {
+    from: usize,
+    to: usize,
+    /// Each key waits for the input method's own `input` of it, not for any event: the
+    /// Japanese cells on Windows (969eq8). Microsoft IME gives each key of a reading one
+    /// `compositionupdate` and one `input`, Return's commit too, where the page may get no
+    /// key down of it (in run 52961259972 a Return after a conversion had none, the next
+    /// key came as if in the reading; at 4 ms a key, the runs before lost keys there,
+    /// "東京ｎ巣" in 52931877486). An Escape's wait ends at its key up too (`__escUps`): WebView2
+    /// gives no input for it (`WEBVIEW2_ESCAPE`). Otherwise any event of the page's (a key down
+    /// too): the send cells' Return that sends goes into no reading.
+    ime: bool,
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -148,7 +165,7 @@ fn cells(input: Input) -> Vec<Cell> {
             corpus: Some(s.text.clone()),
             ends: None,
             at_once: false,
-            paced_from: None,
+            paced: Vec::new(),
         })
         .collect();
     if input.composes() {
@@ -163,7 +180,7 @@ fn cells(input: Input) -> Vec<Cell> {
                 corpus: None,
                 ends: None,
                 at_once: false,
-                paced_from: None,
+                paced: Vec::new(),
             });
         }
     }
@@ -191,6 +208,20 @@ fn cells(input: Input) -> Vec<Cell> {
             c.keys.push(Key::Pause);
         }
     }
+    // Japanese on Windows typed a key at a time, as a person types (969eq8): WebView2 with
+    // Microsoft IME lost keys that came at once at 4 ms a key ([`Paced::ime`]). Typing at once
+    // stays the "at once" cell's, Pinyin's (its platform red, `EXPECTED_RED`). The cancel's
+    // Escape too, its wait ended by its key up as well: WebView2 with Microsoft IME does not
+    // cancel the reading at Escape (`WEBVIEW2_ESCAPE`), so no input of it comes.
+    if cfg!(windows) && input == Input::Japanese {
+        for c in &mut cells {
+            c.paced = vec![Paced {
+                from: 0,
+                to: c.keys.len() - 1,
+                ime: true,
+            }];
+        }
+    }
     // The five sentences typed at once, last: WebView2 with Microsoft Pinyin drops keys that
     // come at once through SendInput, where the RichEdit control drops none (run 52734369159).
     // A known platform red (`EXPECTED_RED`), kept to see the day it turns green.
@@ -203,7 +234,7 @@ fn cells(input: Input) -> Vec<Cell> {
             corpus: Some(all.iter().map(|s| s.text.as_str()).collect()),
             ends: all.last().map(|s| s.text.clone()),
             at_once: true,
-            paced_from: None,
+            paced: Vec::new(),
         });
     }
     cells
@@ -465,11 +496,19 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// long after the reading ended) and empties the box then. Its limit is the next key: one that
 /// comes first finds the commit never came (`never`, `waited_ms`), and the box is emptied for
 /// the next cell. A late text within a cell is noted in its mark as well (`late_ms`).
+///
+/// The input method's events are counted for the paced keys (`__inputs`, `__imeSeen`, see
+/// `Paced::ime`), and Escape's key ups (`__escUps`). A reading ends at its `compositionend`, or
+/// at an input of text that is not the reading's: the Japanese reading the cancel left open
+/// (`WEBVIEW2_ESCAPE`) is committed at the switch as `insertText` with no `compositionend`
+/// (runs 52983182246, 52983186296, 52983190486).
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
     window.__downs = 0; window.__composing = false; window.__ended = 0; window.__changes = 0; \
     window.__enterIn = false; window.__owed = null; window.__deferred = null; window.__late = null; \
+    window.__inputs = 0; window.__imeSeen = []; window.__escUps = 0; \
+    document.addEventListener('keyup', (e) => { if (e.code === 'Escape') { window.__escUps++; window.__imeSeen.push('escape-up'); } }, true); \
     const empty = (box) => { if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } }; \
     for (const t of ['keydown', 'compositionstart', 'compositionupdate', 'compositionend', 'input']) \
       document.addEventListener(t, (e) => { if (!(t === 'keydown' && pause(e))) window.__changes++; }, true); \
@@ -492,8 +531,10 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
       m.text = box && 'value' in box ? box.value : null; m.owed = false; m.late_ms = late; empty(box); \
     }, true); \
     for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
-      document.addEventListener(t, (e) => got(`${t.slice(11)} ${JSON.stringify(e.data)}`), true); \
-    document.addEventListener('input', (e) => { if (e.isTrusted) got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
+      document.addEventListener(t, (e) => { window.__imeSeen.push(t.slice(11)); got(`${t.slice(11)} ${JSON.stringify(e.data)}`); }, true); \
+    document.addEventListener('input', (e) => { if (!e.isTrusted) return; window.__inputs++; window.__imeSeen.push('input'); \
+      if (window.__composing && e.inputType !== 'insertCompositionText') { window.__composing = false; got('reading ended by this input, no compositionend'); } \
+      got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
     document.addEventListener('keydown', (e) => { \
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; \
       const box = document.activeElement; window.__enter = box && 'value' in box ? box.value : ''; \
@@ -505,6 +546,7 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
         dialog: !!document.querySelector('.na-modal'), eaten, took: window.__took, late_ms: window.__late }; \
       window.__ime.push(m); \
       window.__enter = null; window.__got = []; window.__took = 0; window.__downs = 0; window.__ended = 0; window.__late = null; \
+      window.__imeSeen = []; \
       if (window.__owed) { m.owed = true; m.owed_at = window.__owed.at; window.__deferred = m; } else empty(box); \
     }; \
     document.addEventListener('keydown', (e) => { if (pause(e)) window.__take(e.key !== 'Pause'); }, true); \
@@ -577,22 +619,65 @@ fn typed_into(
     // come at once through SendInput ("niao" for "nihao", in both islands), where the RichEdit
     // control drops none (run 52734369159); a person does not type so fast. The "at once" cell
     // keeps that platform red in the matrix.
-    let paced = |keys: &[Key]| -> Result<(), String> {
+    // With `ime` (`Paced::ime`) each key waits for the input method's `input` of it, and what
+    // the input method gave each is noted: its events since the key (start, update, input,
+    // end; an end after a commit's input is noted with the next key).
+    let paced = |keys: &[Key], ime: bool| -> Result<Vec<String>, String> {
+        let count = if ime {
+            "window.__inputs"
+        } else {
+            "window.__changes"
+        };
+        let mut seen_by = Vec::new();
         for k in keys {
-            let before = eval("return window.__changes;")?.as_u64().unwrap_or(0);
+            let before = eval(&format!("return {count};"))?.as_u64().unwrap_or(0);
+            let ups = if ime && matches!(k, Key::Escape) {
+                eval("return window.__escUps;")?.as_u64().unwrap_or(0)
+            } else {
+                0
+            };
+            let from = if ime {
+                eval("return window.__imeSeen.length;")?
+                    .as_u64()
+                    .unwrap_or(0)
+            } else {
+                0
+            };
             os.type_keys(std::slice::from_ref(k))?;
             d.call(
                 "island.wait_for",
                 json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
-                    "until": format!("return window.__changes > {before} || null;")}),
+                "until": match (ime, k) {
+                    (true, Key::Escape) => format!(
+                        "return {count} > {before} || window.__escUps > {ups} || null;"
+                    ),
+                    _ => format!("return {count} > {before} || null;"),
+                }}),
             )
-            .map_err(|e| format!("no event in the page for {k:?}: {e}"))?;
+            .map_err(|e| {
+                if ime {
+                    format!(
+                        "no input of the input method's for {k:?} (each key of a Japanese \
+                         reading has one, its commit too; keys before: {seen_by:?}): {e}"
+                    )
+                } else {
+                    format!("no event in the page for {k:?}: {e}")
+                }
+            })?;
+            if ime {
+                let got = eval(&format!("return window.__imeSeen.slice({from}).join(' ');"))?;
+                seen_by.push(format!("{k:?}: {}", got.as_str().unwrap_or_default()));
+            }
         }
-        Ok(())
+        Ok(seen_by)
     };
     let mut marks = Vec::new();
     // Which mark of the page each of `marks` is (the switch's marks are between them).
     let mut taken: Vec<(usize, u64)> = Vec::new();
+    // What the input method gave each paced key of a cell, by the cell's place in `marks`.
+    let mut paced_by: Vec<(usize, Vec<String>)> = Vec::new();
+    // The page as each input method was switched to, by its first cell's place in `marks`.
+    let mut switches: Vec<(usize, serde_json::Value)> = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
     // An input method's cell with no mark: its later cells are not typed (its reading may be
@@ -606,13 +691,29 @@ fn typed_into(
             continue;
         }
         let first = last != Some(c.input);
+        let mut switch = None;
         if first {
+            // What the page holds as the input method changes, and the switch's own marks: a
+            // reading the last cell left open (Japanese cancel, `WEBVIEW2_ESCAPE`) is to be
+            // closed by then, nothing of it in the box the next cell is typed into (969eq8).
+            let state = "const b = document.activeElement; return { composing: window.__composing, \
+                         box: b && 'value' in b ? b.value : null, events: window.__got.slice() };";
+            let before = eval(state).unwrap_or_default();
+            let from = seen;
             switched = os.switch(c.input).and_then(|()| {
                 os.settle(c.input, &mut || {
                     seen += 1;
                     wait(seen).map_err(|e| format!("no mark from the page after the switch: {e}"))
                 })
             });
+            let marks = eval(&format!(
+                "return (window.__ime || []).slice({from}, {seen}).map((m) => ({{ text: m.text, events: m.got }}));"
+            ))
+            .unwrap_or_default();
+            let after = eval(state).unwrap_or_default();
+            let s = json!({"before": before, "marks": marks, "after": after});
+            println!("{island}: the switch to {}: {s}", c.input.name());
+            switch = Some(s);
             last = Some(c.input);
         }
         if let Err(e) = &switched {
@@ -620,20 +721,26 @@ fn typed_into(
             continue;
         }
         let mut tries = 0;
+        let mut seen_by = Vec::new();
         let mark = loop {
             seen += 1;
             let marked = match &c.ends {
                 None => {
                     // A paced key the page never had is the cell's own red, as a lost mark is.
-                    let typed = match c.paced_from {
-                        Some(from) => {
-                            let (at_once, rest) = c.keys.split_at(from);
-                            let (rest, pause) = rest.split_at(rest.len() - 1);
-                            os.type_keys(at_once)?;
-                            paced(rest).and_then(|()| os.type_keys(pause))
-                        }
-                        None => os.type_keys(&c.keys),
-                    };
+                    let mut typed = Ok(());
+                    let mut at = 0;
+                    seen_by.clear();
+                    for p in &c.paced {
+                        typed = typed
+                            .and_then(|()| match &c.keys[at..p.from] {
+                                [] => Ok(()),
+                                keys => os.type_keys(keys),
+                            })
+                            .and_then(|()| paced(&c.keys[p.from..p.to], p.ime))
+                            .map(|by| seen_by.extend(by));
+                        at = p.to;
+                    }
+                    let typed = typed.and_then(|()| os.type_keys(&c.keys[at..]));
                     typed.and_then(|()| wait(seen).map_err(|e| e.to_string()))
                 }
                 // Lost keys leave its end unreached: no full wait for it.
@@ -642,7 +749,7 @@ fn typed_into(
                     on_text(c.keys.len(), ends, AT_ONCE_MS)
                 }
                 Some(ends) => {
-                    paced(&c.keys).and_then(|()| on_text(c.keys.len(), ends, driven::WAIT_MS))
+                    paced(&c.keys, false).and_then(|_| on_text(c.keys.len(), ends, driven::WAIT_MS))
                 }
             };
             // A cell with no mark is a red cell; the count goes on from the marks the page has.
@@ -679,6 +786,12 @@ fn typed_into(
         let mark = match mark {
             Ok((at, m)) => {
                 taken.push((marks.len(), at));
+                if !seen_by.is_empty() {
+                    paced_by.push((marks.len(), seen_by));
+                }
+                if let Some(s) = switch {
+                    switches.push((marks.len(), s));
+                }
                 m
             }
             Err(e) => {
@@ -707,6 +820,12 @@ fn typed_into(
         if let Some(m) = all.get(at as usize) {
             marks[i] = m.clone();
         }
+    }
+    for (i, by) in paced_by {
+        marks[i]["paced"] = json!(by);
+    }
+    for (i, s) in switches {
+        marks[i]["switch"] = s;
     }
     Ok(marks)
 }
@@ -767,10 +886,13 @@ fn sent_verdict(
     wrong
 }
 
-/// The composer's Japanese send cells, one for each sentence: its keys (the sentence committed)
-/// at once, and Return right after, as a person sends what they have just committed; from that
-/// Return on a key at a time, each once the page has had the one before (the open reading and
-/// its Return), and Pause.
+/// The composer's Japanese send cells, one for each sentence: the sentence a key at a time,
+/// each after the input method's input of the one before ([`Paced::ime`]; at once, a key of
+/// it was lost: "きょうあいい天気ですね。" sent in run 52956175389, 969eq8), its commit's
+/// Return and the Return that sends right after, as a person sends what they have just
+/// committed (the commit is not waited for: a send before it is the app's to get right,
+/// lc6y6p); from that Return on a key at a time, each once the page has had the one before
+/// (the open reading and its Return), and Pause.
 /// WebView2 dropped a key of that reading typed at once while the page took in the message
 /// ("にほご", runs 52802828512 and 52813361519), where a person does not type so fast; the
 /// "at once" cell keeps WebView2's dropped keys in the matrix. On Windows only: IBus in
@@ -789,6 +911,7 @@ fn send_cells() -> Vec<Cell> {
             keys.push(Key::Return);
             keys.extend(ja.open_reading());
             keys.extend([Key::Return, Key::Pause]);
+            let pause = keys.len() - 1;
             Cell {
                 input: ja,
                 what: format!("send {}", n + 1),
@@ -796,7 +919,22 @@ fn send_cells() -> Vec<Cell> {
                 corpus: None,
                 ends: None,
                 at_once: false,
-                paced_from: cfg!(windows).then_some(send),
+                paced: if cfg!(windows) {
+                    vec![
+                        Paced {
+                            from: 0,
+                            to: send - 1,
+                            ime: true,
+                        },
+                        Paced {
+                            from: send,
+                            to: pause,
+                            ime: false,
+                        },
+                    ]
+                } else {
+                    Vec::new()
+                },
             }
         })
         .collect()
@@ -819,6 +957,12 @@ fn verdict(
         return vec![format!("not typed: {e}")];
     }
     let mut wrong = owed(held);
+    if held["switch"]["after"]["composing"] == true {
+        wrong.push(format!(
+            "a reading was still open after the switch to it: {}",
+            held["switch"]["after"]
+        ));
+    }
     let text = held["text"].as_str();
     let enter = held["enter"].as_str();
     let goes_on = c.input.keys_go_on_after_commit();
@@ -857,6 +1001,18 @@ fn verdict(
         "cancel" if !goes_on => {
             if text != Some("") {
                 wrong.push(format!("a cancelled reading left {text:?}"));
+            }
+            // The Escape's paced wait (`Paced::ime`) ended by its key up, not by an input.
+            let escape = held["paced"].as_array().and_then(|by| {
+                by.iter()
+                    .filter_map(|k| k.as_str())
+                    .find(|k| k.starts_with("Escape:"))
+            });
+            if escape.is_some_and(|k| !k.contains("input")) {
+                wrong.push(format!(
+                    "the cancel had not come by the Escape's key up ({})",
+                    escape.unwrap_or_default()
+                ));
             }
         }
         "return" if !goes_on => {
@@ -1187,7 +1343,36 @@ const EXPECTED_RED: &[Red] = &[
         why: AT_ONCE_WEBVIEW2,
         by: AT_ONCE_BY,
     },
+    Red {
+        place: "dialog",
+        cell: "cancel",
+        lang: "ja",
+        kind: "platform",
+        why: WEBVIEW2_ESCAPE,
+        by: "969eq8",
+    },
+    Red {
+        place: "composer",
+        cell: "cancel",
+        lang: "ja",
+        kind: "platform",
+        why: WEBVIEW2_ESCAPE,
+        by: "969eq8",
+    },
 ];
+
+/// Escape in a Japanese reading, typed on its own as a person does: WebView2 with Microsoft IME
+/// gives the page the key down and the key up (as `Process`, 229) and nothing else, the reading
+/// left as it was; a plain `<textarea>` in an iframe with none of the app's handlers the same,
+/// and one more key after it did not cancel it either (runs 52974419363, 52974423205 and
+/// 52974427161). The RichEdit control and GPUI's field cancel it at the same key. The app's
+/// handlers do not see it: each looks for `key === 'Escape'` or skips a composing key. Typed
+/// at once with the reading the cancel came at times, before the Pause that came with it.
+/// The app's side of it is jncu5t.
+#[cfg(windows)]
+const WEBVIEW2_ESCAPE: &str = "WebView2 with Microsoft IME does not cancel the reading at \
+     Escape (key down and key up, nothing else); a plain textarea neither (runs 52974419363, \
+     52974423205, 52974427161); the app's side is jncu5t";
 
 /// The islands' "at once" cell; GPUI's field types it too, with no listing, to show whether
 /// the keys are lost in WebView2 or before any window gets them.
@@ -1318,6 +1503,7 @@ fn matrix() {
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],
                 "late_ms": h["late_ms"], "waited_ms": h["waited_ms"],
+                "paced": h["paced"], "switch": h["switch"],
                 "pass": wrong.is_empty(), "wrong": wrong,
                 "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
             println!("{row}");
