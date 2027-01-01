@@ -67,7 +67,7 @@ fn every_action_has_both_titles_surfaces_and_a_checked_schema() {
             );
         }
         if let Some(when) = a.when {
-            assert!(!when.trim().is_empty(), "{}", a.id);
+            fa_actions::when::When::parse(when).unwrap_or_else(|e| panic!("{}: {e}", a.id));
         }
     }
 }

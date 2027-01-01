@@ -12,6 +12,7 @@
 
 mod schema;
 mod table;
+pub mod when;
 
 use fa_ui::i18n::{Key, Locale};
 use serde_json::{Value, json};
