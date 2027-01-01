@@ -66,6 +66,9 @@ pub struct TextField {
     last_bounds: Option<Bounds<Pixels>>,
     /// Set by `Submit` (Enter with no composition open); the trial window reads and clears it.
     pub submitted: bool,
+    /// Where the input method's calls are noted, if anywhere: the field tool's trace
+    /// (`src/bin/field.rs`, 6oc9ly).
+    pub trace: Option<fn(String)>,
 }
 
 impl TextField {
@@ -76,6 +79,13 @@ impl TextField {
             last_layout: None,
             last_bounds: None,
             submitted: false,
+            trace: None,
+        }
+    }
+
+    fn traced(&self, what: impl FnOnce() -> String) {
+        if let Some(note) = self.trace {
+            note(what());
         }
     }
 
@@ -167,6 +177,7 @@ impl EntityInputHandler for TextField {
     }
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.traced(|| "unmark_text".into());
         self.model.unmark_text();
         self.changed(window, cx);
     }
@@ -178,6 +189,7 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.traced(|| format!("replace_text_in_range {range_utf16:?} {text:?}"));
         self.model.replace_text_in_range(range_utf16, text);
         self.changed(window, cx);
     }
@@ -190,6 +202,11 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.traced(|| {
+            format!(
+                "replace_and_mark_text_in_range {range_utf16:?} {new_text:?} {new_selected_range:?}"
+            )
+        });
         self.model
             .replace_and_mark_text_in_range(range_utf16, new_text, new_selected_range);
         self.changed(window, cx);

@@ -29,6 +29,10 @@
 //!   is open and the text ends with `ends` (an empty end: once a reading has closed);
 //! * `"drop"`: that wait given up; `{"dropped": ..}`, what the field holds, and the field
 //!   emptied.
+//! * `"trace"`: `{"trace": {"before": [..], "after": [..], "dropped": n}}`, the field's trace of
+//!   the last cell ([`trace`]): its lines up to the mark, those since, and how many of the
+//!   oldest a full buffer let go. Asked only of a cell that lost its tail (6oc9ly), so a clean
+//!   run writes none of it.
 //!
 //! Return with no composition open submits, as a chat's composer sends: the text is kept as
 //! `enter` and the field emptied. Escape does nothing in the field. Copy, cut and paste (and
@@ -107,11 +111,16 @@ struct FieldWindow {
 enum Command {
     Settle { keys: u32, ends: String },
     Drop,
+    Trace,
 }
 
 impl FieldWindow {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let field = cx.new(TextField::new);
+        let field = cx.new(|cx| {
+            let mut f = TextField::new(cx);
+            f.trace = Some(trace::note);
+            f
+        });
         // A submit is taken as soon as the field says it changed, before the next key.
         cx.observe_in(&field, window, |this, field, window, cx| {
             if field.update(cx, |f, _| std::mem::take(&mut f.submitted)) {
@@ -120,6 +129,14 @@ impl FieldWindow {
                     f.model.clear();
                     cx.notify();
                 });
+            }
+            {
+                let f = field.read(cx);
+                trace::note(format!(
+                    "the field holds {:?}, marked {:?}",
+                    f.text(),
+                    f.model.marked_text()
+                ));
             }
             let composing = field.read(cx).model.is_composing();
             if std::mem::replace(&mut this.composing, composing) && !composing {
@@ -157,6 +174,7 @@ impl FieldWindow {
                 let line = self.take_mark(window, cx);
                 Some(serde_json::json!({ "dropped": line }))
             }
+            Command::Trace => Some(serde_json::json!({ "trace": trace::last() })),
         }
     }
 
@@ -187,6 +205,8 @@ impl FieldWindow {
         let (took, eaten) = keys::taken();
         line["took"] = took.into();
         line["eaten"] = eaten.into();
+        trace::note(format!("mark taken: {line}"));
+        trace::marked();
         self.enter = None;
         self.ended = 0;
         self.edit(window, cx, |f| f.model.clear());
@@ -394,6 +414,7 @@ mod keys {
         if code >= 0 && wp.0 == PM_REMOVE.0 as usize {
             // SAFETY: WH_GETMESSAGE's lParam is the message about to be returned, ours to change.
             let msg = unsafe { &mut *(lp.0 as *mut MSG) };
+            super::trace::posted(msg);
             let down = msg.message == WM_KEYDOWN;
             if down || msg.message == WM_KEYUP {
                 let at = ((msg.lParam.0 as usize >> 16) & 0xff) as u32;
@@ -424,6 +445,7 @@ mod keys {
 
     /// The hook on this thread's queue: GPUI's window runs on it.
     pub fn watch() -> Result<(), String> {
+        super::trace::watch()?;
         // SAFETY: a hook of this thread's own, for as long as the process runs.
         unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_message), None, GetCurrentThreadId()) }
             .map(|_| WATCHING.store(true, Ordering::Relaxed))
@@ -466,6 +488,214 @@ mod keys {
     }
     pub fn taken() -> (Option<u32>, Option<bool>) {
         (None, None)
+    }
+}
+
+/// The field's trace (6oc9ly): on the window's thread, the field after each change and the
+/// input method's calls into it (`TextField::trace`), the marks, and on Windows the input
+/// method's messages, sent (with a composition message's strings, and what the window procedure
+/// returned) and taken off the queue (keys and characters). Each line is `field at <ms> ms: ..`,
+/// the performance counter's ms on Windows, the one clock of every process there (as the 0f6oi8
+/// and qlbceb traces). Kept in memory, at most [`MOST`] lines a cell, and written only when the
+/// matrix asks (`"trace"`), so a clean run writes nothing and typing waits on no write.
+mod trace {
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+
+    /// The lines a cell keeps at most; past it, its oldest go, counted (`dropped`).
+    pub const MOST: usize = 4000;
+
+    #[derive(Default)]
+    struct Lines {
+        /// The cell being typed, since the last mark.
+        now: VecDeque<String>,
+        dropped_now: usize,
+        /// The last cell's, up to its mark.
+        last: Vec<String>,
+        dropped_last: usize,
+    }
+
+    thread_local! {
+        static LINES: RefCell<Lines> = RefCell::default();
+    }
+
+    #[cfg(windows)]
+    fn now() -> String {
+        use windows::Win32::System::Performance::{
+            QueryPerformanceCounter, QueryPerformanceFrequency,
+        };
+        let (mut n, mut f) = (0i64, 0i64);
+        // SAFETY: plain queries into locals.
+        unsafe {
+            let _ = QueryPerformanceCounter(&mut n);
+            let _ = QueryPerformanceFrequency(&mut f);
+        }
+        format!("{:.3}", n as f64 * 1000.0 / f.max(1) as f64)
+    }
+    /// Elsewhere, ms since the field's first line.
+    #[cfg(not(windows))]
+    fn now() -> String {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let start = START.get_or_init(std::time::Instant::now);
+        format!("{:.3}", start.elapsed().as_secs_f64() * 1000.0)
+    }
+
+    pub fn note(what: String) {
+        let line = format!("field at {} ms: {what}", now());
+        LINES.with_borrow_mut(|l| {
+            if l.now.len() == MOST {
+                l.now.pop_front();
+                l.dropped_now += 1;
+            }
+            l.now.push_back(line);
+        });
+    }
+
+    /// At a mark: the cell's lines kept as the last cell's, the next cell's begun.
+    pub fn marked() {
+        LINES.with_borrow_mut(|l| {
+            l.last = std::mem::take(&mut l.now).into();
+            l.dropped_last = std::mem::take(&mut l.dropped_now);
+        });
+    }
+
+    /// The last cell's lines up to its mark, the lines since, and how many its buffer let go.
+    pub fn last() -> serde_json::Value {
+        LINES.with_borrow(|l| {
+            serde_json::json!({"before": l.last, "after": l.now,
+                "dropped": l.dropped_last + l.dropped_now})
+        })
+    }
+
+    #[cfg(windows)]
+    fn name(message: u32) -> Option<&'static str> {
+        Some(match message {
+            0x0100 => "WM_KEYDOWN",
+            0x0101 => "WM_KEYUP",
+            0x0102 => "WM_CHAR",
+            0x0104 => "WM_SYSKEYDOWN",
+            0x0105 => "WM_SYSKEYUP",
+            0x010d => "WM_IME_STARTCOMPOSITION",
+            0x010e => "WM_IME_ENDCOMPOSITION",
+            0x010f => "WM_IME_COMPOSITION",
+            0x0281 => "WM_IME_SETCONTEXT",
+            0x0282 => "WM_IME_NOTIFY",
+            0x0283 => "WM_IME_CONTROL",
+            0x0284 => "WM_IME_COMPOSITIONFULL",
+            0x0285 => "WM_IME_SELECT",
+            0x0286 => "WM_IME_CHAR",
+            0x0288 => "WM_IME_REQUEST",
+            0x0290 => "WM_IME_KEYDOWN",
+            0x0291 => "WM_IME_KEYUP",
+            _ => return None,
+        })
+    }
+
+    /// A composition message's strings, read before the window procedure has them.
+    #[cfg(windows)]
+    fn strings(hwnd: windows::Win32::Foundation::HWND, lparam: isize) -> String {
+        use windows::Win32::UI::Input::Ime::{
+            GCS_COMPSTR, GCS_RESULTSTR, IME_COMPOSITION_STRING, ImmGetCompositionStringW,
+            ImmGetContext, ImmReleaseContext,
+        };
+        let mut out = String::new();
+        // SAFETY: the window's own input context, on its thread, let go after; each string
+        // read into a buffer of the size asked for.
+        unsafe {
+            let himc = ImmGetContext(hwnd);
+            if himc.is_invalid() {
+                return " (no input context)".into();
+            }
+            for (flag, what) in [(GCS_RESULTSTR, "result"), (GCS_COMPSTR, "composition")] {
+                if lparam as u32 & flag.0 == 0 {
+                    continue;
+                }
+                let kind = IME_COMPOSITION_STRING(flag.0);
+                let len = ImmGetCompositionStringW(himc, kind, None, 0);
+                let mut buf = vec![0u16; (len.max(0) as usize) / 2];
+                if len > 0 {
+                    ImmGetCompositionStringW(himc, kind, Some(buf.as_mut_ptr().cast()), len as u32);
+                }
+                out.push_str(&format!(" {what} {:?}", String::from_utf16_lossy(&buf)));
+            }
+            let _ = ImmReleaseContext(hwnd, himc);
+        }
+        out
+    }
+
+    #[cfg(windows)]
+    unsafe extern "system" fn on_sent(
+        code: i32,
+        wp: windows::Win32::Foundation::WPARAM,
+        lp: windows::Win32::Foundation::LPARAM,
+    ) -> windows::Win32::Foundation::LRESULT {
+        use windows::Win32::UI::WindowsAndMessaging::{CWPSTRUCT, CallNextHookEx};
+        if code >= 0 {
+            // SAFETY: WH_CALLWNDPROC's lParam is the message being sent, to read.
+            let m = unsafe { &*(lp.0 as *const CWPSTRUCT) };
+            if let Some(name) = name(m.message) {
+                let strings = if m.message == 0x010f {
+                    strings(m.hwnd, m.lParam.0)
+                } else {
+                    String::new()
+                };
+                note(format!(
+                    "sent {name} wparam {:#x} lparam {:#x} to {:?}{strings}",
+                    m.wParam.0, m.lParam.0, m.hwnd.0
+                ));
+            }
+        }
+        // SAFETY: the next hook gets the message, as every hook passes it on.
+        unsafe { CallNextHookEx(None, code, wp, lp) }
+    }
+
+    #[cfg(windows)]
+    unsafe extern "system" fn on_returned(
+        code: i32,
+        wp: windows::Win32::Foundation::WPARAM,
+        lp: windows::Win32::Foundation::LPARAM,
+    ) -> windows::Win32::Foundation::LRESULT {
+        use windows::Win32::UI::WindowsAndMessaging::{CWPRETSTRUCT, CallNextHookEx};
+        if code >= 0 {
+            // SAFETY: WH_CALLWNDPROCRET's lParam is the message just handled, to read.
+            let m = unsafe { &*(lp.0 as *const CWPRETSTRUCT) };
+            // WM_IME_NOTIFY's answers say nothing the field acts on.
+            if let Some(name) = name(m.message)
+                && m.message != 0x0282
+            {
+                note(format!("returned {name}: {:#x}", m.lResult.0));
+            }
+        }
+        // SAFETY: the next hook gets the message, as every hook passes it on.
+        unsafe { CallNextHookEx(None, code, wp, lp) }
+    }
+
+    /// A message taken off the queue, before the keys' hook makes Pause F24.
+    #[cfg(windows)]
+    pub fn posted(m: &windows::Win32::UI::WindowsAndMessaging::MSG) {
+        if let Some(name) = name(m.message) {
+            note(format!(
+                "posted {name} wparam {:#x} lparam {:#x} to {:?}",
+                m.wParam.0, m.lParam.0, m.hwnd.0
+            ));
+        }
+    }
+
+    /// The hooks on the messages sent to this thread's windows.
+    #[cfg(windows)]
+    pub fn watch() -> Result<(), String> {
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowsHookExW, WH_CALLWNDPROC, WH_CALLWNDPROCRET,
+        };
+        // SAFETY: hooks of this thread's own, for as long as the process runs.
+        unsafe {
+            let tid = GetCurrentThreadId();
+            SetWindowsHookExW(WH_CALLWNDPROC, Some(on_sent), None, tid)
+                .and_then(|_| SetWindowsHookExW(WH_CALLWNDPROCRET, Some(on_returned), None, tid))
+        }
+        .map(drop)
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -610,6 +840,86 @@ mod tests {
             mark(&view, sink.cx),
             serde_json::json!({"text": "きょう", "marked": "きょう", "enter": null})
         );
+    }
+
+    /// The trace asked for (`"trace"`) is the last cell's, up to its mark, with the input
+    /// method's calls and the field after each, and what came after the mark; a mark begins the
+    /// next cell's. Nothing of it is written unasked (6oc9ly).
+    #[gpui::test]
+    fn the_trace_is_the_last_cells_and_what_came_after_its_mark(cx: &mut TestAppContext) {
+        let (view, cx) = window(cx);
+        let field = view.read_with(cx, |w, _| w.field.clone());
+        let mut sink = s11_ime::field::FieldSink {
+            field: field.clone(),
+            cx,
+        };
+        sink.apply(&ImeEvent::Mark("ですね".into(), None));
+        sink.apply(&ImeEvent::Commit("ですね。".into()));
+        mark(&view, sink.cx);
+        sink.apply(&ImeEvent::Mark("わ".into(), None));
+        let said = command(&view, sink.cx, r#""trace""#).expect("the trace");
+        let lines = |at: &str| -> Vec<String> {
+            said["trace"][at]
+                .as_array()
+                .expect("lines")
+                .iter()
+                .map(|l| {
+                    let l = l.as_str().expect("a line");
+                    assert!(l.starts_with("field at "), "{l}");
+                    l.split_once(" ms: ").expect("its time").1.to_string()
+                })
+                .collect()
+        };
+        let before = lines("before");
+        for want in [
+            r#"replace_and_mark_text_in_range None "ですね" None"#,
+            r#"the field holds "ですね", marked Some("ですね")"#,
+            r#"replace_text_in_range None "ですね。""#,
+            r#"the field holds "ですね。", marked None"#,
+        ] {
+            assert!(
+                before.iter().any(|l| l == want),
+                "{want} not in {before:#?}"
+            );
+        }
+        assert!(
+            before.last().is_some_and(
+                |l| l.starts_with("mark taken: ") && l.contains(r#""text":"ですね。""#)
+            ),
+            "{before:#?}"
+        );
+        assert!(!before.iter().any(|l| l.contains('わ')), "{before:#?}");
+        assert!(
+            lines("after").iter().any(|l| l.contains(r#""わ""#)),
+            "{said}"
+        );
+        assert_eq!(said["trace"]["dropped"], 0);
+        mark(&view, sink.cx);
+        let said = command(&view, sink.cx, r#""trace""#).expect("the trace");
+        let before = said["trace"]["before"].to_string();
+        assert!(
+            before.contains('わ') && !before.contains("ですね。"),
+            "{before}"
+        );
+    }
+
+    /// A cell keeps its last `MOST` lines, and says how many it let go.
+    #[test]
+    fn a_cells_trace_keeps_its_last_lines() {
+        for n in 0..trace::MOST + 10 {
+            trace::note(format!("line {n}"));
+        }
+        trace::marked();
+        let last = trace::last();
+        let before = last["before"].as_array().expect("lines");
+        assert_eq!(before.len(), trace::MOST);
+        assert!(
+            before[0].as_str().unwrap().ends_with(": line 10"),
+            "{}",
+            before[0]
+        );
+        assert_eq!(last["dropped"], 10);
+        assert_eq!(last["after"], serde_json::json!([]));
     }
 
     /// A reading cancelled, as an input method says it (an empty preedit), leaves the field

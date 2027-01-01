@@ -13,6 +13,9 @@
 //! (Microsoft Pinyin's, `Cell::ends`) is waited for in the field itself, asked on its standard
 //! input ([`Field::settled`]).
 //!
+//! A cell that lost its tail (6oc9ly) asks the field for its trace of that cell
+//! ([`Field::trace`]); a clean cell asks for none.
+//!
 //! `FAUSTIAN_IME_FIELD_BIN` names the program (`ci/ime/run-linux.sh` and the Windows job build
 //! it).
 
@@ -21,7 +24,6 @@ use super::driven;
 use super::xkeys::Keyboard;
 use serde_json::Value;
 use std::io::BufRead as _;
-#[cfg(windows)]
 use std::io::Write as _;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex};
@@ -29,8 +31,7 @@ use std::time::Duration;
 
 pub struct Field {
     child: std::process::Child,
-    /// Its commands (Windows: a cell that ends on its text); elsewhere kept open only.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    /// Its commands: a cell that ends on its text (Windows), the trace of a cell.
     stdin: std::process::ChildStdin,
     /// Its lines, read by a thread of their own: a mark that does not come is an error after
     /// the driver's wait, not a run that hangs.
@@ -117,6 +118,18 @@ impl Field {
             })?
             .map_err(|e| e.to_string())?;
         serde_json::from_str(&l).map_err(|e| format!("{l}: {e}"))
+    }
+
+    /// Its trace of the last cell (`"trace"`, 6oc9ly): `{"before": [..], "after": [..],
+    /// "dropped": n}`, the lines up to the cell's mark and those since.
+    pub fn trace(&mut self) -> Result<Value, String> {
+        writeln!(self.stdin, "\"trace\"").map_err(|e| e.to_string())?;
+        loop {
+            let l = self.line()?;
+            if let Some(trace) = l.get("trace") {
+                return Ok(trace.clone());
+            }
+        }
     }
 
     /// Its key downs so far.
