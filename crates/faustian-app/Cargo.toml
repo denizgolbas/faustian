@@ -110,6 +110,8 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "m
 objc2 = "0.6"
 
 [dev-dependencies]
+# `tests/skeleton_tree.rs`: the skeleton's accessibility tree on GPUI's headless test platform.
+gpui = { workspace = true, features = ["test-support"] }
 # `tests/look.rs` puts the islands' pictures together into one of the window.
 image = { version = "0.25", default-features = false, features = ["png"] }
 t01-driver = { path = "../t01-driver", features = ["runner"] }
