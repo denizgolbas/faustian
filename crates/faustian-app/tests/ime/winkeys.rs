@@ -178,6 +178,40 @@ pub fn window_of(pid: u32) -> Result<isize, String> {
     }
 }
 
+/// The input method of the window with the keyboard, as its default IME window says (it takes
+/// `WM_IME_CONTROL` from any process: WebView2's window is its browser process's): whether it
+/// is open and its conversion mode; null where it does not answer.
+pub fn ime_state() -> serde_json::Value {
+    use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_IME_CONTROL,
+    };
+    // imm.h's `IMC_GETCONVERSIONMODE` and `IMC_GETOPENSTATUS`, not in the windows crate.
+    let ask = |ime: HWND, what: usize| {
+        let mut got = 0usize;
+        // SAFETY: a message with no pointer in it, to a window of any process; a hung one is
+        // given up after a moment.
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                ime,
+                WM_IME_CONTROL,
+                WPARAM(what),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                2000,
+                Some(&mut got),
+            )
+        };
+        (sent.0 != 0).then_some(got)
+    };
+    // SAFETY: a plain query of a window.
+    let ime = unsafe { ImmGetDefaultIMEWnd(keyboard_window()) };
+    if ime.is_invalid() {
+        return serde_json::Value::Null;
+    }
+    serde_json::json!({"open": ask(ime, 0x0005), "mode": ask(ime, 0x0001)})
+}
+
 /// The window with the keyboard: the foreground window's focus, or the foreground window.
 fn keyboard_window() -> HWND {
     // SAFETY: plain queries of the foreground window and its thread.
