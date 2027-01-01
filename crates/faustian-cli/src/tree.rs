@@ -7,7 +7,8 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-/// One argument of a command, read from its spec.
+/// One argument of a command, read from its spec. (A field left out when empty has
+/// `serde(default)`, so the schema does not require it.)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct ArgSpec {
     /// Its id (a positional's name, a flag's long name).
@@ -23,12 +24,12 @@ pub struct ArgSpec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     /// The only values it takes.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<String>,
     /// The environment variable that gives it (global flags).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub env: Option<&'static str>,
-    #[serde(skip_serializing_if = "str::is_empty")]
+    #[serde(default, skip_serializing_if = "str::is_empty")]
     pub about: &'static str,
 }
 
@@ -342,7 +343,8 @@ fn global_arg(g: &Global) -> Arg {
         (Some(v), _) => a.value_name(v).action(ArgAction::Set),
     };
     if let Some(e) = g.env {
-        a = a.env(e);
+        // The variable's name in the help, never its value (a host, a socket of the caller's).
+        a = a.env(e).hide_env_values(true);
     }
     a
 }
@@ -560,14 +562,14 @@ pub struct TreeCmd {
     /// Its own flags (the global ones are the document's `globals`).
     pub options: Vec<TreeOption>,
     /// v2's words for it, kept forever (plan/11 §12).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub v2: Vec<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
     /// Whether this build runs it; one that does not says `not-available` (exit 1).
     pub implemented: bool,
     /// The hub ops whose v2 command this is (schema/ops.json `cli.path`).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ops: Vec<&'static str>,
 }
 
