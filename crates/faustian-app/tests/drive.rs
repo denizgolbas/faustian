@@ -536,6 +536,47 @@ fn shown(r: &Run, island: &str) -> Result<(), String> {
 /// Clicks the rail's place `route` ("chat", "review", "projects", "history") once the shell has
 /// drawn it, as a user waits for it to show: a slow machine draws the shell's chats view a moment
 /// after the chat's page is ready (no element yet, on the CI's).
+/// The app's events named one of `names` after seq `after`, each as `name data`: what a
+/// failed wait says of how the islands and panes went meanwhile.
+fn said_since(r: &Run, after: u64, names: &[&str]) -> Vec<String> {
+    r.call("events", json!({}))
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e["seq"].as_u64().unwrap_or(0) > after)
+        .filter(|e| names.iter().any(|n| e["name"] == *n))
+        .map(|e| format!("{} {}", e["name"].as_str().unwrap_or("?"), e["data"]))
+        .collect()
+}
+
+/// Waits for the first event `event` after seq `after` whose data holds `key` equal to `want`;
+/// its data. Others of that name are passed over, and said when none comes.
+fn event_where(r: &Run, event: &str, after: u64, key: &str, want: &Value) -> Result<Value, String> {
+    let mut seen = after;
+    loop {
+        let e = r
+            .call(
+                "wait_for",
+                json!({"cond": {"event": event, "after": seen}, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                format!(
+                    "no {event} with {key} {want}: {e}; meanwhile {:?}",
+                    said_since(
+                        r,
+                        after,
+                        &[event, "chat_slot", "panes_kept", "chat_ready", "chat_call"]
+                    )
+                )
+            })?;
+        seen = e["event"]["seq"].as_u64().ok_or("an event with no seq")?;
+        if e["event"]["data"][key] == *want {
+            return Ok(e["event"]["data"].clone());
+        }
+    }
+}
+
 fn go_to(r: &Run, route: &str) -> Result<Value, String> {
     let sel = format!("#root .ajan .fa-place[data-route=\"{route}\"]");
     r.call(
@@ -8827,7 +8868,11 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         let hidden = format!("{draft}, gizliyken");
         let got = r.call("island.type", json!({"selector": "#input", "text": hidden}))?;
         assert_eq!(got["value"], hidden.as_str());
+        let before = r.seq()?;
         go_to(&r, "projects")?;
+        // The chat has no place once the shell said so (Windows once answered 2000 calls as
+        // drawn, drive.rs:8896 in the 44mkbl probe; this says how its place went then).
+        event_where(&r, "chat_slot", before, "slot", &Value::Null)?;
         let mut call = Err(String::new());
         for _ in 0..2000 {
             let t = std::time::Instant::now();
@@ -13041,6 +13086,39 @@ fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
         );
         let failure = r.call("query", json!({"test_id": "app.label.page-failure"}))?;
         assert_eq!(failure, json!([]), "no failure line");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Windows: a live chat's island thread is held by another island's build (the terminal's,
+/// which never ends) and left. The chat's page is given up with it and made anew on the next
+/// generation's thread, with the draft typed a moment before: the page sends its box to the
+/// pane a second after the last key, too late here; what it saved as the box changed goes to
+/// the new page. The shell, on the same thread, answers again too.
+#[cfg(windows)]
+#[test]
+fn a_chat_made_anew_when_its_island_thread_is_left_has_its_draft_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "term:once")]);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let draft = "yarım kalan mesaj ğüşiöç";
+        let typed = r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+        // What the page saved as it was typed is with the host.
+        saved_with_host(&r)?;
+        let after = r.seq()?;
+        r.call("key", json!({"keys": "ctrl-`"}))?;
+        let gave_up = r.event("island_gave_up", after)?;
+        assert_eq!(gave_up["island"], "term", "{gave_up}");
+        r.event("chat_ready", after)?;
+        assert_eq!(remade_of(&r, after, "chat")?, 1, "the chat made anew once");
+        drawn(&r, "echo: merhaba")?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(input[0]["value"], draft, "the draft is back: {input}");
+        shell_answers(&r)?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -18809,7 +18887,9 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
             .unwrap_or_default();
             format!("\"Sürdür\" did not show the chat: {e}; the detail said {note}")
         })?;
-        r.event("chat_ready", t)?;
+        // The item's own chat made ready, not another's (the one shown before was taken for it
+        // once, and the item's chat was gone again: the 44mkbl probe on Windows).
+        event_where(&r, "chat_ready", t, "chat", &json!(key))?;
         drawn(&r, "echo: You are working on item")?;
         r.call(
             "island.wait_for",

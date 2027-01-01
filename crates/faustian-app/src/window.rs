@@ -2641,7 +2641,7 @@ impl AppWindow {
     }
 
     /// A new island in place of the one of `kind` (`shell` or `chat`): a new web view, the
-    /// same page; the chat's bound to the same chat.
+    /// same page; the chat's bound to the same chat, with what the old page saved (its draft).
     fn open_again(&mut self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         if kind == shell::KIND {
             self.shell = None;
@@ -2657,8 +2657,15 @@ impl AppWindow {
                 }
             }
         } else if let Some(c) = self.chat.as_mut() {
-            c.page = None;
-            c.page = Self::chat_page(&c.chat, c.saved.take(), window, cx);
+            // What the old page saved last (its draft, saved as it changes) goes to the new
+            // one, as a thawed page gets it: the draft the page sends the pane a second after
+            // the last key may never come (the old page and what it sends go now).
+            let saved = c
+                .page
+                .take()
+                .and_then(|p| p.bridge.state().cloned())
+                .or_else(|| c.saved.take());
+            c.page = Self::chat_page(&c.chat, saved, window, cx);
             self.focus_state.page_changed();
         }
         cx.notify();
