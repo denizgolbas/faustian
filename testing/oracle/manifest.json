@@ -204,6 +204,16 @@
       "path": "test/link-hub.test.js",
       "hub": "rust",
       "why": "its two fake windows speak v2's window protocol (role window, a chats list, requests answered by the window), which v3's hub does not serve: v3 keeps the chats itself (faustian-hub-wire server.rs, role window gets bye PROTOCOL); the v3 counterpart of each of its checks: crates/faustiand/tests/link_hub.rs"
+    },
+    {
+      "path": "test/workitems-agents.test.js",
+      "hub": "rust",
+      "why": "its fake window speaks v2's window protocol (role window, the chats it holds, its agents' chat tokens on the hub's own link), which v3's hub does not serve: v3 keeps the chats itself and an agent reaches it only through its team tools (faustian-hub-wire server.rs, role window gets bye PROTOCOL); the terminal's project.create is refused until o29j8t (plan/13 decision 3: the hub tells an agent's own shell by its process tree), then the terminal makes it as the user (the refusal now: crates/faustiand/tests/projects.rs projects_are_made_as_v2_makes_them); the v3 counterpart of each of its checks: crates/faustiand/tests/workitems_agents.rs"
+    },
+    {
+      "path": "test/workitems-close.test.js",
+      "hub": "rust",
+      "why": "its fake window keeps the chats and closes a finished item's chat itself (openChat, closeChat, the window's item.chatClosed), which v3's hub does not serve: v3 keeps the chats and closes them itself (crates/faustiand/src/projects/close.rs; no item.chatClosed op), and the app shares no hub connection with a work items part (plan/13); the Projects view's chat closed mark waits for 3ihw46; the v3 counterpart of each of its checks: crates/faustiand/tests/workitems_close.rs"
     }
   ]
 }

@@ -11,11 +11,12 @@ use crate::chats::Notice;
 use std::sync::Arc;
 
 impl Hub {
-    /// Chat `key`'s turn ended: the lines of its agent's reply, when an item names the chat.
-    /// Only a chat the hub bound, or a reply with an `ITEM:` line or a `faustian-items` block in
-    /// it, is looked at.
-    pub(super) fn item_lines(self: &Arc<Self>, key: &str) {
-        let Some((turn, reply)) = self.with_chat(key, |e| e.chat.turn_reply()) else {
+    /// Chat `key`'s turn ended: the lines of its agent's reply (`ended`, the turn's last agent
+    /// item and its text, read as the turn ended: by now the next turn may have begun), when an
+    /// item names the chat. Only a chat the hub bound, or a reply with an `ITEM:` line or a
+    /// `faustian-items` block in it, is looked at.
+    pub(super) fn item_lines(self: &Arc<Self>, key: &str, ended: Option<(String, String)>) {
+        let Some((turn, reply)) = ended else {
             return;
         };
         let bound = self.item_chats.lock().unwrap().get(key).cloned();
