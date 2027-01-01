@@ -563,6 +563,9 @@ pub struct AppWindow {
     restart_stops: [gpui::FocusHandle; 2],
     /// The hub was asked to stop for a restart ([`ToHub::Restart`]) and is not back yet.
     restarting: bool,
+    /// Dialling again for the proven window's place (ehv13x, [`FromHub::Rejoining`]) until
+    /// [`FromHub::Back`]: the band does not say this window did not start the hub meanwhile.
+    rejoining: bool,
 }
 
 /// The restart question ([`AppWindow::ask_restart`]): how many agents work, and whether its
@@ -946,6 +949,7 @@ impl AppWindow {
             restart_asked: None,
             restart_stops: [cx.focus_handle(), cx.focus_handle()],
             restarting: false,
+            rejoining: false,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
                 task,
@@ -1559,6 +1563,15 @@ impl AppWindow {
                     json!({"ms": ms(self.started), "why": why, "says": says}),
                 );
             }
+            // Dialling again for the proven window's place (ehv13x): neither "did not start the
+            // hub" nor lost until it is back; the drawer is opening meanwhile.
+            FromHub::Rejoining => {
+                self.rejoining = true;
+                report("hub_rejoining", json!({"ms": ms(self.started)}));
+                if let Some(t) = &self.term {
+                    let _ = t.to_pane.send(term::PageIn::Rejoining);
+                }
+            }
             // Back: ready again with the accounts as they are now. The panes' streams come
             // back by themselves (`hub::watch`), so the open chat and the list are not reopened.
             // Whether the hub takes it as its proven window is asked again: a hub it started
@@ -1574,6 +1587,11 @@ impl AppWindow {
                     proven_ui,
                 });
                 self.restarting = false;
+                if std::mem::take(&mut self.rejoining)
+                    && let Some(t) = &self.term
+                {
+                    let _ = t.to_pane.send(term::PageIn::Back);
+                }
                 report(
                     "hub_back",
                     json!({"ms": ms(self.started), "accounts": ids, "provenUi": proven_ui}),
@@ -2786,6 +2804,7 @@ impl AppWindow {
     /// so under the top bar, with "Ajanları durdurup hub'ı yeniden başlat".
     pub(crate) fn unproven(&self) -> bool {
         !self.restarting
+            && !self.rejoining
             && matches!(
                 self.hub_state,
                 Some(FromHub::Ready {

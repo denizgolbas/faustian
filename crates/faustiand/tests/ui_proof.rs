@@ -291,3 +291,151 @@ async fn a_verified_window_is_given_a_key_that_is_written_nowhere() {
     let files = holding(&home, &needles);
     assert!(files.is_empty(), "the given key is in {files:?}");
 }
+
+/// ehv13x: a window of the app's that came while the proven one was still open is let in
+/// unproven; the moment that one's connection goes, the hub says the place is free (`ui.free`,
+/// to windows), and the waiting window dials again, once, and is the proven window. Hearing it
+/// seats no one: an agent's process dialing as a window (it read the cookie; not the app) hears
+/// it too, dials again, and is still not proven. (Only this test's process is the app here.)
+#[cfg(feature = "test-verifier")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_proven_place_freed_a_waiting_window_is_seated_and_an_agents_is_not() {
+    use faustian_hub_client::{HubClient, HubOpts};
+    use faustian_link::{Backoff, StreamItem, Subscription};
+    let dir = scratch();
+    let home = dir.path().join("h");
+    let root = Root::new(&home);
+    let _guard = guard::HubGuard(Root::new(&home));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("hub-home"), home.to_string_lossy().as_bytes()).unwrap();
+    std::fs::write(
+        folder.join("calls-ui-agent.json"),
+        json!({"role": "ui", "calls": [], "onFree": true}).to_string(),
+    )
+    .unwrap();
+    let mut opts = HubOpts::new(Root::new(&home), "faustian-cli").may_start(true);
+    opts.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_GENUINE", std::process::id().to_string())
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    let cli = HubClient::connect(opts).await.expect("faustiand starts");
+    let window = |again: bool| {
+        let mut ui = ConnectOpts::local(root.data_root(), faustian_hub_client::app::APP_NAME);
+        ui.role = Role::Ui;
+        ui.timeout = Duration::from_secs(10);
+        ui.ui_key = Some(faustian_link::auth::UiKey::new().unwrap());
+        ui.reconnect = again.then_some(Backoff {
+            first: Duration::from_millis(100),
+            max: Duration::from_secs(1),
+            give_up_after: Some(Duration::from_secs(20)),
+        });
+        ui
+    };
+    let mine = |l: &Link| {
+        let l = l.clone();
+        async move {
+            let m = l.call_raw("hub.metrics", json!({}), None).await.unwrap();
+            proven(&m, &l.hub().client)
+        }
+    };
+
+    // The app's window; another of the app's, come while it is open.
+    let first = Link::connect(window(false)).await.unwrap();
+    assert!(mine(&first).await, "the first window is proven");
+    let waiting = Link::connect(window(true)).await.unwrap();
+    assert!(!mine(&waiting).await, "the place is taken");
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["ui.free"]));
+    let (_, mut free) = waiting
+        .subscribe(Subscription::events(kinds))
+        .await
+        .unwrap();
+
+    // An agent's process dialing as a window.
+    let r = cli
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "dial-ui"}),
+        )
+        .await
+        .unwrap();
+    assert!(r["chat"].is_string(), "{r}");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            last = cli.call_raw("hub.metrics", json!({})).await.unwrap();
+            let agent = last["clients"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["name"] == "ui-agent")
+                .cloned();
+            if folder.join("listening-ui-agent").exists()
+                && let Some(agent) = agent
+                && (last["tree"].is_null() || agent["origin"] == "agent")
+            {
+                assert_eq!(
+                    (&agent["role"], &agent["provenUi"]),
+                    (&json!("ui"), &json!(false))
+                );
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the agent's window did not dial and listen: {last}"));
+
+    // The proven window goes: the place is free, and the waiting window hears it.
+    first.close().await;
+    let heard = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            match free.next().await {
+                Some(StreamItem::Event(e)) if e.event == "ui.free" => return e,
+                Some(_) => {}
+                None => panic!("the stream ended"),
+            }
+        }
+    })
+    .await
+    .expect("ui.free within 20 s of the proven window going");
+    assert!(heard.data.is_empty(), "{:?}", heard.data);
+
+    // It dials again, once, and is the proven window now.
+    waiting.redial();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            match free.next().await {
+                Some(StreamItem::Resumed { .. } | StreamItem::Reset(_)) => return,
+                Some(_) => {}
+                None => panic!("the stream ended"),
+            }
+        }
+    })
+    .await
+    .expect("back within 20 s");
+    assert!(mine(&waiting).await, "the waiting window is seated");
+
+    // The agent's heard it too, dialled again, and is still not proven.
+    let said = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            if let Ok(t) = std::fs::read_to_string(folder.join("free-ui-agent.json")) {
+                return t;
+            }
+        }
+    })
+    .await
+    .expect("the agent's window dialled again within 20 s");
+    assert_eq!(
+        serde_json::from_str::<Value>(&said).unwrap(),
+        json!({"proven": false})
+    );
+
+    let _ = cli.call_raw("hub.stop", json!({})).await;
+    waiting.close().await;
+}

@@ -64,6 +64,11 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
   - macOS: Team ID ve hardened runtime.
   - Windows: görüntü yolu ve Authenticode.
   - Linux: aşağıdaki koşullar.
+- **Yer boşalınca (ehv13x):** Kanıtlı yer bir seferde tek penceredir. Eski kanıtlı bağlantı okumayı bırakmadan gelen pencere, gerçek uygulama olsa da kanıtsız girer. Örnek: yeni uygulamayı eskisi çıkmadan açan bir yeniden başlatma. Eskisi gidince:
+  - Yer boşaldığı an hub olay yoluna `ui.free {}` koyar (`Handler::seat_freed`). Yalnız pencereler (rol ui, kanıtlı ya da değil) duyar.
+  - Kanıtsız pencere bir kez yeniden bağlanır (`Link::redial`). Her `ui.free` için tek deneme; aynı olay ikinci kez gelirse yeniden bağlanılmaz.
+  - Yeniden bağlanma sürerken pencere "hub koptu" ya da "başlatmadı" demez, çekmece "açılıyor…" der. Geri gelince kanıtlıysa bant kalkar ve çekmece terminal açar. Kanıtsızsa normal kanıtsız duruma döner.
+  - **Olayı duymak yere oturmak demek değildir.** Yeniden bağlanan pencere yine yalnız doğru kanıtıyla ya da doğrulayıcıyla oturur, yer hâlâ boşsa. Bekleyen birden çok pencere varsa ilk gelen oturur. Ajanın ağacından ui olarak bağlanan bir süreç de olayı duyar ve yeniden bağlanır, ama kanıtsız kalır (`the_proven_place_freed_a_waiting_window_is_seated_and_an_agents_is_not`).
 - **Linux'ta imza yok.** Doğrulama şu dört koşulun hepsini ister:
   - `/proc/<pid>/exe` kurulu paketin yolunu gösterir;
   - o yolu ve üst klasörlerini root'tan başkası yazamaz;

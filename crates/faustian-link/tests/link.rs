@@ -1496,3 +1496,43 @@ async fn close_returns_while_a_write_waits_on_a_hub_that_reads_nothing() {
     let err = call.await.unwrap().unwrap_err();
     assert_eq!(err.word(), "disconnected", "{err}");
 }
+
+/// ehv13x: `redial` leaves the connection and dials again at once, as after a drop: the stream
+/// says so and resumes from the last seq, the hub sees a second hello, and calls go on. One dial
+/// for one redial; none more.
+#[tokio::test(start_paused = true)]
+async fn redial_leaves_the_connection_and_resumes_on_a_new_one() {
+    let hub = TestHub::new();
+    let link = Link::connect(reconnecting(&hub)).await.unwrap();
+    let (_, mut s) = link
+        .subscribe(Subscription::chat("Deli Recep"))
+        .await
+        .unwrap();
+    hub.change("Deli Recep", "a");
+    assert_eq!(next_events(&mut s, 1).await[0].seq, Some(11));
+
+    let before = tokio::time::Instant::now();
+    link.redial();
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
+    match next(&mut s).await {
+        Some(StreamItem::Resumed { exact: true, .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    // At once, not after the back-off's first wait (100 ms).
+    let dials = hub.dial_times();
+    assert_eq!(dials.len(), 2, "{dials:?}");
+    assert!(dials[1] - before < Duration::from_millis(100), "{dials:?}");
+    assert_eq!(
+        hub.calls("chat.subscribe")[1]["args"]["since"]["seq"],
+        json!(11)
+    );
+    assert!(link.call_raw("echo", json!({"x": 1}), None).await.is_ok());
+
+    // Nothing more: no other dial comes by itself.
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert_eq!(hub.dial_times().len(), 2);
+    assert_eq!(link.stats().connections, 2);
+}

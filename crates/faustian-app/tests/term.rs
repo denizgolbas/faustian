@@ -3620,3 +3620,103 @@ fn an_agents_commands_show_in_its_read_only_tab_and_keys_go_nowhere() {
         Ok(())
     });
 }
+
+/// ehv13x: the app opened while another window still holds the hub's proven place (a restart
+/// that starts the new app before the old one has gone) is let in unproven, and its drawer says
+/// so. The moment that window goes, the hub says the place is free (`ui.free`); the app dials
+/// again, once, and is the proven window: the window's band goes, and the drawer opens a
+/// terminal, saying meanwhile neither that this window did not start the hub nor that the hub
+/// was lost. The other window here is this test's connection with the hub's key; the app is
+/// taken as the app by the hub's verifier (this build is not signed: `FAUSTIAN_TEST_GENUINE`).
+#[test]
+fn a_window_let_in_unproven_is_the_proven_one_once_the_place_is_free() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = opened_again(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let key = faustian_link::auth::UiKey::new().unwrap();
+    struct Reaped(std::process::Child);
+    impl Drop for Reaped {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut hub = Reaped(
+        s.program(
+            env!("CARGO_BIN_EXE_faustian-app").as_ref(),
+            &["--hubd", "--ui-key-stdin"],
+            &env,
+        )
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap(),
+    );
+    {
+        use std::io::Write;
+        let mut stdin = hub.0.stdin.take().expect("the hub's stdin");
+        stdin.write_all(key.to_line().as_bytes()).unwrap();
+    }
+    s.hub_ready(std::time::Duration::from_secs(30));
+    // The window that holds the place: proven by the hub's key.
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut o =
+        faustian_hub_client::HubOpts::new(faustian_hub_life::Root::new(s.home()), "faustian-app");
+    o.link.role = faustian_proto::Role::Ui;
+    o.link.ui_key = Some(key);
+    let holder = rt
+        .block_on(faustian_hub_client::HubClient::connect(o))
+        .unwrap();
+    rt.block_on(holder.call_raw("term.list", json!({})))
+        .expect("the key's window is the proven one");
+    let mut holder = Some(holder);
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        let ready = d.call(
+            "wait_for",
+            json!({"cond": {"event": "hub_ready"}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(ready["event"]["data"]["provenUi"], false, "{ready}");
+        open_drawer(d)?;
+        shows(
+            d,
+            "Bu pencere hub'ı başlatmadı; terminaller yalnız onu başlatan pencerede.",
+        )?;
+
+        // The window that held it goes.
+        let t = d.last_seq()?;
+        if let Some(h) = holder.take() {
+            rt.block_on(h.close());
+        }
+        d.event("hub_rejoining", t)?;
+        let back = d.call(
+            "wait_for",
+            json!({"cond": {"event": "hub_back", "after": t}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(back["event"]["data"]["provenUi"], true, "{back}");
+        // Neither lost nor refused meanwhile.
+        let said = d.call(
+            "wait_for",
+            json!({"cond": {"event": "hub_lost", "after": t}, "timeout_ms": 1}),
+        );
+        assert!(said.is_err(), "the hub was said lost: {said:?}");
+        d.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.unproven", "exists": false},
+                "timeout_ms": WAIT_MS}),
+        )?;
+        // The drawer has a terminal now, and its screen no longer says it was refused one.
+        first_prompt(d)?;
+        let text = in_term(d, TEXT_JS)?;
+        assert!(
+            !text.as_str().unwrap_or_default().contains("başlatmadı"),
+            "{text}"
+        );
+        let state = in_term(d, "return document.getElementById('state').textContent;")?;
+        assert_eq!(state, json!(""));
+        Ok(())
+    });
+    drop(hub);
+}

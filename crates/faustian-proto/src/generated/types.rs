@@ -1512,6 +1512,12 @@ pub struct UiKey {
     pub key: String,
 }
 
+/// Event `ui.free`.
+/// event ui.free (ehv13x): the proven window's place is free again, the moment its connection stopped reading. To windows (role ui) only, proven or not; no data. A window let in unproven while the place was taken may connect again, once for each ui.free. Hearing it seats no one: the window that connects next is seated only by a right auth.ui or the hub's verifier (ui.key), and only while the place is still free (plan/19-pencere-kaniti-tr.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiFree {
+}
+
 // ---- schema/review-ledger.json
 
 /// One line of a review ledger segment (<review root>/<project key>/ledger/NNNNNN.jsonl): one JSON object, UTF-8, ended by \n. v, seq, t and type are on every record. Only the hub writes; it gives seq.
@@ -2622,5 +2628,6 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("term.gap", "TermGap"),
     ("term.exit", "TermExit"),
     ("ui.key", "UiKey"),
+    ("ui.free", "UiFree"),
     ("changes.updated", "ChangesUpdated"),
 ];

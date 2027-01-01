@@ -6087,6 +6087,12 @@ impl Handler for Hub {
         self.terms.closed(conn);
         self.owner_closed(conn);
     }
+
+    /// The proven window's place is free (ehv13x): windows hear it (`ui.free`), and one let in
+    /// unproven while it was taken comes again, once.
+    fn seat_freed(&self) {
+        self.events.lock().unwrap().ui_free();
+    }
 }
 
 impl Hub {

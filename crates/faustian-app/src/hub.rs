@@ -39,7 +39,12 @@ pub enum FromHub {
     /// The connection dropped after it was made (the hub died or stopped); the link is
     /// connecting again, starting a hub that crashed ([`watch`]). `why`: the link's reason.
     Lost { why: String },
-    /// Connected again after [`FromHub::Lost`]; the accounts read anew, and whether the hub
+    /// Dialling again because the proven window's place is free (`ui.free`, ehv13x): this window
+    /// was let in unproven while it was taken. Not [`FromHub::Lost`]: the hub did not go. Until
+    /// [`FromHub::Back`] the window says neither that it did not start the hub nor that it is
+    /// lost; `Back` says whether it is the proven window now.
+    Rejoining,
+    /// Connected again after [`FromHub::Lost`] or [`FromHub::Rejoining`]; the accounts read anew, and whether the hub
     /// counts this connection its proven window (a hub this app started again does). The panes'
     /// streams come back on their own (faustian-link re-opens them; a new hub answers `reset`).
     Back {
@@ -271,10 +276,11 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 // dies right after the ready is said as lost too. (Followed after, a hub dying
                 // between the two was never said: the stream then opened on a redial.)
                 let events = follow(&app).await;
+                let proven = proven_ui(&app).await;
                 let msg = match app.accounts().await {
                     Ok(accounts) => FromHub::Ready {
                         accounts,
-                        proven_ui: proven_ui(&app).await,
+                        proven_ui: proven,
                     },
                     Err(e) => failed(&e),
                 };
@@ -283,7 +289,7 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 }
                 // The connection from now on: dropped, back, or gone for good.
                 if let Some(events) = events {
-                    tokio::spawn(watch(app.clone(), events, tx.clone()));
+                    tokio::spawn(watch(app.clone(), events, tx.clone(), proven));
                 }
                 // Where each chat's page was when it went: one for the app's life, so a chat
                 // shown again is put back there (`fa_chat_pane::views`).
@@ -437,11 +443,14 @@ fn waking<T: Send + 'static>(out: tmpsc::UnboundedSender<T>) -> tmpsc::Unbounded
 /// The hub event [`watch`] subscribes to: an account signed in or out.
 const ACCOUNTS_CHANGED: &str = "accounts.changed";
 
-/// The stream [`watch`] follows: `accounts.changed` only (`events.subscribe`). None (said on
-/// stderr) if it could not be opened.
+/// The hub event [`watch`] subscribes to: the proven window's place is free (ehv13x).
+const UI_FREE: &str = "ui.free";
+
+/// The stream [`watch`] follows: `accounts.changed` and `ui.free` only (`events.subscribe`).
+/// None (said on stderr) if it could not be opened.
 async fn follow(app: &AppHub) -> Option<EventStream> {
     let mut args = serde_json::Map::new();
-    args.insert("kinds".into(), json!([ACCOUNTS_CHANGED]));
+    args.insert("kinds".into(), json!([ACCOUNTS_CHANGED, UI_FREE]));
     match app.hub().subscribe(Subscription::events(args)).await {
         Ok((_, events)) => Some(events),
         Err(e) => {
@@ -456,20 +465,43 @@ async fn follow(app: &AppHub) -> Option<EventStream> {
 /// ([`FromHub::Lost`]) and when it is back, to the same hub or to a new one ([`FromHub::Back`],
 /// the accounts read again). It ends when the stream does: the link closed (the window is
 /// closing) or reconnecting gave up ([`FromHub::Failed`]).
-async fn watch(app: AppHub, mut events: EventStream, tx: WindowTx) {
+///
+/// ehv13x: a window let in unproven (`proven`: as the hub said at [`FromHub::Ready`]) because
+/// the proven window's place was taken dials again, once, when the hub says it is free
+/// (`ui.free`, [`redials`]): [`FromHub::Rejoining`], then [`FromHub::Back`] with what the hub
+/// says now. The hub seats it only by its proof or the verifier, as any window.
+async fn watch(app: AppHub, mut events: EventStream, tx: WindowTx, mut proven: bool) {
     let mut lost = false;
+    // The `ui.free` dialled again for, and whether that dial is under way.
+    let mut redialled: Option<u64> = None;
+    let mut rejoining = false;
     while let Some(item) = events.next().await {
         let msg = match item {
+            StreamItem::Event(e) if e.event == UI_FREE => {
+                if !redials(&mut redialled, e.seq, proven || rejoining) {
+                    continue;
+                }
+                rejoining = true;
+                app.hub().link().redial();
+                FromHub::Rejoining
+            }
+            // A dial asked for: not a lost hub.
+            StreamItem::Disconnected(_) if !lost && rejoining => {
+                lost = true;
+                continue;
+            }
             StreamItem::Disconnected(e) if !lost => {
                 lost = true;
                 FromHub::Lost { why: e.to_string() }
             }
             StreamItem::Resumed { .. } | StreamItem::Reset(_) if lost => {
                 lost = false;
+                rejoining = false;
+                proven = proven_ui(&app).await;
                 match app.accounts().await {
                     Ok(accounts) => FromHub::Back {
                         accounts,
-                        proven_ui: proven_ui(&app).await,
+                        proven_ui: proven,
                     },
                     Err(e) => failed(&e),
                 }
@@ -488,6 +520,17 @@ async fn watch(app: AppHub, mut events: EventStream, tx: WindowTx) {
             return;
         }
     }
+}
+
+/// Whether `ui.free` number `seq` makes this window dial again (ehv13x): not when it is the
+/// proven window already, or is dialling again (`proven_or_dialling`); once for each `ui.free`
+/// (`seen`: the last one it dialled for), so the same one said again (a replay) dials no more.
+fn redials(seen: &mut Option<u64>, seq: Option<u64>, proven_or_dialling: bool) -> bool {
+    if proven_or_dialling || seq.is_none() || *seen == seq {
+        return false;
+    }
+    *seen = seq;
+    true
 }
 
 /// `why`: what happened and what to do, in a sentence the window shows, then the detail.
@@ -798,6 +841,27 @@ mod tests {
     use serde_json::json;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// ehv13x: a window let in unproven dials again once for each `ui.free`, never for the same
+    /// one twice (a replay), never while it dials already or once it is proven; a later one gives
+    /// it one more try.
+    #[test]
+    fn one_dial_for_each_ui_free_and_none_once_proven() {
+        let mut seen = None;
+        assert!(redials(&mut seen, Some(7), false), "the first");
+        assert!(!redials(&mut seen, Some(7), false), "the same one again");
+        assert!(!redials(&mut seen, Some(8), true), "dialling, or proven");
+        assert!(
+            redials(&mut seen, Some(8), false),
+            "a later one: one more try"
+        );
+        assert!(!redials(&mut seen, Some(8), false));
+        assert!(
+            !redials(&mut seen, None, false),
+            "no seq: not one of the hub's"
+        );
+        assert_eq!(seen, Some(8));
+    }
 
     #[tokio::test]
     async fn the_panes_are_kept_one_ask_at_a_time_and_the_latest_asked_stays_on_disk() {
