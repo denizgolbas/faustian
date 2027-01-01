@@ -69,21 +69,21 @@ $ faustian --json-version 2 status --json
 ```console
 $ faustian --fields , status --json
 ? 2
-{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--fields /",/": name fields as a,b.c","exit":2}}
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--fields `,`: name fields as a,b.c","exit":2}}
 
 ```
 
 ```console
 $ faustian --timeout soon status --json
 ? 2
-{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--timeout /"soon/": give seconds","exit":2}}
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--timeout `soon`: give seconds","exit":2}}
 
 ```
 
 ```console
 $ faustian -H tcp://box status --json
 ? 2
-{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"-H /"tcp://box/": give unix:///path, npipe:////./pipe/name or ssh://[user@]host[:port]","exit":2}}
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"-H `tcp://box`: give unix:///path, npipe:////./pipe/name or ssh://[user@]host[:port]","exit":2}}
 
 ```
 

@@ -48,18 +48,40 @@ fn it_replays_results_errors_and_byes() {
                 .call_raw("chat.read", json!({"chat": "nope"}), None)
                 .await
                 .unwrap_err();
-            assert_eq!((e.code(), e.word().as_str(), e.exit()), (Some(ErrorCode::NotFound), "no-chat", 4));
-            let e = link.call_raw("limits.set", json!({}), None).await.unwrap_err();
-            assert!(matches!(e, LinkError::Hub { retry_after_ms: Some(250), .. }), "{e:?}");
+            assert_eq!(
+                (e.code(), e.word().as_str(), e.exit()),
+                (Some(ErrorCode::NotFound), "no-chat", 4)
+            );
+            let e = link
+                .call_raw("limits.set", json!({}), None)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(
+                    e,
+                    LinkError::Hub {
+                        retry_after_ms: Some(250),
+                        ..
+                    }
+                ),
+                "{e:?}"
+            );
             // A call no line answers: UNKNOWN_OP, not a hang.
             let e = link.call_raw("nope.op", json!({}), None).await.unwrap_err();
             assert_eq!(e.code(), Some(ErrorCode::UnknownOp));
             // A recorded bye ends the connection.
-            let e = link.call_raw("test.drain", json!({}), None).await.unwrap_err();
+            let e = link
+                .call_raw("test.drain", json!({}), None)
+                .await
+                .unwrap_err();
             assert_eq!(e.exit(), 3, "{e:?}");
         });
     }
-    let ops: Vec<String> = hub.calls().iter().map(|c| c["op"].as_str().unwrap().to_string()).collect();
+    let ops: Vec<String> = hub
+        .calls()
+        .iter()
+        .map(|c| c["op"].as_str().unwrap().to_string())
+        .collect();
     assert_eq!(ops.iter().filter(|o| *o == "hub.status").count(), 2);
     assert_eq!(hub.calls()[1]["args"], json!({"chat": "w1:c1", "last": 3}));
 }

@@ -2111,6 +2111,7 @@ dependencies = [
  "faustian-hub-life",
  "faustian-link",
  "faustian-proto",
+ "faustiand",
  "schemars",
  "serde",
  "serde_json",

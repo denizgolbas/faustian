@@ -103,7 +103,10 @@ impl<'a> Validator<'a> {
         if let Some(Value::Array(e)) = s.get("enum")
             && !e.contains(v)
         {
-            out.push(format!("{at}: {v} is not one of {}", Value::Array(e.clone())));
+            out.push(format!(
+                "{at}: {v} is not one of {}",
+                Value::Array(e.clone())
+            ));
         }
         if let Some(n) = v.as_f64() {
             if let Some(m) = s.get("minimum").and_then(Value::as_f64)
@@ -122,10 +125,16 @@ impl<'a> Validator<'a> {
         }
         if let Some(t) = v.as_str() {
             let len = t.chars().count() as u64;
-            if s.get("minLength").and_then(Value::as_u64).is_some_and(|m| len < m) {
+            if s.get("minLength")
+                .and_then(Value::as_u64)
+                .is_some_and(|m| len < m)
+            {
                 out.push(format!("{at}: shorter than minLength"));
             }
-            if s.get("maxLength").and_then(Value::as_u64).is_some_and(|m| len > m) {
+            if s.get("maxLength")
+                .and_then(Value::as_u64)
+                .is_some_and(|m| len > m)
+            {
                 out.push(format!("{at}: longer than maxLength"));
             }
         }
@@ -163,7 +172,8 @@ impl<'a> Validator<'a> {
                     out.push(format!("{at}: {word}: {fits} of {} fit", any.len()));
                     // The branch that came closest says why.
                     // (A branch of another document `type` is not the one meant.)
-                    let other_type = |e: &Vec<String>| e.iter().any(|m| m.starts_with(&format!("{at}.type: ")));
+                    let other_type =
+                        |e: &Vec<String>| e.iter().any(|m| m.starts_with(&format!("{at}.type: ")));
                     if let Some(near) = each
                         .iter()
                         .filter(|e| !e.is_empty())
@@ -176,7 +186,13 @@ impl<'a> Validator<'a> {
         }
     }
 
-    fn object(&self, s: &Map<String, Value>, o: &Map<String, Value>, at: &str, out: &mut Vec<String>) {
+    fn object(
+        &self,
+        s: &Map<String, Value>,
+        o: &Map<String, Value>,
+        at: &str,
+        out: &mut Vec<String>,
+    ) {
         if let Some(Value::Array(req)) = s.get("required") {
             for r in req.iter().filter_map(Value::as_str) {
                 if !o.contains_key(r) {
@@ -263,7 +279,15 @@ pub fn compat(old: &Value, new: &Value) -> Vec<String> {
     for (name, o) in od {
         match nd.get(name) {
             None => out.push(format!("$defs/{name}: removed")),
-            Some(n) => same(old, new, o, n, &format!("$defs/{name}"), &mut seen, &mut out),
+            Some(n) => same(
+                old,
+                new,
+                o,
+                n,
+                &format!("$defs/{name}"),
+                &mut seen,
+                &mut out,
+            ),
         }
     }
     out
@@ -272,7 +296,11 @@ pub fn compat(old: &Value, new: &Value) -> Vec<String> {
 fn types(s: &Value) -> Option<BTreeSet<String>> {
     match s.get("type")? {
         Value::String(t) => Some([t.clone()].into()),
-        Value::Array(a) => Some(a.iter().filter_map(|t| t.as_str().map(str::to_string)).collect()),
+        Value::Array(a) => Some(
+            a.iter()
+                .filter_map(|t| t.as_str().map(str::to_string))
+                .collect(),
+        ),
         _ => None,
     }
 }
@@ -322,7 +350,11 @@ fn same(
     let req = |m: &Map<String, Value>| -> BTreeSet<String> {
         m.get("required")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     for r in req(oo).difference(&req(no)) {
@@ -349,7 +381,9 @@ fn same(
                 let od = lookup(old_root, or);
                 let nd = lookup(new_root, nr);
                 match (od, nd) {
-                    (Some(od), Some(nd)) => same(old_root, new_root, od, nd, &format!("{at}→{nr}"), seen, out),
+                    (Some(od), Some(nd)) => {
+                        same(old_root, new_root, od, nd, &format!("{at}→{nr}"), seen, out)
+                    }
                     _ => out.push(format!("{at}: $ref {or} → {nr} does not resolve")),
                 }
             }
@@ -359,9 +393,19 @@ fn same(
     for word in ["allOf", "oneOf", "anyOf"] {
         if let Some(Value::Array(oa)) = oo.get(word) {
             match no.get(word) {
-                Some(Value::Array(na)) if na.len() >= oa.len() || word == "allOf" && na.len() == oa.len() => {
+                Some(Value::Array(na))
+                    if na.len() >= oa.len() || word == "allOf" && na.len() == oa.len() =>
+                {
                     for (i, (x, y)) in oa.iter().zip(na).enumerate() {
-                        same(old_root, new_root, x, y, &format!("{at}/{word}[{i}]"), seen, out);
+                        same(
+                            old_root,
+                            new_root,
+                            x,
+                            y,
+                            &format!("{at}/{word}[{i}]"),
+                            seen,
+                            out,
+                        );
                     }
                 }
                 _ => out.push(format!("{at}: {word} changed")),

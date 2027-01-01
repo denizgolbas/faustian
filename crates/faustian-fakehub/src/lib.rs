@@ -17,7 +17,9 @@
 //! it, point the CLI at [`FakeHub::address`], and read what it was asked ([`FakeHub::calls`]).
 
 use faustian_proto::frame::{self, Frame, FrameDecoder};
-use faustian_proto::{Bye, CallResult, ErrorCode, Framing, Msg, NdjsonDecoder, Welcome, detect, ndjson};
+use faustian_proto::{
+    Bye, CallResult, ErrorCode, Framing, Msg, NdjsonDecoder, Welcome, detect, ndjson,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::io;
@@ -75,8 +77,7 @@ impl Script {
             if l.is_empty() || l.starts_with("//") {
                 continue;
             }
-            let line: Line =
-                serde_json::from_str(l).map_err(|e| format!("line {}: {e}", n + 1))?;
+            let line: Line = serde_json::from_str(l).map_err(|e| format!("line {}: {e}", n + 1))?;
             match (&line.result, &line.bye) {
                 (Some(r), None) => {
                     result_frame(0, r).map_err(|e| format!("line {}: result: {e}", n + 1))?;
@@ -111,17 +112,20 @@ impl Script {
 
     fn answer(&self, id: u64, op: &str, args: &Map<String, Value>) -> Msg {
         match self.lines.iter().find(|l| l.call.matches(op, args)) {
-            Some(Line { bye: Some(b), .. }) => {
-                Msg::Bye(serde_json::from_value(Value::Object(b.clone())).expect("checked when parsed"))
-            }
-            Some(Line { result: Some(r), .. }) => {
-                Msg::Result(result_frame(id, r).expect("checked when parsed"))
-            }
+            Some(Line { bye: Some(b), .. }) => Msg::Bye(
+                serde_json::from_value(Value::Object(b.clone())).expect("checked when parsed"),
+            ),
+            Some(Line {
+                result: Some(r), ..
+            }) => Msg::Result(result_frame(id, r).expect("checked when parsed")),
             _ => Msg::Result(CallResult {
                 id,
                 ok: false,
                 data: None,
-                error: Some(format!("fakehub: no line answers {op} {}", Value::Object(args.clone()))),
+                error: Some(format!(
+                    "fakehub: no line answers {op} {}",
+                    Value::Object(args.clone())
+                )),
                 code: Some(ErrorCode::UnknownOp),
                 retry_after_ms: None,
                 detail: None,
@@ -167,7 +171,10 @@ impl FakeHub {
         let thread = std::thread::Builder::new()
             .name("fakehub".into())
             .spawn(move || {
-                let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                let rt = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
                     Ok(rt) => rt,
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
@@ -280,7 +287,12 @@ async fn serve(
 }
 
 /// One client: hello → welcome, then each call's recorded answer.
-async fn connection<S: AsyncRead + AsyncWrite + Unpin>(io: S, conn: u64, script: Arc<Script>, log: Log) {
+async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
+    io: S,
+    conn: u64,
+    script: Arc<Script>,
+    log: Log,
+) {
     let (mut r, mut w) = tokio::io::split(io);
     let mut buf = Vec::new();
     let mut chunk = vec![0u8; 16 * 1024];
