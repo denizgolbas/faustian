@@ -12623,7 +12623,9 @@ fn the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_m
         if !may_write_pasteboard {
             eprintln!(
                 "the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_mouse: \
-                 Kopyala, Kes and Yapıştır left out (they write the system pasteboard); \
+                 Kopyala, Kes and Yapıştır left out: WebKit writes the system pasteboard for \
+                 Kopyala and Kes (it empties it even when the page cancels the event) and \
+                 Yapıştır needs a text written there, so what you copied would be lost; \
                  they run on CI or with FAUSTIAN_TEST_CLIPBOARD=1"
             );
             return Ok(());
