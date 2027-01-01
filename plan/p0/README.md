@@ -14,6 +14,7 @@ plan/p0'daki raporlara bağlantı verir. Bir P0 raporu yazan, satırını buraya
 - [s11-turkce-cjk-yazma.md](s11-turkce-cjk-yazma.md)
 - [s12-v2-temel.md](s12-v2-temel.md)
 - [t01-surucu.md](t01-surucu.md)
+- [g0-ajan-sureleri.md](g0-ajan-sureleri.md): P0 alt işlerinin gerçek süreleri, G0 için ilk ayar (pekyk9)
 
 ## S4 (editör çekirdeği) alt işlerinin raporları
 
