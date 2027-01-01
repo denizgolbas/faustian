@@ -21,6 +21,10 @@ test-acp-stub = []
 # drawn offscreen, `Window::render_to_image`), as `s1-hello`'s `screenshot` feature does.
 automation = [
     "fa-island-host/test-hooks",
+    # Its hub's verifier takes `FAUSTIAN_TEST_GENUINE` (faustiand's TEST ONLY `test-verifier`):
+    # a test that opens the app again while its hub runs on has it take the app's file as a
+    # signed install's verifier takes the app (plan/19-pencere-kaniti-tr.md §2).
+    "faustiand/test-verifier",
     "dep:t01-driver",
     "t01-driver/automation",
     "gpui/test-support",

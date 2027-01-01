@@ -1244,6 +1244,115 @@ pub fn remove(data: &mut Value, key: &str) -> bool {
     gone
 }
 
+/// Why a server added in Faustian is not changed in place ([`edited`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unchanged {
+    /// No server added in Faustian has that key.
+    NotThere,
+    /// Nothing to change was given.
+    Nothing,
+    /// What it would be cannot be added ([`added`]).
+    Unfit(Unfit),
+}
+
+/// What `mcpServers.edit` may change.
+const EDITS: [&str; 7] = [
+    "command",
+    "args",
+    "env",
+    "unsetEnv",
+    "url",
+    "headers",
+    "unsetHeaders",
+];
+
+/// Server `key` added in Faustian as `args` change it (`mcpServers.edit`, 98k3ly): what is given
+/// is set and what is not stays; `env` and `headers` set those named and keep the others (a
+/// value never comes back to anyone, so one not named keeps its value); `unsetEnv` and
+/// `unsetHeaders` take those named away. Its name, folder and kind stay. In [`added`]'s shape and
+/// through its checks, to [`add`] in place of the old one.
+pub fn edited(data: &Value, key: &str, args: &Map<String, Value>) -> Result<Value, Unchanged> {
+    let old = data["servers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| own_key(s) == key)
+        .ok_or(Unchanged::NotThere)?;
+    if !EDITS.iter().any(|f| args.contains_key(*f)) {
+        return Err(Unchanged::Nothing);
+    }
+    let mut asked = Map::new();
+    for f in ["name", "scope", "command", "args", "url"] {
+        if let Some(v) = args
+            .get(f)
+            .filter(|_| f != "name" && f != "scope")
+            .or(old.get(f))
+        {
+            asked.insert(f.into(), v.clone());
+        }
+    }
+    // Its kind as it was read ([`own_servers`]): said, or an address when it has one.
+    let kind = match old["type"].as_str() {
+        Some(k @ ("stdio" | "http" | "sse")) => k,
+        _ if given(&old["url"]) => "http",
+        _ => "stdio",
+    };
+    asked.insert("type".into(), json!(kind));
+    for (field, unset) in [("env", "unsetEnv"), ("headers", "unsetHeaders")] {
+        let mut kept: Map<String, Value> = old[field]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, v)| v.is_string())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        for p in args
+            .get(field)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let (Some(name), Some(value)) = (
+                p["name"].as_str().map(str::trim).filter(|n| !n.is_empty()),
+                p["value"].as_str(),
+            ) {
+                kept.insert(name.to_string(), json!(value));
+            }
+        }
+        for name in args
+            .get(unset)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            kept.remove(name.trim());
+        }
+        let pairs: Vec<Value> = kept
+            .into_iter()
+            .map(|(name, value)| json!({"name": name, "value": value}))
+            .collect();
+        asked.insert(field.into(), Value::Array(pairs));
+    }
+    added(&asked).map_err(Unchanged::Unfit)
+}
+
+/// A server to add ([`added`]'s shape) as anyone but its agent is shown it: its name, folder,
+/// kind and target ([`shown_target`]), and the names of its variables and headers, never a value
+/// (what an owner card says it would add).
+pub fn shown(server: &Value, home: Option<&Path>) -> Value {
+    let found = own_servers(&json!({"servers": [server]}), Path::new(""));
+    let Some(s) = found.first() else {
+        return json!({});
+    };
+    let names = |list: &[(String, String)]| -> Vec<String> {
+        list.iter().map(|(k, _)| k.clone()).collect()
+    };
+    json!({"name": s.name, "scope": s.scope.as_deref().map(|x| shown_path(x, home)),
+        "type": s.kind.word(), "target": shown_target(s), "envKeys": names(&s.env),
+        "headerKeys": names(&s.headers)})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2006,5 +2115,86 @@ mod tests {
         ] {
             assert_eq!(is_key(key), ok, "{key}");
         }
+    }
+
+    #[test]
+    fn an_edit_sets_what_is_given_keeps_the_rest_and_takes_away_what_is_named() {
+        let mut data = json!({"servers": [], "choices": {}});
+        let server = added(
+            json!({"name": "db", "command": "db-mcp", "args": ["--port", "1"],
+                "env": [{"name": "TOKEN", "value": "secret-1"}, {"name": "MODE", "value": "fast"}]})
+            .as_object()
+            .unwrap(),
+        )
+        .unwrap();
+        let key = add(&mut data, server);
+        let ask = |v: Value| v.as_object().unwrap().clone();
+        // A variable named without its old value set again, one named set, one taken away.
+        let now = edited(
+            &data,
+            &key,
+            &ask(
+                json!({"args": ["--port", "2"], "env": [{"name": "MODE", "value": "slow"}],
+                "unsetEnv": ["GONE"]}),
+            ),
+        )
+        .unwrap();
+        assert_eq!(now["args"], json!(["--port", "2"]));
+        assert_eq!(now["env"], json!({"MODE": "slow", "TOKEN": "secret-1"}));
+        assert_eq!(now["name"], "db");
+        assert_eq!(now["command"], "db-mcp");
+        let now = edited(&data, &key, &ask(json!({"unsetEnv": ["TOKEN"]}))).unwrap();
+        assert_eq!(now["env"], json!({"MODE": "fast"}));
+        // In place: one server, the same key.
+        assert_eq!(add(&mut data, now), key);
+        assert_eq!(data["servers"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            edited(&data, &key, &ask(json!({}))),
+            Err(Unchanged::Nothing)
+        );
+        assert_eq!(
+            edited(&data, "faustian::other", &ask(json!({"command": "x"}))),
+            Err(Unchanged::NotThere)
+        );
+        assert_eq!(
+            edited(&data, &key, &ask(json!({"command": " "}))),
+            Err(Unchanged::Unfit(Unfit::Command))
+        );
+        // An address keeps its kind and its headers the same way.
+        let web = added(
+            json!({"name": "web", "type": "sse", "url": "https://a.example/mcp",
+                "headers": [{"name": "Authorization", "value": "Bearer secret-2"}]})
+            .as_object()
+            .unwrap(),
+        )
+        .unwrap();
+        let web_key = add(&mut data, web);
+        let now = edited(
+            &data,
+            &web_key,
+            &ask(json!({"url": "https://b.example/mcp"})),
+        )
+        .unwrap();
+        assert_eq!(now["type"], "sse");
+        assert_eq!(now["url"], "https://b.example/mcp");
+        assert_eq!(now["headers"], json!({"Authorization": "Bearer secret-2"}));
+    }
+
+    #[test]
+    fn what_a_card_shows_of_a_server_has_its_names_and_never_a_value() {
+        let server = added(
+            json!({"name": "db", "command": "db-mcp", "args": ["--api-key", "secret-3"],
+                "env": [{"name": "TOKEN", "value": "secret-1"}]})
+            .as_object()
+            .unwrap(),
+        )
+        .unwrap();
+        let shown = shown(&server, None);
+        let text = shown.to_string();
+        assert!(!text.contains("secret"), "{text}");
+        assert_eq!(shown["name"], "db");
+        assert_eq!(shown["type"], "stdio");
+        assert_eq!(shown["envKeys"], json!(["TOKEN"]));
+        assert_eq!(shown["target"], format!("db-mcp --api-key {HIDDEN}"));
     }
 }

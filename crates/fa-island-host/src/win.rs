@@ -22,9 +22,18 @@
 //! WebView2's own drag and drop off for the whole page, so a page could no longer take a
 //! drop of text either. A dropped file goes on reaching the page as before, as data.
 //!
-//! All islands of the process share one user-data folder under the temp directory and the
-//! first island's `CoreWebView2Environment` (one browser process); each still gets its own
-//! renderer process. The profile is InPrivate: nothing an island stores outlives it.
+//! All islands of an island thread share one user-data folder under the temp directory and
+//! the first island's `CoreWebView2Environment` (one browser process); each still gets its
+//! own renderer process. The profile is InPrivate: nothing an island stores outlives it.
+//!
+//! A page's start is watched from the window's thread, never from the island thread
+//! ([`START_WAIT`], [`Web::gave_up`]): wry's build waits for WebView2 pumping the island
+//! thread's messages, so a controller that never comes holds that thread, and every job
+//! queued behind it (another island's build, its scripts) waits with it. A page given up
+//! leaves its island thread behind, with every island on it (their pages are given up too:
+//! their scripts wait behind the build that holds it). From then on each new island starts
+//! on a thread of its own, with a user-data folder of its own, that ends with its island: one
+//! that is held again holds no other.
 
 use std::{
     cell::{Cell, RefCell},
@@ -33,12 +42,12 @@ use std::{
     path::PathBuf,
     rc::Rc,
     sync::{
-        Arc, Mutex, OnceLock,
-        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gpui::{AnyElement, AnyWindowHandle, AsyncApp, Window};
@@ -60,8 +69,8 @@ use windows::Win32::{
         Threading::GetCurrentThreadId,
     },
     UI::WindowsAndMessaging::{
-        DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-        TranslateMessage, WM_APP,
+        DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostQuitMessage,
+        PostThreadMessageW, TranslateMessage, WM_APP,
     },
 };
 #[cfg(feature = "test-hooks")]
@@ -85,19 +94,35 @@ thread_local! {
 
 static NEXT: AtomicUsize = AtomicUsize::new(1);
 
-/// How long the window's thread waits for the island thread to start (once per process).
-/// It waits for nothing else of that thread.
+/// How long the window's thread waits for an island thread to start (once per thread). It
+/// waits for nothing else of that thread.
 const START: Duration = Duration::from_secs(10);
+
+/// How long a page may take to ask for its first file, from its island's creation, before
+/// it is given up ([`Web::gave_up`]). Measured on the Windows runners (44mkbl, runs
+/// 52798402703, 52804113036 and 52804127774: 3706 islands, nine runs of the driver's
+/// scenarios): from its build's start to its first request half took 0.4 s, 99 in 100 within
+/// 2.6 s, the longest that started 11.9 s (a first island on a busy runner); an island queued
+/// behind another one's build waits for it too, the longest of those builds 3.9 s. One that
+/// never asked held its thread from 7.4 s on, its controller never came (the island host's
+/// smoke, a cold start). macOS's 3 s ([`crate::StartWatch::WAIT`]) would give up pages that
+/// start here.
+pub const START_WAIT: Duration = Duration::from_secs(20);
 
 /// The thread message that tells the island thread to look at its jobs.
 const WAKE: u32 = WM_APP + 0x1fa;
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
-/// The island thread: its Windows thread id and the way to hand it a job.
+/// An island thread: its Windows thread id, the way to hand it a job, which one of the
+/// process it is (its user-data folder's name), whether it is one island's alone (it ends
+/// with it) and whether it was left ([`leave`]).
 struct IslandThread {
     id: u32,
     jobs: Mutex<mpsc::Sender<Job>>,
+    n: usize,
+    alone: bool,
+    left: AtomicBool,
 }
 
 /// Runs the jobs that are waiting, oldest first. A job may pump messages (wry does while
@@ -110,51 +135,90 @@ fn run_jobs(jobs: &mpsc::Receiver<Job>) {
     }
 }
 
-/// The island thread, started at the first island. None if it could not start (said once).
-fn island_thread() -> Option<&'static IslandThread> {
-    static THREAD: OnceLock<Option<IslandThread>> = OnceLock::new();
-    THREAD
-        .get_or_init(|| {
-            let (jobs, waiting) = mpsc::channel::<Job>();
-            let (started, start) = mpsc::channel();
-            let spawned = thread::Builder::new()
-                .name("fa-islands".into())
-                .spawn(move || {
-                    let mut msg = MSG::default();
-                    // SAFETY: plain Win32 calls on this thread, with a MSG it owns. The
-                    // first call makes the thread's message queue, so that a wake-up
-                    // posted right after the id is known is not refused.
-                    unsafe {
-                        let _ = PeekMessageW(&mut msg, None, WM_APP, WM_APP, PM_NOREMOVE);
-                        let _ = started.send(GetCurrentThreadId());
-                        // The thread is never ended: it goes with the process.
-                        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-                            if msg.hwnd.is_invalid() && msg.message == WAKE {
-                                run_jobs(&waiting);
-                            } else {
-                                let _ = TranslateMessage(&msg);
-                                DispatchMessageW(&msg);
-                            }
-                        }
-                    }
-                });
-            let id = spawned.ok().and_then(|_| start.recv_timeout(START).ok());
-            if id.is_none() {
-                errln!("fa-island-host: the island thread did not start");
-            }
-            id.map(|id| IslandThread {
-                id,
-                jobs: Mutex::new(jobs),
-            })
-        })
-        .as_ref()
+/// The island thread new islands go to, started at the first island and again after a page
+/// was given up ([`leave`]). None if it could not start (said).
+static CURRENT: Mutex<Option<Arc<IslandThread>>> = Mutex::new(None);
+
+/// How many island threads the process started.
+static THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether a thread was left: each island then starts on a thread of its own.
+static ALONE: AtomicBool = AtomicBool::new(false);
+
+/// The island thread a new island goes to: the shared one (started if there is none), or a
+/// new one of its own once a thread was left.
+fn island_thread() -> Option<Arc<IslandThread>> {
+    if ALONE.load(Ordering::Relaxed) {
+        return start_thread(true).map(Arc::new);
+    }
+    let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+    if current.is_none() {
+        *current = start_thread(false).map(Arc::new);
+    }
+    current.clone()
 }
 
-/// Queues `f` for the island thread. Always queued, never run inline, and never waited for.
+/// Leaves `thread` with the islands it has (their pages are given up, [`Web::gave_up`]): no
+/// island starts on it any more. Its jobs stay queued there and run if it ever comes back.
+fn leave(thread: &Arc<IslandThread>) {
+    thread.left.store(true, Ordering::Relaxed);
+    ALONE.store(true, Ordering::Relaxed);
+    let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+    if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, thread)) {
+        *current = None;
+    }
+}
+
+/// Starts the next island thread of the process: a message loop that runs its jobs, until a
+/// thread of one island's own (`alone`) is told to end ([`Web`]'s drop).
+fn start_thread(alone: bool) -> Option<IslandThread> {
+    let n = THREADS.fetch_add(1, Ordering::Relaxed) + 1;
+    let (jobs, waiting) = mpsc::channel::<Job>();
+    let (started, start) = mpsc::channel();
+    let spawned = thread::Builder::new()
+        .name(format!("fa-islands-{n}"))
+        .spawn(move || {
+            let mut msg = MSG::default();
+            // SAFETY: plain Win32 calls on this thread, with a MSG it owns. The
+            // first call makes the thread's message queue, so that a wake-up
+            // posted right after the id is known is not refused.
+            unsafe {
+                let _ = PeekMessageW(&mut msg, None, WM_APP, WM_APP, PM_NOREMOVE);
+                let _ = started.send(GetCurrentThreadId());
+                // The shared thread is never ended: it goes with the process.
+                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                    if msg.hwnd.is_invalid() && msg.message == WAKE {
+                        run_jobs(&waiting);
+                    } else {
+                        let _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+            }
+        });
+    let id = spawned.ok().and_then(|_| start.recv_timeout(START).ok());
+    if id.is_none() {
+        errln!("fa-island-host: the island thread did not start");
+    }
+    id.map(|id| IslandThread {
+        id,
+        jobs: Mutex::new(jobs),
+        n,
+        alone,
+        left: AtomicBool::new(false),
+    })
+}
+
+/// Queues `f` for the island thread new islands go to.
+#[cfg(test)]
 fn queue(f: impl FnOnce() + Send + 'static) {
-    let Some(thread) = island_thread() else {
-        return;
-    };
+    if let Some(thread) = island_thread() {
+        queue_on(&thread, f);
+    }
+}
+
+/// Queues `f` for `thread`. Always queued, never run inline, and never waited for.
+fn queue_on(thread: &IslandThread, f: impl FnOnce() + Send + 'static) {
     let sent = thread
         .jobs
         .lock()
@@ -169,10 +233,10 @@ fn queue(f: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Runs `f` with island `id`'s web view on the island thread, if it has one. The web view is
+/// Runs `f` with island `id`'s web view on its island thread, if it has one. The web view is
 /// not kept borrowed: `f` may pump messages.
-fn on_view(id: usize, f: impl FnOnce(&WebView) + Send + 'static) {
-    queue(move || {
+fn on_view(thread: &IslandThread, id: usize, f: impl FnOnce(&WebView) + Send + 'static) {
+    queue_on(thread, move || {
         let view = VIEWS.with(|v| v.borrow().get(&id).cloned());
         if let Some(view) = view {
             f(&view);
@@ -198,8 +262,10 @@ fn hwnd(window: &Window) -> anyhow::Result<NonZeroIsize> {
     }
 }
 
-fn data_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("faustian-islands-{}", std::process::id()))
+/// The user-data folder of island thread `n`: one browser process each, so that a new thread
+/// does not wait on the one a thread left behind holds.
+fn data_dir(n: usize) -> PathBuf {
+    std::env::temp_dir().join(format!("faustian-islands-{}-{n}", std::process::id()))
 }
 
 fn to_wry(rect: PhysRect) -> Rect {
@@ -209,13 +275,20 @@ fn to_wry(rect: PhysRect) -> Rect {
     }
 }
 
-/// Makes island `id`'s web view. On the island thread; wry pumps this thread's messages
-/// while WebView2 starts.
-fn build(id: usize, spec: Spec, inbox: Reports, parent: NonZeroIsize) -> Result<(), String> {
+/// Makes island `id`'s web view on island thread `n`, its page's first request said to
+/// `asked`. On that thread; wry pumps its messages while WebView2 starts.
+fn build(
+    id: usize,
+    n: usize,
+    spec: Spec,
+    inbox: Reports,
+    parent: NonZeroIsize,
+    asked: Arc<AtomicBool>,
+) -> Result<(), String> {
     let start = spec.start.clone();
     let (files, rule) = (spec.clone(), spec);
     let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
-    let mut context = WebContext::new(Some(data_dir()));
+    let mut context = WebContext::new(Some(data_dir(n)));
     let mut builder = WebViewBuilder::new_with_web_context(&mut context)
         // Out of sight until the layout places it.
         .with_bounds(to_wry(PhysRect {
@@ -231,6 +304,7 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: NonZeroIsize) -> Result<
         .with_devtools(false)
         .with_https_scheme(true)
         .with_custom_protocol(SCHEME.into(), move |_id, request| {
+            asked.store(true, Ordering::Relaxed);
             respond(&files, &request.uri().to_string())
         })
         .with_navigation_handler(move |url| navigation(&rule, &nav, url))
@@ -271,11 +345,71 @@ impl Made {
     }
 }
 
-/// One island: its web view lives on the island thread, this is its handle.
+/// TEST ONLY: the next island's build holds its island thread as a WebView2 controller that
+/// never comes does (it pumps the thread's messages and never returns), and its page is
+/// given up after [`STALL_WAIT`] instead of [`START_WAIT`].
+#[cfg(feature = "test-hooks")]
+pub fn stall_for_test() {
+    STALL.store(true, Ordering::Relaxed);
+}
+
+#[cfg(feature = "test-hooks")]
+static STALL: AtomicBool = AtomicBool::new(false);
+
+/// TEST ONLY: how long the watch of an island made after [`stall_for_test`] waits.
+#[cfg(feature = "test-hooks")]
+pub const STALL_WAIT: Duration = Duration::from_millis(500);
+
+/// TEST ONLY: a build that never ends, pumping the thread's messages as wry's does.
+#[cfg(feature = "test-hooks")]
+fn stall() {
+    let mut msg = MSG::default();
+    // SAFETY: plain Win32 calls on this thread, with a MSG it owns.
+    unsafe {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+/// Whether an island's page started, watched from the window's thread ([`Web::gave_up`]).
+struct Watch {
+    made_at: Instant,
+    wait: Duration,
+    asked: Arc<AtomicBool>,
+    gave_up: Cell<bool>,
+}
+
+impl Watch {
+    /// Why the page is given up at `now`, the first time only: it asked for no file in its
+    /// wait, or its island thread was left (`left`), so its scripts wait behind the build that
+    /// holds it, though it started.
+    fn give_up(&self, now: Instant, left: bool) -> Option<&'static str> {
+        if self.gave_up.get() {
+            return None;
+        }
+        let why = if !self.asked.load(Ordering::Relaxed)
+            && now.duration_since(self.made_at) >= self.wait
+        {
+            "the page did not start"
+        } else if left {
+            "its island thread was left"
+        } else {
+            return None;
+        };
+        self.gave_up.set(true);
+        Some(why)
+    }
+}
+
+/// One island: its web view lives on its island thread, this is its handle.
 pub struct Web {
     id: usize,
+    thread: Arc<IslandThread>,
     slot: Rc<Slot>,
     made: Made,
+    watch: Watch,
     /// The GPUI window's HWND: [`Web::unfocus`] gives it the keyboard back.
     parent: NonZeroIsize,
 }
@@ -297,21 +431,46 @@ impl Web {
     /// island thread and appears when it is there. A web view that cannot be made is said
     /// on stderr, and the island stays empty.
     pub fn create(spec: Spec, inbox: Reports, parent: NonZeroIsize) -> anyhow::Result<Self> {
-        if island_thread().is_none() {
+        let Some(thread) = island_thread() else {
             anyhow::bail!("the island thread did not start");
-        }
+        };
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let made = Made::default();
         let done = made.clone();
-        queue(move || {
-            let result = build(id, spec, inbox, parent);
+        let asked = Arc::new(AtomicBool::new(false));
+        let watch = Watch {
+            made_at: Instant::now(),
+            wait: START_WAIT,
+            asked: asked.clone(),
+            gave_up: Cell::new(false),
+        };
+        #[cfg(feature = "test-hooks")]
+        let (watch, stalled) = if STALL.swap(false, Ordering::Relaxed) {
+            (
+                Watch {
+                    wait: STALL_WAIT,
+                    ..watch
+                },
+                true,
+            )
+        } else {
+            (watch, false)
+        };
+        let n = thread.n;
+        queue_on(&thread, move || {
+            #[cfg(feature = "test-hooks")]
+            if stalled {
+                stall();
+            }
+            let result = build(id, n, spec, inbox, parent, asked);
             if let Err(e) = &result {
                 errln!("fa-island-host: the island could not be created: {e}");
             }
             done.set(result);
         });
+        let to = thread.clone();
         let slot = Slot::new(move |change| {
-            on_view(id, move |view| {
+            on_view(&to, id, move |view| {
                 let done = match change {
                     Change::Bounds(rect) => view.set_bounds(to_wry(rect)),
                     Change::Visible(visible) => view.set_visible(visible),
@@ -323,10 +482,27 @@ impl Web {
         });
         Ok(Self {
             id,
+            thread,
             slot,
             made,
+            watch,
             parent,
         })
+    }
+
+    /// The page did not ask for its first file in [`START_WAIT`] from the island's creation
+    /// (its pane stays empty, and its island thread may be held: the build of this island or
+    /// of one before it never ended), or its island thread was left for another island's
+    /// page. Asked on the window's thread, whatever the island thread does. The thread is
+    /// left ([`leave`]): the island the window makes in its place, and every later one, starts
+    /// on a thread of its own.
+    pub fn gave_up(&self) -> bool {
+        let left = self.thread.left.load(Ordering::Relaxed);
+        if let Some(why) = self.watch.give_up(Instant::now(), left) {
+            leave(&self.thread);
+            errln!("fa-island-host: {why}; the page is given up");
+        }
+        self.watch.gave_up.get()
     }
 
     /// Whether the web view was made: None while the island thread is still at it, then
@@ -355,7 +531,7 @@ impl Web {
         } else {
             MemoryUsageLevel::Normal
         };
-        on_view(self.id, move |view| {
+        on_view(&self.thread, self.id, move |view| {
             if view.set_memory_usage_level(level).is_err() {
                 errln!("fa-island-host: the memory level was refused");
             }
@@ -372,7 +548,7 @@ impl Web {
         &self,
         done: impl FnOnce(Result<String, String>) + Send + 'static,
     ) {
-        on_view(self.id, move |view| {
+        on_view(&self.thread, self.id, move |view| {
             let core = view.webview();
             let again = core.clone();
             devtools(
@@ -388,7 +564,7 @@ impl Web {
 
     /// Draws the page at `zoom` times its CSS size (the engine's ZoomFactor).
     pub fn set_zoom(&self, zoom: f64) {
-        on_view(self.id, move |view| {
+        on_view(&self.thread, self.id, move |view| {
             if view.zoom(zoom).is_err() {
                 errln!("fa-island-host: the zoom was refused");
             }
@@ -405,7 +581,7 @@ impl Web {
     /// Hands the page one script; a refusal is written to stderr.
     pub fn post(&self, script: &str) {
         let script = script.to_string();
-        on_view(self.id, move |view| {
+        on_view(&self.thread, self.id, move |view| {
             if view.evaluate_script(&script).is_err() {
                 errln!("fa-island-host: island call failed");
             }
@@ -416,7 +592,7 @@ impl Web {
     /// thread).
     pub fn read(&self, js: &str, done: impl Fn(String) + Send + 'static) {
         let js = js.to_string();
-        on_view(self.id, move |view| {
+        on_view(&self.thread, self.id, move |view| {
             if view.evaluate_script_with_callback(&js, done).is_err() {
                 errln!("fa-island-host: island read failed");
             }
@@ -425,7 +601,7 @@ impl Web {
 
     /// Gives the web view the keyboard (WebView2's `MoveFocus`), on the island thread.
     pub fn focus(&self) {
-        on_view(self.id, |view| {
+        on_view(&self.thread, self.id, |view| {
             if view.focus().is_err() {
                 errln!("fa-island-host: the web view did not take the focus");
             }
@@ -461,7 +637,7 @@ impl Web {
     /// with the reason.
     pub fn snapshot(&self, done: impl FnOnce(Result<Vec<u8>, String>) + Send + 'static) {
         let id = self.id;
-        queue(move || {
+        queue_on(&self.thread, move || {
             let view = VIEWS.with(|v| v.borrow().get(&id).cloned());
             match view {
                 Some(view) => capture(&view, done),
@@ -474,7 +650,7 @@ impl Web {
     /// means it was asked: the load happens on the island thread.
     pub fn load(&self, url: &str) -> bool {
         let url = url.to_string();
-        on_view(self.id, move |view| {
+        on_view(&self.thread, self.id, move |view| {
             if view.load_url(&url).is_err() {
                 errln!("fa-island-host: load failed");
             }
@@ -579,16 +755,20 @@ impl Drop for Web {
     /// Asks the island thread to destroy the web view and does not wait for it: the window's
     /// thread goes on, and a window that closes first takes its child windows with it.
     fn drop(&mut self) {
-        let id = self.id;
-        queue(move || {
+        let (id, n, alone) = (self.id, self.thread.n, self.thread.alone);
+        queue_on(&self.thread, move || {
             let view = VIEWS.with(|v| v.borrow_mut().remove(&id));
             let last = VIEWS.with(|v| v.borrow().is_empty());
             // Outside the borrow: destroying a web view sends window messages.
             drop(view);
             if last {
-                // Best effort, and only once the last web view is gone: the browser process
-                // may still hold files for a moment.
-                let _ = std::fs::remove_dir_all(data_dir());
+                // Best effort, and only once the thread's last web view is gone: the browser
+                // process may still hold files for a moment.
+                let _ = std::fs::remove_dir_all(data_dir(n));
+                if alone {
+                    // SAFETY: ends this thread's own message loop.
+                    unsafe { PostQuitMessage(0) };
+                }
             }
         });
     }
@@ -597,6 +777,56 @@ impl Drop for Web {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn watch(asked: bool) -> Watch {
+        Watch {
+            made_at: Instant::now(),
+            wait: START_WAIT,
+            asked: Arc::new(AtomicBool::new(asked)),
+            gave_up: Cell::new(false),
+        }
+    }
+
+    /// A page that asked for no file is given up once its wait is over, not before, and
+    /// only once; one that asked is not, whatever the time.
+    #[test]
+    fn a_page_that_asked_for_nothing_in_its_wait_is_given_up_once() {
+        let silent = watch(false);
+        let at = silent.made_at;
+        assert_eq!(silent.give_up(at + START_WAIT / 2, false), None);
+        assert_eq!(
+            silent.give_up(at + START_WAIT, false),
+            Some("the page did not start")
+        );
+        assert!(silent.gave_up.get());
+        assert_eq!(silent.give_up(at + START_WAIT * 2, true), None, "only once");
+        let started = watch(true);
+        assert_eq!(
+            started.give_up(started.made_at + START_WAIT * 10, false),
+            None
+        );
+    }
+
+    /// A page that started is given up when its island thread was left: its scripts wait
+    /// behind the build that holds the thread.
+    #[test]
+    fn a_page_on_a_left_thread_is_given_up_though_it_started() {
+        let started = watch(true);
+        let at = started.made_at;
+        assert_eq!(
+            started.give_up(at, true),
+            Some("its island thread was left")
+        );
+        assert_eq!(started.give_up(at, true), None);
+    }
+
+    /// Each island thread has a user-data folder of its own: a new one never waits on the
+    /// browser process of one that was left.
+    #[test]
+    fn each_island_thread_has_a_user_data_folder_of_its_own() {
+        assert_ne!(data_dir(1), data_dir(2));
+        assert!(data_dir(2).starts_with(std::env::temp_dir()));
+    }
 
     /// What the island thread writes when a web view is made is what its holder reads, and
     /// until then there is nothing to read.
@@ -621,6 +851,7 @@ mod tests {
     #[test]
     fn jobs_run_on_the_island_thread_in_the_order_they_were_queued() {
         let thread = island_thread().expect("the island thread starts").id;
+        // (The other tests of this module do not leave a thread: it is the same throughout.)
         let (said, heard) = mpsc::channel::<(u32, &'static str)>();
         // SAFETY: asks Windows for the calling thread's id.
         let here = move || unsafe { GetCurrentThreadId() };

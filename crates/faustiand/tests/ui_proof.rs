@@ -3,6 +3,8 @@
 //! that only read the cookie (an agent with a shell can) is not. The key itself is in no file of
 //! the data root, the hub's log included, and not on the hub's command line.
 
+mod guard;
+
 use faustian_hub_client::{AppHub, HubProgram};
 use faustian_hub_life::Root;
 use faustian_link::{ConnectOpts, Link};
@@ -11,27 +13,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 
-/// Kills the hub `hub.json` names when the test ends early (a panic).
-struct KillOnDrop(Root);
-
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        if let Ok(Some(j)) = faustian_hub_life::hub_json::read(&self.0.hub_json())
-            && faustian_hub_life::liveness::same_process(j.pid, j.pid_start)
-        {
-            #[cfg(unix)]
-            let _ = std::process::Command::new("kill")
-                .args(["-9", &j.pid.to_string()])
-                .status();
-            #[cfg(windows)]
-            let _ = std::process::Command::new("taskkill")
-                .args(["/F", "/PID", &j.pid.to_string()])
-                .status();
-        }
-    }
-}
-
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -40,6 +22,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 /// Whether `id`'s row in `hub.metrics` says it is the proven window.
@@ -103,7 +90,7 @@ async fn the_app_that_starts_the_hub_is_its_proven_window_and_its_key_is_written
     let dir = scratch();
     let home = dir.path().join("h");
     let root = Root::new(&home);
-    let _guard = KillOnDrop(Root::new(&home));
+    let _guard = guard::HubGuard(Root::new(&home));
 
     let mut opts = AppHub::opts_for(Root::new(&home));
     opts.starter.program = Some(HubProgram::new(env!("CARGO_BIN_EXE_faustiand")).own_home());
@@ -244,7 +231,7 @@ async fn a_verified_window_is_given_a_key_that_is_written_nowhere() {
     let dir = scratch();
     let home = dir.path().join("h");
     let root = Root::new(&home);
-    let _guard = KillOnDrop(Root::new(&home));
+    let _guard = guard::HubGuard(Root::new(&home));
     // Started as the CLI would: no window's key on its stdin.
     let mut opts = HubOpts::new(Root::new(&home), "faustian-cli").may_start(true);
     opts.starter.program = Some(

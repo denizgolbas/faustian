@@ -129,6 +129,16 @@ pub const CLOSE_FINISHED_CHATS: Spec = Spec {
     unit: "choice",
 };
 
+/// `agents.treeCheck` (o29j8t, plan/13 decision 3): whether a connection to the hub's socket
+/// whose process is an agent's, or cannot be told, gets the agent's rules.
+pub const TREE_CHECK: Spec = Spec {
+    key: "agents.treeCheck",
+    default: Some(1),
+    min: 0,
+    max: 1,
+    unit: "choice",
+};
+
 /// The most items one call of an item agent's team tools may make or change (v2's
 /// `MAX_PER_CALL`): past it the user is asked ([`crate::projects::agent`]).
 pub const ITEMS_PER_CALL: Spec = Spec {
@@ -169,7 +179,7 @@ pub const CONTEXT_CHARS: Spec = Spec {
 
 /// The one-value rows the hub applies (each checked against its registry row in the tests).
 #[cfg(test)]
-const ALL: [Spec; 11] = [
+const ALL: [Spec; 12] = [
     PARALLEL_PER_ACCOUNT,
     USAGE_INTERVAL,
     SLEEP_AFTER,
@@ -177,6 +187,7 @@ const ALL: [Spec; 11] = [
     DROP_MAX,
     DRAFT_MAX,
     CLOSE_FINISHED_CHATS,
+    TREE_CHECK,
     ITEMS_PER_CALL,
     ITEMS_PER_CHAT,
     VERSIONS_KEPT,
@@ -370,6 +381,12 @@ pub fn draft_max(src: &dyn LimitSource) -> Result<usize, LimitError> {
 /// `projects.closeFinishedChats`: whether a finished item's chat is closed on its own.
 pub fn close_finished_chats(src: &dyn LimitSource) -> Result<bool, LimitError> {
     Ok(read(src, CLOSE_FINISHED_CHATS)? == Some(1))
+}
+
+/// `agents.treeCheck`: whether whose process a connection is decides its rules. A stored value
+/// out of range checks (the safe side).
+pub fn tree_check(src: &dyn LimitSource) -> bool {
+    read(src, TREE_CHECK) != Ok(Some(0))
 }
 
 /// The projects' limits as `src` has them now ([`ITEMS_PER_CALL`], [`ITEMS_PER_CHAT`],

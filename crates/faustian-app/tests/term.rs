@@ -19,7 +19,8 @@
 //! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`),
 //! and a web link's menu over the terminal (`term-14-link-menu.png`), and the search over it
 //! (`term-15-find.png`), and the pages at 1.25 times their size (`term-18-zoom.png`), in a
-//! window narrow enough for the narrow rail then (`term-19-zoom-narrow.png`).
+//! window narrow enough for the narrow rail then (`term-19-zoom-narrow.png`), and an agent's
+//! read-only tab (`term-20-agent.png`).
 //!
 //! macOS, Linux (dash is Linux's `/bin/sh`) and Windows. Where Windows differs for the user,
 //! the test says so on that line: the sign-in stand-ins are `.cmd` files, run through cmd.exe
@@ -110,6 +111,18 @@ fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
         ("BASH_ENV", String::new()),
         ("TERM_PROGRAM", String::new()),
     ]
+}
+
+/// [`quiet_shell`] for a test that opens the app again while its hub runs on. Only the window
+/// that started the hub reaches its terminals (plan/19-pencere-kaniti-tr.md §3, 3d); the app
+/// opened again gets there as a signed install's does, by the hub's verifier giving it a fresh
+/// key (`ui.key`). This test build is not signed: its hub (faustiand's TEST ONLY `test-verifier`,
+/// on with `automation`) takes every process of the app's own file as the app
+/// (`FAUSTIAN_TEST_GENUINE=hub-exe`).
+fn opened_again(s: &Scratch) -> Vec<(&'static str, String)> {
+    let mut env = quiet_shell(s);
+    env.push(("FAUSTIAN_TEST_GENUINE", "hub-exe".into()));
+    env
 }
 
 /// The app's chord from the terminal: `mac`'s ⌘ on macOS, `other` on Windows and Linux, where
@@ -778,7 +791,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     s.sign_in("claude");
-    let env = quiet_shell(&s);
+    let env = opened_again(&s);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -2098,6 +2111,62 @@ fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
     });
 }
 
+/// A window whose hub another program started (with a key of its own) is not the hub's proven
+/// window, and only that one reaches the hub's terminals (plan/19-pencere-kaniti-tr.md §3, 3d):
+/// its drawer opens, the hub refuses it the terminal (`proven_window_only`), and the drawer says
+/// why and the way out, the band's restart: "Bu pencere hub'ı başlatmadı; terminaller yalnız onu
+/// başlatan pencerede. Banttan yeniden başlatabilirsin."
+#[test]
+fn an_unproven_windows_drawer_says_why_it_has_no_terminal() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    // Another program (this test) starts the hub with a key of its own.
+    let key = faustian_link::auth::UiKey::new().unwrap();
+    // The hub is this test's child: ended and reaped as the test ends, failed or not, before
+    // the scratch root looks for a hub still running.
+    struct Reaped(std::process::Child);
+    impl Drop for Reaped {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut hub = Reaped(
+        s.program(
+            env!("CARGO_BIN_EXE_faustian-app").as_ref(),
+            &["--hubd", "--ui-key-stdin"],
+            &env,
+        )
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap(),
+    );
+    {
+        use std::io::Write;
+        let mut stdin = hub.0.stdin.take().expect("the hub's stdin");
+        stdin.write_all(key.to_line().as_bytes()).unwrap();
+    }
+    s.hub_ready(std::time::Duration::from_secs(30));
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(
+            d,
+            "Bu pencere hub'ı başlatmadı; terminaller yalnız onu başlatan pencerede.",
+        )?;
+        shows(d, "Banttan yeniden başlatabilirsin.")?;
+        let state = in_term(d, "return document.getElementById('state').textContent;")?;
+        assert_eq!(state, json!("açılamadı"));
+        Ok(())
+    });
+    drop(hub);
+}
+
 /// The terminal lives in the hub: the app closes as ⌘Q closes it (the window's own close; the
 /// hub stays, a terminal runs in it), and the next app's drawer shows the same terminal, with
 /// what it printed before and the same program (its process number, `$$`, is the one before; on
@@ -2110,7 +2179,7 @@ fn the_terminal_outlives_the_window() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     s.sign_in("claude");
-    let env = quiet_shell(&s);
+    let env = opened_again(&s);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -3327,13 +3396,14 @@ const FIELD_JS: &str = "const f = document.querySelector('.dr-name'); \
 /// A tab is renamed as in v2's terminal (VS Code's): a double click, F2, or "Yeniden adlandır"
 /// in its menu (a right click) puts a field with its name in its place; Enter names it (without
 /// the spaces around), Escape leaves it as it was, an empty name gives back its first one. The
-/// name is the hub's: another window's rename shows here too, and the app opened again shows it.
+/// name is the hub's: the app opened again shows it. Another window, one that did not start the
+/// hub, may neither read nor rename it (`proven_window_only`, plan/19 3d).
 #[test]
 fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     s.sign_in("claude");
-    let env = quiet_shell(&s);
+    let env = opened_again(&s);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
         d.event("hub_ready", 0)?;
@@ -3399,8 +3469,11 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         name_tab(d, "", "Enter")?;
         tab_names(d, json!([[SHELL_NAME, true]]))?;
 
-        // Another window of the app renames it (the app's other connection, role ui): this
-        // drawer's tab follows the hub's list.
+        // Another window of the app (a `ui` connection that did not start the hub) may neither
+        // read the tabs nor rename one: only the window that started the hub reaches its
+        // terminals (plan/19-pencere-kaniti-tr.md §3, 3d). It is refused `proven_window_only`,
+        // and this drawer's tab keeps its name.
+        let t = in_term(d, "return window.faustianTerm.ids()[0];")?;
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut o = faustian_hub_client::HubOpts::new(
             faustian_hub_life::Root::new(s.home()),
@@ -3410,14 +3483,19 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         let other = rt
             .block_on(faustian_hub_client::HubClient::connect(o))
             .map_err(|e| e.to_string())?;
-        let list = rt
-            .block_on(other.call_raw("term.list", json!({})))
-            .map_err(|e| e.to_string())?;
-        let t = list["terms"][0]["term"].clone();
-        rt.block_on(other.call_raw("term.rename", json!({"term": t, "title": "öteki pencere"})))
-            .map_err(|e| e.to_string())?;
-        tab_names(d, json!([["öteki pencere", true]]))?;
+        for (op, args) in [
+            ("term.list", json!({})),
+            ("term.rename", json!({"term": t, "title": "öteki pencere"})),
+        ] {
+            match rt.block_on(other.call_raw(op, args)) {
+                Err(faustian_link::LinkError::Hub {
+                    detail: Some(d), ..
+                }) if d.get("code") == Some(&json!("proven_window_only")) => {}
+                said => return Err(format!("{op} by another window: {said:?}")),
+            }
+        }
         rt.block_on(other.close());
+        tab_names(d, json!([[SHELL_NAME, true]]))?;
 
         // Named again, for the next app.
         in_term(
@@ -3434,6 +3512,111 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
         tab_names(d, json!([["derleme 2", true]]))?;
+        Ok(())
+    });
+}
+
+/// m8yolw: a chat's agent runs commands itself (the stand-in's "run-term": `pnpm test`, then
+/// `false`, then `sleep 30`, which does not end). The drawer has a tab for them, read-only and
+/// busy while one runs; shown, it has each command under a `$` line and a failed one's exit,
+/// its text area says it is read-only, and a band says why and what to do instead. What is
+/// typed there goes nowhere: xterm.js gives nothing to send (the page and the app would drop
+/// it besides, and the hub refuses it), and the screen stays as the agent left it.
+#[test]
+fn an_agents_commands_show_in_its_read_only_tab_and_keys_go_nowhere() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        new_chat(d)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "chat", "until": "const i = document.getElementById('input'); \
+                return i && i.getBoundingClientRect().height > 0 ? true : null;",
+                "timeout_ms": WAIT_MS}),
+        )?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "run-term"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        open_drawer(d)?;
+
+        // Its tab: read-only, busy with its last command, which has not ended.
+        let until = "const b = document.querySelector('#tabs [role=tab][data-read-only=true]'); \
+             return b && b.querySelector('.dot.run') && b.textContent.includes('sleep 30') \
+               ? b.textContent : null;";
+        let tab = d
+            .call(
+                "island.wait_for",
+                json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+            )
+            .map_err(|e| {
+                let seen = in_term(d, TABS_JS).unwrap_or_default();
+                format!("waiting for the agent's read-only tab: {e}; the tabs: {seen}")
+            })?;
+        let said = tab["text"].as_str().unwrap_or_default();
+        assert!(
+            said.ends_with(" · sleep 30, salt okunur, çalışıyor"),
+            "{said:?}"
+        );
+        // Its chat's avatar, as the rail's: the initials of the chat's name, beside the lock.
+        assert_eq!(
+            in_term(
+                d,
+                "const b = document.querySelector('#tabs [role=tab][data-read-only=true]'); \
+                 return [b.querySelector('.av').textContent, b.querySelector('.av').getAttribute('aria-hidden'), \
+                   !!b.querySelector('svg.lock')];",
+            )?,
+            json!(["S1", "true", true])
+        );
+        in_term(
+            d,
+            "document.querySelector('#tabs [role=tab][data-read-only=true]').click(); return true;",
+        )?;
+        shows(d, "$ pnpm test")?;
+        let text = shows(d, "[exit 1]")?;
+        let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+        for want in ["$ pnpm test", "3 passed", "$ false", "boom", "[exit 1]"] {
+            assert!(lines.contains(&want), "{want:?} in {lines:?}");
+        }
+        let ro = in_term(
+            d,
+            "const t = window.faustianTerm.term; return [t.textarea.getAttribute('aria-readonly'), \
+               t.options.disableStdin, document.getElementById('ro').hidden, \
+               document.getElementById('ro').getAttribute('role'), \
+               document.getElementById('ro-text').textContent, \
+               t._core.coreService.isCursorHidden];",
+        )?;
+        let band = format!(
+            "Ajanın terminali · salt okunur. Komutları ajan kendisi çalıştırıyor; kendi işin için \
+             yeni terminal aç ({}).",
+            on_os("⌃⇧`", "Ctrl+Shift+`")
+        );
+        assert_eq!(ro, json!(["true", true, false, "note", band, true]));
+        look(d, &dir, "term-20-agent.png", true)?;
+
+        // Typed there: nothing goes out, nothing shows.
+        in_term(
+            d,
+            &format!(
+                "window.__sent = []; {TYPE_JS} text('echo yok'); key('x', 'KeyX', 88); enter(); return true;"
+            ),
+        )?;
+        assert_eq!(in_term(d, "return window.__sent;")?, json!([]));
+        let after = in_term(d, TEXT_JS)?;
+        assert!(
+            !after.as_str().unwrap_or_default().contains("yok"),
+            "{after}"
+        );
         Ok(())
     });
 }

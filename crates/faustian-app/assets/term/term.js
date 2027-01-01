@@ -27,6 +27,11 @@
 // ⌘C and ⌘V copy and paste; on Windows/Linux Ctrl+Shift+C and Ctrl+Shift+V, as in v2's
 // terminal (Ctrl+C and Ctrl+V are the program's there).
 //
+// An agent's terminal (m8yolw; its tab says `readOnly`): the commands a chat's agent runs itself,
+// as the hub shows them. Nothing is typed into it (xterm.js takes no input, its text area says
+// aria-readonly, and what it might still give is dropped here); a band says why and what to do
+// instead. Its agent ending, the band says so; Enter asks for nothing.
+//
 // The text reaches the page only through xterm.js's write(); the page sets no HTML from it.
 (() => {
   const B = window.faustianBridge;
@@ -44,6 +49,8 @@
       exitedCode: (c) => `bitti, çıkış kodu ${c}`,
       again: "İşlem bitti. Yeni terminal için Enter'a bas.",
       againFailed: "Terminal açılamadı. Yeni terminal için Enter'a bas.",
+      notProven: "Bu pencere hub'ı başlatmadı; terminaller yalnız onu başlatan pencerede.",
+      notProvenWay: "Banttan yeniden başlatabilirsin.",
       noClaude:
         "Claude Code bu bilgisayarda kurulu değil; giriş onunla yapılıyor. Enter'a basınca açılan terminalde şunu çalıştır, sonra yeniden \"Giriş yap\"a bas:",
       noProgram: (t) => `${t} kurulu değil.`,
@@ -78,6 +85,12 @@
       findOlder: "Önceki eşleşme",
       findNewer: "Sonraki eşleşme",
       findClose: "Aramayı kapat",
+      roBand: (k) =>
+        `Ajanın terminali · salt okunur. Komutları ajan kendisi çalıştırıyor; kendi işin için yeni terminal aç (${k}).`,
+      roEnded: (k) => `Ajan kapandı · bu terminal yalnız gösterdiklerini tutar. Kendi işin için yeni terminal aç (${k}).`,
+      tabReadOnly: "salt okunur",
+      tabBusy: "çalışıyor",
+      agentEnded: "ajan kapandı",
     },
     en: {
       terminal: "Terminal",
@@ -91,6 +104,8 @@
       exitedCode: (c) => `ended, exit code ${c}`,
       again: "The process ended. Press Enter for a new terminal.",
       againFailed: "The terminal did not open. Press Enter for a new terminal.",
+      notProven: "This window did not start the hub; terminals are only in the window that started it.",
+      notProvenWay: "You can restart it from the band.",
       noClaude:
         'Claude Code is not installed on this computer; signing in runs it. Press Enter for a terminal, run this there, then press "Sign in" again:',
       noProgram: (t) => `${t} is not installed.`,
@@ -125,6 +140,12 @@
       findOlder: "Previous match",
       findNewer: "Next match",
       findClose: "Close the search",
+      roBand: (k) =>
+        `The agent's terminal · read-only. The agent runs these commands itself; for your own work, open a new terminal (${k}).`,
+      roEnded: (k) => `The agent ended · this terminal only keeps what it showed. For your own work, open a new terminal (${k}).`,
+      tabReadOnly: "read-only",
+      tabBusy: "running",
+      agentEnded: "agent ended",
     },
   };
   const lang = boot.lang === "tr" ? "tr" : "en";
@@ -229,10 +250,30 @@
         const selected = on(t);
         b.setAttribute("aria-selected", selected ? "true" : "false");
         b.tabIndex = selected || (!any && i === 0) ? 0 : -1;
+        if (t.readOnly) {
+          if (t.chatName) b.append(avatar(t.chatName));
+          b.append(lockIcon());
+        }
         const label = document.createElement("span");
         label.className = "ell";
         label.textContent = name;
         b.append(label);
+        if (t.readOnly) {
+          b.dataset.readOnly = "true";
+          const said = document.createElement("span");
+          said.className = "sr-only";
+          said.textContent = `, ${W.tabReadOnly}`;
+          b.append(said);
+        }
+        if (t.readOnly && t.busy && !t.ended) {
+          const dot = document.createElement("span");
+          dot.className = "dot run";
+          dot.setAttribute("aria-hidden", "true");
+          const said = document.createElement("span");
+          said.className = "sr-only";
+          said.textContent = `, ${W.tabBusy}`;
+          b.append(dot, said);
+        }
         if (t.ended) {
           const dot = document.createElement("span");
           dot.className = t.failed ? "dot err" : "dot";
@@ -275,6 +316,36 @@
       }),
     );
     for (const s of slots) if (s) nameSide(s);
+  }
+
+  // An agent's chat, as the rail draws it: its name's initials (the first letter of its first two
+  // words), in the chats' colour. Words alone: the tab's name says the chat.
+  function avatar(name) {
+    const a = document.createElement("span");
+    a.className = "av";
+    a.setAttribute("aria-hidden", "true");
+    a.textContent = String(name)
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w[0])
+      .join("")
+      .slice(0, 2)
+      .toLocaleUpperCase(lang);
+    return a;
+  }
+  // The lock on an agent's tab and its band (Lucide's "lock", as the design's icons; ISC).
+  function lockIcon() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "lock");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const rect = document.createElementNS(ns, "rect");
+    for (const [k, v] of [["x", 3], ["y", 11], ["width", 18], ["height", 11], ["rx", 2]]) rect.setAttribute(k, v);
+    const arch = document.createElementNS(ns, "path");
+    arch.setAttribute("d", "M7 11V7a5 5 0 0 1 10 0v4");
+    svg.append(rect, arch);
+    return svg;
   }
 
   // Renaming a tab: a field in its place, its name selected. While it is open the tabs the window
@@ -594,7 +665,7 @@
     xt.className = "xt";
     el.append(head, xt);
     sides.append(el);
-    const s = { i, el, head, name, x, xt, id: null, sized: { cols: 0, rows: 0 }, ended: false, noteAt: -1 };
+    const s = { i, el, head, name, x, xt, id: null, sized: { cols: 0, rows: 0 }, ended: false, noteAt: -1, ro: false };
     s.state = "";
     s.exit = null;
     s.held = "";
@@ -667,6 +738,8 @@
       },
     });
     t.onData((data) => {
+      // An agent's: nothing typed reaches it.
+      if (s.ro) return;
       if (s.ended) {
         if (data === "\r") {
           s.ended = false;
@@ -694,10 +767,42 @@
     s.x.title = W.closeTab(title);
     s.x.hidden = !s.id;
   }
+  // Whether each side shows an agent's terminal, as its tab says: then xterm.js takes no input
+  // and its text area says it is read-only.
+  function sayReadOnly() {
+    for (const s of slots) {
+      if (!s) continue;
+      const tab = tabs.find((x) => x.term === s.id);
+      const ro = !!(s.id && tab && tab.readOnly);
+      s.roEnded = ro && !!tab.ended;
+      if (s.ro === ro) continue;
+      s.ro = ro;
+      s.term.options.disableStdin = ro;
+      s.term.options.cursorBlink = !ro;
+      // No cursor where nothing is typed (this page's drawing only; the hub's screen is as it is).
+      s.term.write(ro ? "\x1b[?25l" : "\x1b[?25h");
+      if (ro) s.term.textarea.setAttribute("aria-readonly", "true");
+      else s.term.textarea.removeAttribute("aria-readonly");
+    }
+    drawRo();
+    drawBand();
+  }
+  // The band over an agent's terminal (the active side's): why nothing can be typed, and what to
+  // do instead; once its agent ended, that.
+  const roBand = $("ro");
+  function drawRo() {
+    const s = cur();
+    roBand.hidden = !s.ro;
+    if (!s.ro) return;
+    const k = chord(true, true, "`");
+    $("ro-text").textContent = s.roEnded || s.exit ? W.roEnded(k) : W.roBand(k);
+  }
+  roBand.prepend(lockIcon());
   function activate(i) {
     if (!slots[i] || active === i) return;
     active = i;
     for (const s of slots) if (s) s.el.classList.toggle("on", split() && s.i === active);
+    drawRo();
     drawBand();
     $("state").textContent = cur().state;
     if (!finder.hidden) runSearch();
@@ -784,7 +889,7 @@
       nameSide(s);
     }
     refit();
-    drawBand();
+    sayReadOnly();
   });
   // ⌘\ (the window's, while the terminal has the keyboard): room for a second terminal, at once,
   // and the window is asked for it at that size. Nothing while two are shown.
@@ -836,6 +941,7 @@
     s.term.write("\x1bc", () => s.term.resize(env.b.cols, env.b.rows));
     s.sized = { cols: env.b.cols, rows: env.b.rows };
     s.term.write(bytes(env.b.data), () => refitSlot(s));
+    if (s.ro) s.term.write("\x1b[?25l");
   });
   // A program that ended with an error: a band over the terminal says how, with Run again (the
   // same program, folder and tab; the hub's term.rerun). In a split, the band is the active
@@ -895,7 +1001,8 @@
     const stopped = !!b && typeof b.signal === "string";
     const signal = stopped ? b.signal.replace(/[^\w-]/g, "") : "";
     const code = b && typeof b.code === "number" ? b.code : 0;
-    err.hidden = !(stopped || code !== 0);
+    // An agent's terminal ends with its agent: no band of a program's error.
+    err.hidden = cur().ro || !(stopped || code !== 0);
     if (!err.hidden) {
       $("err-text").textContent = signal ? W.stoppedBy(signal) : stopped ? W.stoppedAny : W.exitedWith(code);
     }
@@ -927,6 +1034,10 @@
         const via = name(b.via);
         if (b.why === "sign_in_no_claude" && command) {
           t.write(`\r\n\x1b[2m${W.noClaude}\x1b[0m\r\n\r\n  ${command}\r\n`);
+        } else if (b.why === "proven_window_only") {
+          // Only the window that started the hub reaches its terminals (plan/19 3d): why, and
+          // the way, the band's restart under the top bar.
+          t.write(`\r\n${W.notProven}\r\n\x1b[2m${W.notProvenWay}\x1b[0m\r\n`);
         } else if (b.why === "sign_in_no_program" && tool) {
           const said = via ? W.noProgramVia(tool, via) : W.noProgram(tool);
           t.write(`\r\n${said}\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
@@ -934,6 +1045,10 @@
           t.write(`\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
         }
       }
+    } else if (b.state === "exited" && s.ro) {
+      // Its agent ended: the band says so; Enter asks for nothing.
+      s.state = W.agentEnded;
+      if (s === cur()) drawRo();
     } else if (b.state === "exited") {
       s.state = typeof b.code === "number" ? W.exitedCode(b.code) : W.exited;
       if (!s.ended) {
@@ -964,6 +1079,9 @@
         ended: t.ended === true,
         failed: t.failed === true,
         group: typeof t.group === "string" ? t.group : null,
+        readOnly: t.readOnly === true,
+        busy: t.busy === true,
+        chatName: typeof t.chatName === "string" ? t.chatName : "",
       }));
     if (!tabs.length) tabs = [{ term: null, title: W.terminal, ended: false }];
     // A tab being renamed is drawn anew when its field closes.
@@ -971,6 +1089,7 @@
       renaming = null;
       drawTabs();
     }
+    sayReadOnly();
   });
   drawTabs();
 

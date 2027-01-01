@@ -176,6 +176,42 @@ html, body {
   outline: 2px solid #6ea8fe;
   outline-offset: 1px;
 }
+/* An agent's terminal (m8yolw): the band that says it is read-only, and the lock on it and on
+   its tab. */
+.ask.ro {
+  color: var(--tx-2);
+}
+.ask.ro .ell {
+  white-space: normal;
+}
+.lock {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* An agent's chat on its tab: its initials, as the rail's avatar (the chats' violet). */
+.av {
+  --c: #a78bfa;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  font: 600 9px var(--sans);
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 16%, var(--bg-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent);
+}
+/* An agent's tab while one of its commands runs. */
+.dr-tab .dot.run {
+  background: var(--ember);
+}
 /* A tab whose program ended. */
 .dr-tab .dot {
   width: 6px;

@@ -2099,13 +2099,14 @@
     {
       "name": "chat.mcp",
       "grant": "read",
+      "tool": "list_chat_mcp_servers",
       "agents": false,
       "readOnly": true,
       "since": "v3",
       "cli": {
-        "none": "the chat page's MCP panel only"
+        "none": "the chat page's MCP panel; faustian chat mcp comes with the CLI core (egt6g1)"
       },
-      "description": "The MCP servers as one chat sees them (98k3ly), for its account and folder, in the order a name found twice is settled (the first wins); one for another project's folder is left out. Each with its key, name, source, scope, kind and shown target, whether it goes only to the chats it is given to (onlyChats), whether this chat takes it (on: its own choice, chat.mcpSet) and how it stands (status): given; native (its tool reads it by itself: turned off in that tool's own settings, not here); off (turned off in the Settings for every chat); same (one of the same name came first); account (not for this chat's account); chat (turned off for this chat, or one that goes only to the chats it is given to and was not given to it); unusable (an address its agent does not connect to); missing (its command is not found). With the session: whether it runs (running: given to the session open now), whether its agent said it did not start (failed), and its sign-in (signIn: needed, or its card's state: ask, waiting, done, skipped or expired). Also whether an agent runs, whether it can take up its session in a new process (reloads: false, and chat.mcpSet is refused mcp_no_reload), and whether a choice waits for the agent (pending), with what it waits for (waitsFor: the chat's state, as running, permission or starting; else permission, queued, toolCall, subagent, compaction, selfTurn or scheduled). Never a key: its command or address with what looks like a key hidden. No sign-in file is read.",
+      "description": "The MCP servers as one chat sees them (98k3ly), for its account and folder, in the order a name found twice is settled (the first wins); one for another project's folder is left out. Each with its key, name, source, scope, kind and shown target, whether it goes only to the chats it is given to (onlyChats), whether this chat takes it (on: its own choice, chat.mcpSet) and how it stands (status): given; native (its tool reads it by itself: turned off in that tool's own settings, not here); off (turned off in the Settings for every chat); same (one of the same name came first); account (not for this chat's account); chat (turned off for this chat, or one that goes only to the chats it is given to and was not given to it); unusable (an address its agent does not connect to); missing (its command is not found). With the session: whether it runs (running: given to the session open now), whether its agent said it did not start (failed), and its sign-in (signIn: needed, or its card's state: ask, waiting, done, skipped or expired). Also whether an agent runs, whether it can take up its session in a new process (reloads: false, and chat.mcpSet is refused mcp_no_reload), and whether a choice waits for the agent (pending), with what it waits for (waitsFor: the chat's state, as running, permission or starting; else permission, queued, toolCall, subagent, compaction, selfTurn or scheduled). Never a key: its command or address with what looks like a key hidden. No sign-in file is read. An MCP client outside Faustian reads it with its read grant (list_chat_mcp_servers); an agent does not.",
       "args": {
         "type": "object",
         "properties": {
@@ -2229,14 +2230,15 @@
     },
     {
       "name": "chat.mcpSet",
-      "grant": "ui",
+      "grant": "mcpServers",
+      "tool": "set_chat_mcp_server",
       "agents": false,
       "since": "v3",
       "destructive": false,
       "cli": {
-        "none": "the chat page's MCP panel only"
+        "none": "the chat page's MCP panel; faustian chat mcp comes with the CLI core (egt6g1)"
       },
-      "description": "One chat's own choice of an MCP server (98k3ly): on gives it to the chat (one that goes only to the chats it is given to as well, and one turned off for it before), false turns it off for this chat alone. Saved with the chat at once (its mcpOff and mcpOn: keys only), so a hub that starts again keeps it; then chat.mcpChanged {chat}. It goes to the agent by its agent taking up its session again (stopped, then session/load at once with the servers the choices give, as a chat that slept and woke; its settings come back): now when the agent is at rest (applies now), else once its turn, a question for the user or a message waiting is over (waits; the last choice goes); with no agent, at its next start (next); same when its session has it so already. An agent that cannot take up its session (no loadSession) is refused mcp_no_reload {chat} and nothing is kept: no restart loses the conversation. A key that is not a server's is mcp_unknown_key. The answer, the event and the hub's log have the server's key, never a setting of it. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+      "description": "One chat's own choice of an MCP server (98k3ly): on gives it to the chat (one that goes only to the chats it is given to as well, and one turned off for it before), false turns it off for this chat alone. Saved with the chat at once (its mcpOff and mcpOn: keys only), so a hub that starts again keeps it; then chat.mcpChanged {chat}. It goes to the agent by its agent taking up its session again (stopped, then session/load at once with the servers the choices give, as a chat that slept and woke; its settings come back): now when the agent is at rest (applies now), else once its turn, a question for the user or a message waiting is over (waits; the last choice goes); with no agent, at its next start (next); same when its session has it so already. An agent that cannot take up its session (no loadSession) is refused mcp_no_reload {chat} and nothing is kept: no restart loses the conversation. A key that is not a server's is mcp_unknown_key. The answer, the event and the hub's log have the server's key, never a setting of it. The window that started the hub (its proven window, plan/19) does it at once. The user's terminal (role cli, its process the user's, agents.treeCheck on) and an MCP client outside Faustian that holds the mcpServers grant ask the owner instead: an owner card opens in the proven window (owner.card, owner.answer) and the call waits for it. Allowed, it is done as asked; rejected, unanswered in 2 minutes, or with no proven window open, it is refused owner_card_rejected, owner_card_expired or owner_card_no_window; one asker has one card open at a time (owner_card_pending). An agent's process, or one whose process is not known, is refused agent_tree or origin_unknown and opens no card; any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -2301,7 +2303,7 @@
       "cli": {
         "none": "the chat page's MCP sign-in card only"
       },
-      "description": "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page is gone (its agent ended, or the hub started again) is expired: state expired, no url; the card says to try again with /mcp. No such card: NOT_FOUND; one answered already: CONFLICT.",
+      "description": "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page is gone (its agent ended, or the hub started again) is expired: state expired, no url; the card says to try again with /mcp. No such card: NOT_FOUND; one answered already: CONFLICT. Only the window that started the hub (the proven window) may answer it: any other connection, a ui without the window's key too, is refused proven_window_only (plan/19 §3, 3b).",
       "args": {
         "type": "object",
         "properties": {

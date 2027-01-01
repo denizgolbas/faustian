@@ -172,6 +172,8 @@ async function main() {
     if (!quick && !arg('lang')) for (const state of s.states) for (const [theme, lang] of [['dark-hc', 'tr'], ['light-hc', 'en']]) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang });
     // ray sağda: DOM sırası (Tab ve F6) ekrandaki sırayla aynı olmalı
     if (!quick && !arg("lang") && s.id === 'ajanlar') jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra: 'rail=right' });
+    // ince ray (mciqm9, WCAG 2.5.3): sohbet satırının adı görünen avatar harfleriyle başlar (axe label-content-name-mismatch)
+    if (!quick && !arg("lang") && s.id === 'ajanlar') for (const [theme, lang] of [['dark', 'tr'], ['light', 'en']]) jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme, lang, extra: 'rail=mini' });
     // bilgi amaçlı (kırmızı yapmaz, OZET.md'de sayılır): büyük yazı (%125) ve sıkı yoğunluk, normal durum, koyu, TR
     if (!quick && !arg("lang")) for (const extra of ['scale=125', 'density=compact']) jobs.push({ screen: s.id, no: s.no, title: s.title, state: warmStates[0], theme: 'dark', lang: 'tr', extra, info: true });
   }

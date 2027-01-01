@@ -12910,8 +12910,31 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
     r.end(steps, "quit");
 }
 
+/// How often the window made the island of `kind` anew after seq `after`.
+#[cfg(any(target_os = "macos", windows))]
+fn remade_of(r: &Run, after: u64, kind: &str) -> Result<usize, String> {
+    Ok(r.call("events", json!({}))?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["seq"].as_u64().unwrap_or(0) > after)
+        .filter(|e| e["name"] == "island_remade" && e["data"]["island"] == kind)
+        .count())
+}
+
+/// The shell's page answers a script and has its agents area.
+#[cfg(any(target_os = "macos", windows))]
+fn shell_answers(r: &Run) -> Result<(), String> {
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "#root", "text": "Yeni ajan", "timeout_ms": 20000}),
+    )
+    .map(drop)
+    .map_err(|e| format!("the shell's page does not answer: {e}"))
+}
+
 /// The names of the app's events after seq `after`, in order.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
     Ok(r.call("events", json!({}))?
         .as_array()
@@ -12923,11 +12946,12 @@ fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
 }
 
 /// The shell's page never asks for its first file (a web view that loads nothing, seen on
-/// macOS): the host gives it up and the window makes the island anew, once, which is said
+/// macOS; on Windows a build that holds its island thread, as a WebView2 controller that never
+/// came did on a runner): the host gives it up and the window makes the island anew, once, which is said
 /// (`island_remade`); that one is given up too. The window does not keep saying "yükleniyor"
 /// over an empty pane: it says the page did not open, under the top bar, and its "Yeniden
 /// dene" makes the island again, which starts.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_shell_page_that_never_starts_is_said_and_tried_again() {
     let s = Scratch::new();
@@ -12979,7 +13003,7 @@ fn a_shell_page_that_never_starts_is_said_and_tried_again() {
 
 /// The shell's first web view never asks for its page, and the one the window makes in its
 /// place does: the user is told nothing, the page is ready and works as any other.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
     let s = Scratch::new();
@@ -13025,7 +13049,7 @@ fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
 /// The same for a chat's page: the chat opens, its page never starts, not in the island the
 /// window makes anew either, and the window says so; "Yeniden dene" makes the chat's island
 /// again, bound to the same chat, and it is ready.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_chat_page_that_never_starts_is_said_and_tried_again() {
     let s = Scratch::new();
@@ -13050,8 +13074,10 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             !said.iter().any(|e| e == "chat_ready"),
             "the page never started"
         );
+        // The chat's island alone (on Windows the shell is made anew too: its island thread
+        // is the one the chat's build held).
         assert_eq!(
-            said.iter().filter(|e| *e == "island_remade").count(),
+            remade_of(&r, after, "chat")?,
             1,
             "made anew once before it is said: {said:?}"
         );
@@ -13068,6 +13094,7 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             "wait_for",
             json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
         )?;
+        shell_answers(&r)?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -13075,7 +13102,7 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
 
 /// A chat's first web view never asks for its page, and the one the window makes in its
 /// place does: it is bound to the same chat and ready, and the user is told nothing.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
     let s = Scratch::new();
@@ -13113,6 +13140,9 @@ fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
         // The chat works: a message is answered in it.
         send(&r, "selam")?;
         drawn(&r, "selam")?;
+        // So does the shell, though the chat's first build held the island thread it was on
+        // (Windows).
+        shell_answers(&r)?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -14979,6 +15009,46 @@ fn the_keyboard_goes_from_pane_to_pane() {
         );
         at_work("Sohbet 2")?;
         drawn(&r, "echo: ikinci")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A wait whose condition never holds ends with `island_timeout` saying the page answered all
+/// along, and how it stood: not "the page did not answer", which is kept for a silent page.
+/// How it stood comes from the page's answers to the call's looks; under load the page's first
+/// answer can come so late that none is answered before the deadline (seen on Linux: "0 of 0
+/// looks answered"), so that part is checked only when one was.
+#[test]
+fn an_island_wait_that_never_holds_says_the_page_answered() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let e = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .no-such-thing", "timeout_ms": 5000}),
+            )
+            .err()
+            .ok_or("a wait for nothing was answered")?;
+        let mut parts = vec![
+            "island_timeout: the page answered, but what the call waits for did not come",
+            "looks answered",
+        ];
+        if !e.contains("(0 of ") {
+            parts.extend([
+                "the page has its wait",
+                "the selector matches {",
+                r#""n":0"#,
+            ]);
+        }
+        for part in parts {
+            if !e.contains(part) {
+                return Err(format!("{part:?} not in {e}"));
+            }
+        }
         Ok(())
     })();
     r.end(steps, "quit");

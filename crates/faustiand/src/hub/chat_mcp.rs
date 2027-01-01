@@ -84,6 +84,26 @@ impl Hub {
     /// whether a choice waits for it (`pending`, and what it waits for: `waitsFor`). The files are
     /// read off the hub's threads.
     pub(super) fn chat_mcp(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        match self.chat_mcp_view(args) {
+            Err(err) => conn.reply(id, Err(err)),
+            Ok(view) => {
+                let conn = conn.clone();
+                tokio::spawn(async move {
+                    let answer = view
+                        .await
+                        .map_err(|e| HubError::new(ErrorCode::Internal, e.to_string()));
+                    conn.reply(id, answer);
+                });
+            }
+        }
+    }
+
+    /// [`Hub::chat_mcp`]'s answer, read off the hub's threads (an outside MCP client's
+    /// `list_chat_mcp_servers` too).
+    pub(super) fn chat_mcp_view(
+        &self,
+        args: &Map<String, Value>,
+    ) -> Result<tokio::task::JoinHandle<Value>, HubError> {
         let seen = (|| {
             let name = args
                 .get("chat")
@@ -129,13 +149,9 @@ impl Hub {
                 },
             })
         })();
-        let seen = match seen {
-            Ok(s) => s,
-            Err(err) => return conn.reply(id, Err(err)),
-        };
+        let seen = seen?;
         let root = self.root.clone();
-        let conn = conn.clone();
-        tokio::task::spawn_blocking(move || {
+        Ok(tokio::task::spawn_blocking(move || {
             let f = chat_found(&root, &seen.account, &seen.folder);
             // With no session yet, as an agent that connects to every kind would be given them.
             let caps = seen.caps.unwrap_or(Caps {
@@ -182,11 +198,12 @@ impl Hub {
             if let Some(w) = seen.waits {
                 answer["waitsFor"] = json!(w);
             }
-            conn.reply(id, Ok(answer));
-        });
+            answer
+        }))
     }
 
-    /// `chat.mcpSet {chat, key, on}`: the proven window's only. Gives the server to the chat
+    /// `chat.mcpSet {chat, key, on}`, as the proven window asks or the owner allowed on an owner
+    /// card ([`super::owner`]); the gate is the caller's. Gives the server to the chat
     /// (`on`; one that goes only to the chats it is given to as well) or turns it off for it
     /// alone. The choice is saved with the chat at once, then `chat.mcpChanged {chat}`. It goes
     /// to the agent now (`applies: now`) when the agent is at rest, else once it is (`waits`); with
@@ -194,10 +211,8 @@ impl Hub {
     /// that cannot take up its session is refused `mcp_no_reload`, and nothing is kept.
     pub(super) fn chat_mcp_set(
         self: &Arc<Self>,
-        conn: &Conn,
         args: &Map<String, Value>,
     ) -> Result<Value, HubError> {
-        proven_window(conn, "chat.mcpSet")?;
         let name = args
             .get("chat")
             .and_then(Value::as_str)

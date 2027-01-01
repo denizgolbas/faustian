@@ -185,7 +185,16 @@ pub fn tools() -> Value {
 /// The tools only an outside client lists, as its grants allow: answer_permission (v2's, with the
 /// permissions grant; agents never answer the user's questions).
 fn client_only_tools() -> Value {
-    json!([from_ops("permission.answer")])
+    json!([
+        from_ops("permission.answer"),
+        from_ops("mcpServers.list"),
+        from_ops("chat.mcp"),
+        from_ops("mcpServers.add"),
+        from_ops("mcpServers.edit"),
+        from_ops("mcpServers.set"),
+        from_ops("mcpServers.remove"),
+        from_ops("chat.mcpSet"),
+    ])
 }
 
 /// Every tool: the agents' ([`tools`]) and the outside clients' own ([`client_only_tools`]).
@@ -259,6 +268,13 @@ const TABLE_OPS: &[&str] = &[
     "items.update",
     "limits.list",
     "limits.agentSet",
+    "mcpServers.list",
+    "chat.mcp",
+    "mcpServers.add",
+    "mcpServers.edit",
+    "mcpServers.set",
+    "mcpServers.remove",
+    "chat.mcpSet",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -493,6 +509,14 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "update_items" => Some("team.updateItems"),
         "get_limits" => Some("team.limits"),
         "set_limit" => Some("team.setLimit"),
+        // An outside client's own (98k3ly): the MCP servers, each change an owner card.
+        "list_mcp_servers" => Some("team.mcpServers"),
+        "list_chat_mcp_servers" => Some("team.chatMcp"),
+        "add_mcp_server" => Some("team.mcpAdd"),
+        "edit_mcp_server" => Some("team.mcpEdit"),
+        "set_mcp_server" => Some("team.mcpSet"),
+        "remove_mcp_server" => Some("team.mcpRemove"),
+        "set_chat_mcp_server" => Some("team.chatMcpSet"),
         _ => None,
     }
 }
@@ -1001,6 +1025,13 @@ mod tests {
         ];
         let no = [
             "answer_permission",
+            "list_mcp_servers",
+            "list_chat_mcp_servers",
+            "add_mcp_server",
+            "edit_mcp_server",
+            "set_mcp_server",
+            "remove_mcp_server",
+            "set_chat_mcp_server",
             "create_job",
             "update_job",
             "changes_list",

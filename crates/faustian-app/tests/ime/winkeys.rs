@@ -24,14 +24,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_TAB, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, GUITHREADINFO,
-    GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, KillTimer, MSG, PostMessageW, PostQuitMessage,
-    RegisterClassW, SC_KEYMENU, SetForegroundWindow, SetTimer, SetWindowTextW, TranslateMessage,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WM_INPUTLANGCHANGEREQUEST,
-    WM_KEYDOWN, WM_SETFOCUS, WM_SYSCOMMAND, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, EnumWindows,
+    GUITHREADINFO, GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, KillTimer,
+    MSG, PostMessageW, PostQuitMessage, RegisterClassW, SC_KEYMENU, SetForegroundWindow, SetTimer,
+    SetWindowTextW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_INPUTLANGCHANGEREQUEST, WM_KEYDOWN, WM_SETFOCUS, WM_SYSCOMMAND, WNDCLASSW, WS_CHILD,
+    WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{BOOL, PCWSTR, w};
 
 fn send(inputs: &[INPUT]) -> Result<(), String> {
     // SAFETY: a slice of initialised INPUTs and their size; SendInput reads them only.
@@ -118,7 +119,7 @@ impl Layouts {
 }
 
 /// The foreground window, as words: its title and process.
-fn foreground() -> String {
+pub fn foreground() -> String {
     // SAFETY: plain queries of the foreground window.
     unsafe {
         let top = GetForegroundWindow();
@@ -129,6 +130,51 @@ fn foreground() -> String {
             text_of(top),
             std::process::id()
         )
+    }
+}
+
+/// Window `top` made the foreground one, as the app's own `window.activate` does it: a key
+/// pressed first (Windows lets the process that typed last take the foreground). Nothing when it
+/// is already.
+pub fn to_the_front(top: isize) -> Result<(), String> {
+    let top = HWND(top as *mut _);
+    // SAFETY: a plain query.
+    if unsafe { GetForegroundWindow() } == top {
+        return Ok(());
+    }
+    chord(VK_MENU, &[], HKL::default())?;
+    // SAFETY: a top-level window; a window of another process may be made the foreground one
+    // after a key of this one's.
+    unsafe {
+        let _ = SetForegroundWindow(top);
+    }
+    // SAFETY: a plain query.
+    if unsafe { GetForegroundWindow() } != top {
+        return Err(format!("did not come to the front ({})", foreground()));
+    }
+    Ok(())
+}
+
+/// The shown top-level window of process `pid` (GPUI's field, which has one).
+pub fn window_of(pid: u32) -> Result<isize, String> {
+    unsafe extern "system" fn each(w: HWND, found: LPARAM) -> BOOL {
+        // SAFETY: `found` is the (pid, window) pair below, for the enumeration's length.
+        let found = unsafe { &mut *(found.0 as *mut (u32, isize)) };
+        let mut pid = 0u32;
+        // SAFETY: plain queries of a window.
+        unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
+        if pid == found.0 && unsafe { IsWindowVisible(w) }.as_bool() {
+            found.1 = w.0 as isize;
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    let mut found = (pid, 0isize);
+    // SAFETY: the callback reads and writes `found` only while EnumWindows runs.
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize)) };
+    match found.1 {
+        0 => Err(format!("no shown window of process {pid}")),
+        w => Ok(w),
     }
 }
 
@@ -164,18 +210,45 @@ impl<'a> Keyboard<'a> {
     /// `input` made the active one for the window with the keyboard, as the language bar does.
     /// The request is a posted message; the input method it starts may not take keys at once
     /// (the caller waits for a mark after it, then presses [`Keyboard::ime_on`]).
+    ///
+    /// It returns once the window's thread has the layout. A key typed while the thread is still
+    /// to take the request waits in its queue through the switch, and was seen lost there: GPUI's
+    /// field, busy 8 ms after its start, took the request after the first Pause had come and
+    /// never had the Pause (0f6oi8, run 52944829746).
     pub fn switch(layouts: &'a Layouts, input: Input) -> Result<Self, String> {
         let hkl = layouts.hkl(input);
+        let window = keyboard_window();
         // SAFETY: a message posted to a window; the HKL goes in its lParam as the docs say.
         unsafe {
             PostMessageW(
-                Some(keyboard_window()),
+                Some(window),
                 WM_INPUTLANGCHANGEREQUEST,
                 WPARAM(0),
                 LPARAM(hkl.0 as isize),
             )
         }
         .map_err(|e| format!("{}: the language request: {e}", input.name()))?;
+        // SAFETY: a plain query of the window's thread.
+        let thread = unsafe { GetWindowThreadProcessId(window, None) };
+        let has = || {
+            // SAFETY: a plain query of a thread's layout.
+            unsafe { GetKeyboardLayout(thread) }
+        };
+        let by = std::time::Instant::now() + Duration::from_millis(super::driven::WAIT_MS);
+        while has() != hkl {
+            if std::time::Instant::now() > by {
+                return Err(format!(
+                    "{}: the window's thread did not take layout {:08x} in {} s (it has {:08x})",
+                    input.name(),
+                    hkl.0 as usize,
+                    super::driven::WAIT_MS / 1000,
+                    has().0 as usize
+                ));
+            }
+            // The deadline is above; no event says another thread's layout changed.
+            // sleep-ok: polling another process's thread's layout, there is no event to wait on
+            std::thread::sleep(Duration::from_millis(1));
+        }
         Ok(Keyboard { layouts, input })
     }
 
@@ -501,22 +574,7 @@ impl RichEdit {
     /// pressed first (Windows lets the process that typed last take the foreground). Nothing
     /// when it is already.
     pub fn to_the_front(&self) -> Result<(), String> {
-        let top = HWND(self.top as *mut _);
-        // SAFETY: a plain query.
-        if unsafe { GetForegroundWindow() } == top {
-            return Ok(());
-        }
-        let any = HKL::default();
-        chord(VK_MENU, &[], any)?;
-        // SAFETY: a window of this process.
-        unsafe {
-            let _ = SetForegroundWindow(top);
-        }
-        // SAFETY: a plain query.
-        if unsafe { GetForegroundWindow() } != top {
-            return Err("the reference window did not come to the front".into());
-        }
-        Ok(())
+        to_the_front(self.top).map_err(|e| format!("the reference window {e}"))
     }
 
     /// From now on a Pause key leaves the control's text as it is (the clipboard cells).

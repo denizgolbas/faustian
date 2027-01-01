@@ -93,6 +93,13 @@
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
+//! One containing "run-term" runs commands as Claude's adapter reports them to a client that
+//! asked for `_meta.terminal_output_delta` at `initialize` (m8yolw): each `tool_call` with
+//! `terminal_info` and a terminal mark for content, its input (`rawInput.command`) in an update
+//! after it, and its result with the output in `terminal_output_delta` and its
+//! `terminal_exit`: "pnpm test" printing "3 passed" (code 0), then "false" printing "boom"
+//! (code 1); then "sleep 30" begins and is not said to end (it runs until the agent ends). To a
+//! client that did not ask, the same commands as "run-tools"' (output in `content`, no `_meta`).
 //! One containing "long-edit" makes one edit of two diffs whose lines are not said: one of 700
 //! lines changed (too long for v2 to draw), one short.
 //! One containing "edit-here" edits `src/topla.py` in its own folder, said as the real path its
@@ -106,6 +113,15 @@
 //! most 30 s. One containing "leave-server" starts itself with `--linger` as an MCP server
 //! would be, but in a process group of its own (on Unix), so stopping the stub's group leaves it
 //! running (its pid in `server.pid`, in a scratch folder only).
+//! One containing "dial-hub" (o29j8t) leaves four processes that dial the hub as the CLI does
+//! (role `cli`, named `tree-direct`, `tree-orphan`, `tree-setsid`, `tree-session`) and stay
+//! until it goes: one right under the stub, one whose parent ends at once (a double fork: it is
+//! left to init), one of those that starts a session of its own first (on Unix; on Windows one
+//! detached from its console in a process group of its own, asked first to break away from its
+//! job: whether Windows let it goes in `breakaway` in its folder, `refused` or `allowed`), and
+//! one that starts a session of its own right under the stub (Unix). The hub's root is
+//! read from `hub-home` in its folder; its own pid goes in `agent.pid` there (a scratch folder
+//! only).
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
@@ -222,6 +238,11 @@ fn config_options(mode: &str, model: &str, effort: &str) -> Value {
 }
 
 fn main() {
+    // The processes "dial-hub" leaves behind.
+    if std::env::args().nth(1).as_deref() == Some("--dial") {
+        dial();
+        return;
+    }
     // The process "spawn-child" leaves behind.
     if std::env::args().nth(1).as_deref() == Some("--linger") {
         std::thread::sleep(std::time::Duration::from_secs(20));
@@ -249,6 +270,8 @@ fn main() {
     // Whether the client takes notices (`clientCapabilities.session.notices`), as the adapter
     // looks.
     let mut notices = false;
+    // Whether the client asked for commands' output in `_meta` (`terminal_output_delta`).
+    let mut term_meta = false;
     // The MCP servers its session was given.
     let mut servers: Vec<Value> = Vec::new();
     // What its session has cost so far ("spend").
@@ -273,6 +296,8 @@ fn main() {
         match method {
             "initialize" => {
                 notices = m["params"]["clientCapabilities"]["session"]["notices"].is_object();
+                term_meta =
+                    m["params"]["clientCapabilities"]["_meta"]["terminal_output_delta"] == true;
                 let images = !here.to_string_lossy().contains("no-images");
                 let mut r = json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true,
                     "promptCapabilities": {"image": images}}});
@@ -747,6 +772,51 @@ fn main() {
                         );
                     }
                 }
+                if cue.contains("run-term") {
+                    for (tool, command, out, code) in [
+                        ("toolu_t1", "pnpm test", Some("3 passed\n"), Some(0)),
+                        ("toolu_t2", "false", Some("boom\n"), Some(1)),
+                        ("toolu_t3", "sleep 30", None, None),
+                    ] {
+                        let (meta, content) = if term_meta {
+                            (
+                                json!({"claudeCode": {"toolName": "Bash"},
+                                    "terminal_info": {"terminal_id": tool}}),
+                                json!([{"type": "terminal", "terminalId": tool}]),
+                            )
+                        } else {
+                            (json!({"claudeCode": {"toolName": "Bash"}}), json!([]))
+                        };
+                        up(json!({"sessionUpdate": "tool_call", "toolCallId": tool,
+                            "title": "Terminal", "kind": "execute", "status": "pending",
+                            "rawInput": {}, "content": content, "_meta": meta}));
+                        up(
+                            json!({"sessionUpdate": "tool_call_update", "toolCallId": tool,
+                            "title": format!("`{command}`"), "rawInput": {"command": command}}),
+                        );
+                        let (Some(out), Some(code)) = (out, code) else {
+                            continue;
+                        };
+                        let status = if code == 0 { "completed" } else { "failed" };
+                        if term_meta {
+                            up(
+                                json!({"sessionUpdate": "tool_call_update", "toolCallId": tool,
+                                "status": status,
+                                "content": [{"type": "terminal", "terminalId": tool}],
+                                "_meta": {"terminal_info": {"terminal_id": tool},
+                                    "terminal_output_delta": {"terminal_id": tool, "data": out},
+                                    "terminal_exit": {"terminal_id": tool, "exit_code": code,
+                                        "signal": null}}}),
+                            );
+                        } else {
+                            up(
+                                json!({"sessionUpdate": "tool_call_update", "toolCallId": tool,
+                                "status": status, "content": [{"type": "content", "content":
+                                    {"type": "text", "text": format!("```console\n{out}```")}}]}),
+                            );
+                        }
+                    }
+                }
                 if cue.contains("run-tools") {
                     up(
                         json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_ls", "title": "`ls -la`",
@@ -842,6 +912,32 @@ fn main() {
                     );
                     // Reaped once it ends, so it does not stay under the stub as a zombie.
                     std::thread::spawn(move || child.wait());
+                }
+                if cue.contains("dial-hub")
+                    && let Ok(home) = std::fs::read_to_string(here.join("hub-home"))
+                    && let Ok(me) = std::env::current_exe()
+                {
+                    write_in_scratch(
+                        &here.to_string_lossy(),
+                        "agent.pid",
+                        &std::process::id().to_string(),
+                    );
+                    for (name, how) in [
+                        ("tree-direct", "stay"),
+                        ("tree-orphan", "orphan"),
+                        ("tree-setsid", "setsid-orphan"),
+                        ("tree-session", "session"),
+                    ] {
+                        if let Ok(mut child) = std::process::Command::new(&me)
+                            .args(["--dial", home.trim(), name, how])
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .spawn()
+                        {
+                            std::thread::spawn(move || child.wait());
+                        }
+                    }
                 }
                 if cue.contains("leave-server")
                     && let Ok(me) = std::env::current_exe()
@@ -1379,6 +1475,149 @@ fn http_call(s: &Value, method: &str, params: Value) -> Option<Value> {
         return None;
     }
     serde_json::from_str(&body).ok()
+}
+
+/// `--dial <home> <name> <how>` ("dial-hub"): `stay` dials the hub at `home` as the CLI does
+/// (role `cli`, named `name`) and stays until the hub goes; `orphan` starts one that stays and
+/// ends at once, so that one is left to init; `setsid-orphan` the same, with that one in a
+/// session of its own (on Unix).
+fn dial() {
+    let a: Vec<String> = std::env::args().skip(2).collect();
+    let (Some(home), Some(name), Some(how)) = (a.first(), a.get(1), a.get(2)) else {
+        return;
+    };
+    let Ok(me) = std::env::current_exe() else {
+        return;
+    };
+    let mut stays = std::process::Command::new(me);
+    stays
+        .args(["--dial", home, name, "stay"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    match how.as_str() {
+        // Not waited for: this process ends now and leaves it.
+        "orphan" => drop(stays.spawn()),
+        "setsid-orphan" => {
+            #[cfg(unix)]
+            // SAFETY: setsid is async-signal-safe and touches no memory of the parent.
+            unsafe {
+                std::os::unix::process::CommandExt::pre_exec(&mut stays, || {
+                    setsid();
+                    Ok(())
+                });
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, and first CREATE_BREAKAWAY_FROM_JOB.
+                const AWAY: u32 = 0x0000_0008 | 0x0000_0200;
+                stays.creation_flags(AWAY | 0x0100_0000);
+                let broke = stays.spawn();
+                let dir = std::env::current_dir().unwrap_or_default();
+                let said = if broke.is_ok() { "allowed" } else { "refused" };
+                write_in_scratch(&dir.to_string_lossy(), "breakaway", said);
+                if broke.is_ok() {
+                    return;
+                }
+                stays.creation_flags(AWAY);
+            }
+            drop(stays.spawn());
+        }
+        // A session of its own, its parent (the agent) still there (Unix).
+        "session" => {
+            #[cfg(unix)]
+            // SAFETY: setsid has no memory preconditions; this process leads no group yet.
+            unsafe {
+                setsid();
+            }
+            stay(home, name)
+        }
+        _ => stay(home, name),
+    }
+}
+
+// The C library's own (this file is also faustian-app's stub, which has no `libc` crate).
+#[cfg(unix)]
+unsafe extern "C" {
+    fn setsid() -> i32;
+}
+
+/// Dials the hub at `home` as the CLI does and waits until the hub ends the connection. When
+/// its folder (a scratch one) has `calls-<name>.json` (`{"role"?: "ui", "calls": [{op, args}]}`),
+/// it dials with that role (`ui` as one that only read the cookie) and makes those calls first,
+/// each one's answer in `answers-<name>.json` (`[{op, ok, data} | {op, ok, code, message}]`,
+/// written whole once all are made).
+fn stay(home: &str, name: &str) {
+    use faustian_link::{StreamItem, Subscription};
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    let here = std::env::current_dir().unwrap_or_default();
+    let asked: Option<serde_json::Value> =
+        std::fs::read_to_string(here.join(format!("calls-{name}.json")))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok());
+    rt.block_on(async {
+        let mut o = faustian_hub_client::HubOpts::new(faustian_hub_life::Root::new(home), name);
+        o.link.role = match asked.as_ref().map(|a| &a["role"]) {
+            Some(r) if r == "ui" => faustian_proto::Role::Ui,
+            _ => faustian_proto::Role::Cli,
+        };
+        o.link.reconnect = None;
+        let Ok(c) = faustian_hub_client::HubClient::connect(o).await else {
+            return;
+        };
+        if let Some(asked) = &asked {
+            let mut answers = Vec::new();
+            for call in asked["calls"].as_array().into_iter().flatten() {
+                let op = call["op"].as_str().unwrap_or_default();
+                // One the hub keeps open (a subscription, a wait) is not waited for long.
+                let called = tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    c.call_raw(op, call["args"].clone()),
+                )
+                .await;
+                let answer = match called {
+                    Ok(Ok(data)) => serde_json::json!({"op": op, "ok": true, "data": data}),
+                    Ok(Err(faustian_link::LinkError::Hub {
+                        message, detail, ..
+                    })) => serde_json::json!({"op": op, "ok": false,
+                        "code": detail.and_then(|d| d.get("code").cloned()), "message": message}),
+                    Ok(Err(e)) => {
+                        serde_json::json!({"op": op, "ok": false, "message": e.to_string()})
+                    }
+                    Err(_) => {
+                        serde_json::json!({"op": op, "ok": false, "message": "no answer in 5 s"})
+                    }
+                };
+                answers.push(answer);
+            }
+            // Whole or not at all: written aside, then put in its place.
+            let dir = here.to_string_lossy();
+            let body = serde_json::Value::Array(answers).to_string();
+            write_in_scratch(&dir, &format!("answers-{name}.part"), &body);
+            let _ = std::fs::rename(
+                here.join(format!("answers-{name}.part")),
+                here.join(format!("answers-{name}.json")),
+            );
+        }
+        let Ok((_, mut events)) = c
+            .link()
+            .subscribe(Subscription::events(serde_json::Map::new()))
+            .await
+        else {
+            return;
+        };
+        while let Some(item) = events.next().await {
+            if matches!(item, StreamItem::End(_)) {
+                break;
+            }
+        }
+    });
 }
 
 #[cfg(test)]

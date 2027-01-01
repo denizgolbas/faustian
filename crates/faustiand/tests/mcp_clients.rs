@@ -3,6 +3,7 @@
 //! it by the token's hash in `remote/clients.json` (v2's file, as v2 wrote it) and lets it do
 //! what its grants allow (v2's table), with v2's words for the rest.
 
+mod guard;
 mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -20,7 +21,7 @@ use std::time::Duration;
 const DESK: &str = "5d1e6f0a9c2b4e7d8a3f1c6b0e9d2a7f4c8b1e5d0a6f3c9b2e7d4a1f8c5b0e3d";
 const BLIND: &str = "a3c8e1f6b9d2a5c0e7f4b1d8a3c6e9f2b5d0a7c4e1f8b3d6a9c2e5f0b7d4a1c8";
 /// The tools a client with v2's default grants (read, message) lists.
-const READ_AND_MESSAGE: [&str; 10] = [
+const READ_AND_MESSAGE: [&str; 12] = [
     "list_chats",
     "read_chat",
     "send_message",
@@ -31,10 +32,12 @@ const READ_AND_MESSAGE: [&str; 10] = [
     "list_projects",
     "set_chat_option",
     "get_limits",
+    "list_mcp_servers",
+    "list_chat_mcp_servers",
 ];
 const UNKNOWN: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -43,6 +46,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 /// [`opts`] for a connection of `role` (the app's own: `Role::Ui`).
@@ -878,7 +886,9 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
             "read_chat",
             "list_accounts",
             "list_projects",
-            "get_limits"
+            "get_limits",
+            "list_mcp_servers",
+            "list_chat_mcp_servers"
         ]
     );
     assert_ne!(r[1]["isError"], true, "{}", text(&r[1]));
@@ -1254,7 +1264,9 @@ async fn an_outside_client_answers_a_permission_question_as_its_grants_allow() {
             "list_accounts",
             "list_projects",
             "get_limits",
-            "answer_permission"
+            "answer_permission",
+            "list_mcp_servers",
+            "list_chat_mcp_servers"
         ]
     );
     assert!(
@@ -1871,4 +1883,143 @@ async fn an_agent_changes_a_limit_with_set_limit_and_an_outside_client_cannot() 
     }
     assert_eq!(value("ui.fontSize").await, 15);
     c.call_raw("hub.stop", json!({})).await.unwrap();
+}
+
+/// The next `owner.card` in `state`: its data.
+async fn card(events: &mut faustian_link::EventStream, state: &str) -> Value {
+    use faustian_link::StreamItem;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let StreamItem::Event(ev) = events.next().await.expect("the stream goes on")
+                && ev.event == "owner.card"
+                && ev.data["state"] == state
+            {
+                return Value::Object(ev.data);
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("owner.card {state} in time"))
+}
+
+/// 98k3ly box 5: an outside client reads the MCP servers with its read grant (never a key's
+/// value); changing one needs the `mcpServers` grant (off until the user turns it on, in the
+/// proven window), and even then the owner allows each change on an owner card that names the
+/// client.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_outside_client_reads_the_mcp_servers_and_changes_one_only_with_its_grant_and_the_owners_card()
+ {
+    const SECRETS: [&str; 2] = ["header-secret-7d1e", "env-secret-41ab"];
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    clients_file(
+        &root,
+        &json!([
+            {"id": "d1", "name": "Desk", "hash": hash(DESK), "created": 1, "lastSeen": 0},
+            {"id": "k1", "name": "Keeper", "hash": hash(BLIND), "created": 1,
+                "grants": {"read": true, "message": false, "autoChats": false, "start": false,
+                    "permissions": false, "jobs": false, "jobsAdmin": false,
+                    "mcpServers": true}},
+        ]),
+    );
+    std::fs::write(
+        root.path().join("mcp.json"),
+        json!({"servers": [{"name": "own", "type": "http", "url": "https://own.example/mcp",
+            "headers": {"Authorization": SECRETS[0]}}]})
+        .to_string(),
+    )
+    .unwrap();
+    let app = HubClient::connect(window::proven(as_role(&root, faustian_proto::Role::Ui)))
+        .await
+        .unwrap();
+    let (_, mut events) = app
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+
+    // Desk (v2's grants): it reads them, with no key; it has no tool to change one, and a call
+    // is refused for the grant.
+    let desk = tokio::task::spawn_blocking({
+        let root = root.clone();
+        move || {
+            outside(
+                &root,
+                &[("FAUSTIAN_MCP_TOKEN", DESK)],
+                &[
+                    ("tools/list", json!({})),
+                    ("list_mcp_servers", json!({})),
+                    ("add_mcp_server", json!({"name": "x", "command": "x-mcp"})),
+                ],
+            )
+        }
+    })
+    .await
+    .unwrap();
+    let tools = names(&desk[0]);
+    assert!(tools.iter().any(|t| t == "list_mcp_servers"), "{tools:?}");
+    assert!(!tools.iter().any(|t| t == "add_mcp_server"), "{tools:?}");
+    let listed = desk[1]["structuredContent"]["servers"].clone();
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["key"] == "faustian::own" && s["headerKeys"] == json!(["Authorization"])),
+        "{listed}"
+    );
+    assert_eq!(
+        text(&desk[2]),
+        "team_not_allowed: not allowed: mcpServers.add needs the mcpServers grant"
+    );
+
+    // Keeper (the grant on): its add waits for the owner, on a card that names it.
+    let keeper = tokio::task::spawn_blocking({
+        let root = root.clone();
+        move || {
+            outside(
+                &root,
+                &[("FAUSTIAN_MCP_TOKEN", BLIND)],
+                &[
+                    ("tools/list", json!({})),
+                    (
+                        "add_mcp_server",
+                        json!({"name": "db", "command": "db-mcp",
+                            "env": [{"name": "DB_TOKEN", "value": SECRETS[1]}]}),
+                    ),
+                ],
+            )
+        }
+    });
+    let open = card(&mut events, "open").await;
+    assert_eq!(open["op"], "mcpServers.add");
+    assert_eq!(open["by"], json!({"kind": "client", "name": "Keeper"}));
+    assert_eq!(open["what"]["envKeys"], json!(["DB_TOKEN"]));
+    card(&mut events, "armed").await;
+    app.call_raw("owner.answer", json!({"card": open["card"], "allow": true}))
+        .await
+        .unwrap();
+    let keeper = keeper.await.unwrap();
+    let tools = names(&keeper[0]);
+    for t in [
+        "list_mcp_servers",
+        "list_chat_mcp_servers",
+        "add_mcp_server",
+        "edit_mcp_server",
+        "set_mcp_server",
+        "remove_mcp_server",
+        "set_chat_mcp_server",
+    ] {
+        assert!(tools.iter().any(|x| x == t), "{t} in {tools:?}");
+    }
+    assert_ne!(keeper[1]["isError"], true, "{}", text(&keeper[1]));
+    assert!(
+        text(&keeper[1]).contains("faustian::db"),
+        "{}",
+        text(&keeper[1])
+    );
+    for said in [desk[1].to_string(), keeper[1].to_string(), open.to_string()] {
+        for s in SECRETS {
+            assert!(!said.contains(s), "{s} in {said}");
+        }
+    }
 }

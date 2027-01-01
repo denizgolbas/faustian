@@ -6,6 +6,7 @@
 //! cannot check; the limit changes at once. Its CPU is watched over a window before it sleeps. Woken, a chat's record, settings and automatic approval are as they were. Only the stand-in
 //! agent, in scratch folders; a minute is made short (`FAUSTIAN_SLEEP_MINUTE_MS`).
 
+mod guard;
 mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -15,7 +16,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -24,6 +25,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 /// `minute_ms` a minute; `tick_ms` how often the rule looks by itself (`None`: once a minute).
@@ -519,7 +525,7 @@ async fn what_a_sleeping_chats_agent_left_behind_is_ended_and_nothing_else() {
         .unwrap();
     sleep_after(&c, 1).await;
     // The agent starts a server in a process group of its own: stopping the agent leaves it
-    // running.
+    // running (on Unix; on Windows the agent's job goes with it, the server too).
     let work = dir.path().join("left");
     let chat = start(&c, &work, "leave-server").await;
     // It is the account's own MCP server, as Claude Code would start it (the stand-in,
@@ -568,11 +574,17 @@ async fn what_a_sleeping_chats_agent_left_behind_is_ended_and_nothing_else() {
         .lines()
         .filter(|l| l.contains("sleep.leftover"))
         .collect();
-    assert!(
-        said.iter().any(|l| l.contains(&format!("\"pid\":{server}"))
-            && l.contains("left behind by a sleeping chat's agent")),
-        "{said:?}"
-    );
+    if cfg!(windows) {
+        // On Windows the agent's stop ends its job, and what it left with it (o29j8t): nothing
+        // is left for the sleeping chat's look to end or say.
+        assert!(said.is_empty(), "{said:?}");
+    } else {
+        assert!(
+            said.iter().any(|l| l.contains(&format!("\"pid\":{server}"))
+                && l.contains("left behind by a sleeping chat's agent")),
+            "{said:?}"
+        );
+    }
     for l in &said {
         assert!(!l.contains("--linger") && !l.contains(stub), "{l}");
         assert!(!l.contains(&format!("\"pid\":{other}")), "{l}");

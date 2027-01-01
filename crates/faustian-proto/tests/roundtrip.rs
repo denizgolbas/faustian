@@ -251,6 +251,18 @@ fn the_op_table_is_complete() {
             o.description
         );
     }
+    // Every op granted `ui` alone is the proven window's too (plan/19 §3; 3d: the terminals and
+    // the editor's claims among them), and says so; crates/faustiand/tests/proven_window.rs
+    // calls each.
+    for o in faustian_proto::OPS.iter().filter(|o| o.grant == "ui") {
+        assert!(
+            o.description.contains("proven_window_only")
+                && o.description.contains("the window that started the hub"),
+            "{}: {}",
+            o.name,
+            o.description
+        );
+    }
     // Only the app takes a project off the list, its files kept (dvvkc0).
     let forget = op("project.forget").unwrap();
     assert!(forget.tool.is_none() && !forget.agents);
@@ -2119,6 +2131,17 @@ fn term_ops_are_the_apps_alone_and_typed() {
         ) && busy.contains("Not given once the program has ended."),
         "{busy}"
     );
+    // m8yolw: a chat's agent terminal, its chat named, no pid (the agent runs its commands);
+    // read-only, which term.input and term.rerun say with their refusal.
+    let agent = serde_json::json!({"terms": [{"term": "t3", "title": "Ödeme · pnpm test",
+        "command": "pnpm", "purpose": "agent", "chat": "hub:4", "group": "t3", "cols": 120,
+        "rows": 30, "offset": 41, "busy": true, "program": "pnpm"}]});
+    same::<faustian_proto::generated::ops::TermListData>(&agent, "term.list, an agent's");
+    assert_eq!(check_data("term.list", Some(&agent)), "");
+    for name in ["term.input", "term.rerun"] {
+        let said = op(name).unwrap().description;
+        assert!(said.contains("agent_term_read_only"), "{name}: {said}");
+    }
     let long = serde_json::json!({"terms": [{"term": "t1", "title": "", "purpose": "user",
         "cols": 1, "rows": 1, "offset": 0, "busy": true, "program": "x".repeat(65)}]});
     assert_ne!(
@@ -2188,7 +2211,12 @@ fn mcp_clients_ops_are_the_apps_alone_and_typed() {
 fn mcp_servers_list_reads_only_and_says_no_key() {
     let o = op("mcpServers.list").expect("mcpServers.list in the table");
     assert_eq!((o.area, o.grant, o.since), ("hub", "read", "v3"));
-    assert!(!o.agents && o.tool.is_none(), "no agent, no MCP tool yet");
+    assert!(!o.agents, "no agent");
+    assert_eq!(
+        o.tool,
+        Some("list_mcp_servers"),
+        "an outside client's tool (98k3ly)"
+    );
     assert!(o.read_only, "it changes nothing");
     let args = serde_json::json!({"folders": ["/w"]});
     same::<McpServersListArgs>(&args, "mcpServers.list args");
@@ -2239,14 +2267,23 @@ fn mcp_servers_list_reads_only_and_says_no_key() {
 
 #[test]
 fn mcp_servers_set_add_remove_are_the_windows_and_answer_a_key_only() {
-    for name in ["mcpServers.set", "mcpServers.add", "mcpServers.remove"] {
+    for (name, tool) in [
+        ("mcpServers.set", "set_mcp_server"),
+        ("mcpServers.add", "add_mcp_server"),
+        ("mcpServers.remove", "remove_mcp_server"),
+    ] {
         let o = op(name).expect("in the table");
-        assert_eq!((o.area, o.grant, o.since), ("hub", "ui", "v3"), "{name}");
-        assert!(!o.agents && o.tool.is_none() && !o.read_only, "{name}");
-        assert!(
-            o.description.contains("proven_window_only"),
-            "{name} says who may"
+        // The proven window's at once; the user's terminal and an outside client with the
+        // grant ask the owner on a card (98k3ly).
+        assert_eq!(
+            (o.area, o.grant, o.since),
+            ("hub", "mcpServers", "v3"),
+            "{name}"
         );
+        assert!(!o.agents && o.tool == Some(tool) && !o.read_only, "{name}");
+        for code in ["proven_window_only", "owner_card_rejected", "agent_tree"] {
+            assert!(o.description.contains(code), "{name} says {code}");
+        }
         let data = serde_json::json!({"key": "faustian::s"});
         assert_eq!(check_data(name, Some(&data)), "", "{name}");
     }
@@ -2288,11 +2325,55 @@ fn mcp_servers_set_add_remove_are_the_windows_and_answer_a_key_only() {
     same::<faustian_proto::generated::types::McpServersChanged>(&ev, "mcpServers.changed");
 }
 
+/// 98k3ly: a server added in Faustian changed in place, and the owner cards that what the
+/// user's terminal or an outside client asks for waits on.
+#[test]
+fn an_mcp_server_is_edited_in_place_and_the_owner_answers_its_cards_in_the_window() {
+    let o = op("mcpServers.edit").expect("in the table");
+    assert_eq!((o.area, o.grant, o.since), ("hub", "mcpServers", "v3"));
+    assert!(!o.agents && o.tool == Some("edit_mcp_server") && !o.read_only);
+    let edit = serde_json::json!({"key": "faustian::s", "env": [{"name": "K", "value": "v"}],
+        "unsetEnv": ["OLD"], "unsetHeaders": ["X"]});
+    same::<McpServersEditArgs>(&edit, "mcpServers.edit args");
+    assert_eq!(check_args("mcpServers.edit", Some(&edit)), "");
+    assert_ne!(
+        check_args("mcpServers.edit", Some(&serde_json::json!({"env": []}))),
+        "",
+        "a key is needed"
+    );
+    for name in ["owner.cards", "owner.answer"] {
+        let o = op(name).expect("in the table");
+        assert_eq!(
+            (o.area, o.grant, o.agents, o.tool),
+            ("hub", "ui", false, None),
+            "{name}"
+        );
+    }
+    assert!(op("owner.cards").unwrap().read_only);
+    let cards = serde_json::json!({"cards": [{"card": "o1-1", "op": "mcpServers.add",
+        "by": {"kind": "client", "name": "Desk"}, "what": {"name": "s", "envKeys": ["K"]},
+        "armed": false, "openedMs": 1, "expiresMs": 120001}]});
+    same::<OwnerCardsData>(&cards, "owner.cards data");
+    assert_eq!(check_data("owner.cards", Some(&cards)), "");
+    let answer = serde_json::json!({"card": "o1-1", "allow": true});
+    same::<OwnerAnswerArgs>(&answer, "owner.answer args");
+    assert_eq!(check_args("owner.answer", Some(&answer)), "");
+    assert_ne!(
+        check_args("owner.answer", Some(&serde_json::json!({"card": "o1-1"}))),
+        "",
+        "allow or not is said"
+    );
+    let ev = serde_json::json!({"card": "o1-1", "state": "armed", "op": "chat.mcpSet",
+        "by": {"kind": "terminal"}, "what": {"key": "faustian::s", "on": false},
+        "openedMs": 1, "expiresMs": 120001});
+    same::<faustian_proto::generated::types::OwnerCard>(&ev, "owner.card");
+}
+
 #[test]
 fn a_chats_mcp_panel_reads_its_servers_and_the_window_alone_sets_them() {
     let o = op("chat.mcp").expect("in the table");
     assert_eq!((o.area, o.grant, o.since), ("chats", "read", "v3"));
-    assert!(!o.agents && o.tool.is_none() && o.read_only);
+    assert!(!o.agents && o.tool == Some("list_chat_mcp_servers") && o.read_only);
     assert!(o.description.contains("Never a key"));
     let args = serde_json::json!({"chat": "hub:1"});
     same::<ChatMcpArgs>(&args, "chat.mcp args");
@@ -2316,9 +2397,14 @@ fn a_chats_mcp_panel_reads_its_servers_and_the_window_alone_sets_them() {
     );
 
     let o = op("chat.mcpSet").expect("in the table");
-    assert_eq!((o.area, o.grant, o.since), ("chats", "ui", "v3"));
-    assert!(!o.agents && o.tool.is_none() && !o.read_only && !o.destructive);
-    for code in ["proven_window_only", "mcp_no_reload", "mcp_unknown_key"] {
+    assert_eq!((o.area, o.grant, o.since), ("chats", "mcpServers", "v3"));
+    assert!(!o.agents && o.tool == Some("set_chat_mcp_server") && !o.read_only && !o.destructive);
+    for code in [
+        "proven_window_only",
+        "owner_card_rejected",
+        "mcp_no_reload",
+        "mcp_unknown_key",
+    ] {
         assert!(o.description.contains(code), "chat.mcpSet says {code}");
     }
     let set = serde_json::json!({"chat": "hub:1", "key": "faustian::own", "on": false});

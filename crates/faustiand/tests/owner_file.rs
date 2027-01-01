@@ -5,6 +5,8 @@
 //! would keep every v2 window out of the folder before any cutover, and v3 beside v2 would not
 //! work. No crate but the one that adopts (`faustian-migrate`, not there yet) names the file.
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -12,7 +14,7 @@ use serde_json::json;
 use std::path::Path;
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     #[cfg(unix)]
     return tempfile::Builder::new()
         .prefix("fd")
@@ -20,6 +22,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 #[tokio::test]

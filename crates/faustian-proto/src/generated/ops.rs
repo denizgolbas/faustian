@@ -1056,6 +1056,124 @@ pub struct McpServersRemoveData {
     pub key: String,
 }
 
+/// `mcpServers.edit` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersEditArgs {
+    /// The server's key (mcpServers.list's key): faustian:<scope>:<name>.
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The command's arguments, all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    /// Variables to set, each {name, value}; the others keep theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<Vec<McpServersEditArgsEnv>>,
+    /// Variables to take away, by name.
+    #[serde(rename = "unsetEnv")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unset_env: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Headers to set, each {name, value}; the others keep theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<Vec<McpServersEditArgsHeaders>>,
+    /// Headers to take away, by name.
+    #[serde(rename = "unsetHeaders")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unset_headers: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersEditArgsEnv {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersEditArgsHeaders {
+    pub name: String,
+    pub value: String,
+}
+
+/// `mcpServers.edit` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersEditData {
+    pub key: String,
+}
+
+/// `owner.cards` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerCardsArgs {
+}
+
+/// `owner.cards` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerCardsData {
+    pub cards: Vec<OwnerCardsDataCards>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OwnerCardsDataCardsByKind {
+    #[serde(rename = "terminal")]
+    Terminal,
+    #[serde(rename = "client")]
+    Client,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl OwnerCardsDataCardsByKind {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            OwnerCardsDataCardsByKind::Terminal => "terminal",
+            OwnerCardsDataCardsByKind::Client => "client",
+            OwnerCardsDataCardsByKind::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerCardsDataCardsBy {
+    pub kind: OwnerCardsDataCardsByKind,
+    /// The MCP client's name; none for the user's terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerCardsDataCards {
+    pub card: String,
+    /// What is asked: the op it does when allowed.
+    pub op: String,
+    pub by: OwnerCardsDataCardsBy,
+    /// What the op would do, as its own answer says it: keys, names and a target with what looks like a key hidden, never a value.
+    pub what: serde_json::Map<String, serde_json::Value>,
+    /// It may be allowed now: an allow before is refused owner_card_not_armed.
+    pub armed: bool,
+    #[serde(rename = "openedMs")]
+    pub opened_ms: f64,
+    #[serde(rename = "expiresMs")]
+    pub expires_ms: f64,
+}
+
+/// `owner.answer` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerAnswerArgs {
+    pub card: String,
+    pub allow: bool,
+}
+
+/// `owner.answer` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerAnswerData {
+    pub card: String,
+    pub allowed: bool,
+}
+
 /// `chats.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatsListArgs {
@@ -4632,7 +4750,7 @@ pub struct TermOpenArgs {
     /// Shown on its tab; the program's name by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// user (default) or signin (an account's sign-in card).
+    /// user (default) or signin (an account's sign-in card). An agent's terminal (agent) is the hub's own, opened by the agent's commands: BAD_ARGS here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<TermOpenArgsPurpose>,
     /// Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\), and has its group in term.list. NOT_FOUND when there is no such terminal.
@@ -5170,7 +5288,7 @@ pub const OPS: &[OpInfo] = &[
         name: "mcpServers.list",
         area: "hub",
         grant: "read",
-        tool: None,
+        tool: Some("list_mcp_servers"),
         agents: false,
         agents_if: None,
         agent_grant: None,
@@ -5180,8 +5298,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
-        description: "The MCP servers the agents may be given, as v2's MCP panel lists them: Faustian's own (builtin), those added in Faustian (the root's mcp.json, or v2's while the root has none), every .mcp.json of the open chats' folders and of folders, Claude's ~/.claude.json, Codex's ~/.codex/config.toml and Gemini's ~/.gemini/settings.json, in the order a name found twice is settled (the first wins). Each with its key, source, scope, kind, whether it is on, whether it goes only to the chats it is given to, the accounts picked for it, the accounts that get it and those whose tool reads it by itself, and whether its command is missing. Never a key: its variables' and headers' names only, its command or address with what looks like a key hidden. No sign-in file is read.",
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp comes with the CLI core (egt6g1)"),
+        description: "The MCP servers the agents may be given, as v2's MCP panel lists them: Faustian's own (builtin), those added in Faustian (the root's mcp.json, or v2's while the root has none), every .mcp.json of the open chats' folders and of folders, Claude's ~/.claude.json, Codex's ~/.codex/config.toml and Gemini's ~/.gemini/settings.json, in the order a name found twice is settled (the first wins). Each with its key, source, scope, kind, whether it is on, whether it goes only to the chats it is given to, the accounts picked for it, the accounts that get it and those whose tool reads it by itself, and whether its command is missing. Never a key: its variables' and headers' names only, its command or address with what looks like a key hidden. No sign-in file is read. An MCP client outside Faustian reads it with its read grant (list_mcp_servers); an agent does not.",
         args: &[
             ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look for a .mcp.json in, besides the open chats' (absolute paths)." },
         ],
@@ -5190,8 +5308,8 @@ pub const OPS: &[OpInfo] = &[
     OpInfo {
         name: "mcpServers.set",
         area: "hub",
-        grant: "ui",
-        tool: None,
+        grant: "mcpServers",
+        tool: Some("set_mcp_server"),
         agents: false,
         agents_if: None,
         agent_grant: None,
@@ -5201,8 +5319,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
-        description: "Keeps a choice about an MCP server, as v2's MCP panel does: whether it is given to the agents (enabled), to which accounts (accounts, or sourceAccounts: as its source says), and whether only to the chats it is given to (onlyChats). One of them at least, else mcp_nothing_set; a key that is not a server's is mcp_unknown_key. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp comes with the CLI core (egt6g1)"),
+        description: "Keeps a choice about an MCP server, as v2's MCP panel does: whether it is given to the agents (enabled), to which accounts (accounts, or sourceAccounts: as its source says), and whether only to the chats it is given to (onlyChats). One of them at least, else mcp_nothing_set; a key that is not a server's is mcp_unknown_key. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. The window that started the hub (its proven window, plan/19) does it at once. The user's terminal (role cli, its process the user's, agents.treeCheck on) and an MCP client outside Faustian that holds the mcpServers grant ask the owner instead: an owner card opens in the proven window (owner.card, owner.answer) and the call waits for it. Allowed, it is done as asked; rejected, unanswered in 2 minutes, or with no proven window open, it is refused owner_card_rejected, owner_card_expired or owner_card_no_window; one asker has one card open at a time (owner_card_pending). An agent's process, or one whose process is not known, is refused agent_tree or origin_unknown and opens no card; any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (mcpServers.list's key): <source>:<scope>:<name>." },
             ArgInfo { name: "enabled", kind: "boolean", required: false, cli: false, description: "Given to the agents, or not." },
@@ -5215,8 +5333,8 @@ pub const OPS: &[OpInfo] = &[
     OpInfo {
         name: "mcpServers.add",
         area: "hub",
-        grant: "ui",
-        tool: None,
+        grant: "mcpServers",
+        tool: Some("add_mcp_server"),
         agents: false,
         agents_if: None,
         agent_grant: None,
@@ -5226,8 +5344,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
-        description: "Adds an MCP server in Faustian, in place of one of the same name and folder (v2's add): a command (stdio: command, args, env) or an address (http or sse: url, headers), for every folder or a project's (scope). A name that is not letters, digits, _, . and - is mcp_bad_name; a command server with no command, mcp_no_command; an address that is not http(s), mcp_bad_url; a scope that is not a whole path, mcp_bad_scope. Its key is the answer. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp comes with the CLI core (egt6g1)"),
+        description: "Adds an MCP server in Faustian, in place of one of the same name and folder (v2's add): a command (stdio: command, args, env) or an address (http or sse: url, headers), for every folder or a project's (scope). A name that is not letters, digits, _, . and - is mcp_bad_name; a command server with no command, mcp_no_command; an address that is not http(s), mcp_bad_url; a scope that is not a whole path, mcp_bad_scope. Its key is the answer. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. The window that started the hub (its proven window, plan/19) does it at once. The user's terminal (role cli, its process the user's, agents.treeCheck on) and an MCP client outside Faustian that holds the mcpServers grant ask the owner instead: an owner card opens in the proven window (owner.card, owner.answer) and the call waits for it. Allowed, it is done as asked; rejected, unanswered in 2 minutes, or with no proven window open, it is refused owner_card_rejected, owner_card_expired or owner_card_no_window; one asker has one card open at a time (owner_card_pending). An agent's process, or one whose process is not known, is refused agent_tree or origin_unknown and opens no card; any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "Letters, digits, _, . and -." },
             ArgInfo { name: "type", kind: "string", required: false, cli: false, description: "stdio: a command it starts; http or sse: an address. stdio when not said." },
@@ -5243,8 +5361,8 @@ pub const OPS: &[OpInfo] = &[
     OpInfo {
         name: "mcpServers.remove",
         area: "hub",
-        grant: "ui",
-        tool: None,
+        grant: "mcpServers",
+        tool: Some("remove_mcp_server"),
         agents: false,
         agents_if: None,
         agent_grant: None,
@@ -5254,10 +5372,79 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
-        description: "Takes away an MCP server added in Faustian and the choices made about it (v2's remove). One from elsewhere (a project's .mcp.json, Claude's, Codex's or Gemini's settings, Faustian's own) is refused mcp_not_own {key}: it can be turned off (mcpServers.set). A key that is not there is no change. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp comes with the CLI core (egt6g1)"),
+        description: "Takes away an MCP server added in Faustian and the choices made about it (v2's remove). One from elsewhere (a project's .mcp.json, Claude's, Codex's or Gemini's settings, Faustian's own) is refused mcp_not_own {key}: it can be turned off (mcpServers.set). A key that is not there is no change. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. The window that started the hub (its proven window, plan/19) does it at once. The user's terminal (role cli, its process the user's, agents.treeCheck on) and an MCP client outside Faustian that holds the mcpServers grant ask the owner instead: an owner card opens in the proven window (owner.card, owner.answer) and the call waits for it. Allowed, it is done as asked; rejected, unanswered in 2 minutes, or with no proven window open, it is refused owner_card_rejected, owner_card_expired or owner_card_no_window; one asker has one card open at a time (owner_card_pending). An agent's process, or one whose process is not known, is refused agent_tree or origin_unknown and opens no card; any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (mcpServers.list's key): <source>:<scope>:<name>." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.edit",
+        area: "hub",
+        grant: "mcpServers",
+        tool: Some("edit_mcp_server"),
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp comes with the CLI core (egt6g1)"),
+        description: "Changes an MCP server added in Faustian in place (98k3ly): what is given is set, what is not stays as it was. env and headers set the variables and headers named (a value never comes back, so one not named keeps its value); unsetEnv and unsetHeaders take those named away. Its name, folder and kind stay (another of them is another server: mcpServers.add). One from elsewhere is refused mcp_not_own {key}; a key that is not there, mcp_unknown_key; a command server left with no command is mcp_no_command, an address that is not http(s) mcp_bad_url; nothing given to change is mcp_nothing_set. Saved at once as mcpServers.add saves, then mcpServers.changed {key}; the answer, the event and the hub's log have the server's key, never a setting of it. The window that started the hub (its proven window, plan/19) does it at once. The user's terminal (role cli, its process the user's, agents.treeCheck on) and an MCP client outside Faustian that holds the mcpServers grant ask the owner instead: an owner card opens in the proven window (owner.card, owner.answer) and the call waits for it. Allowed, it is done as asked; rejected, unanswered in 2 minutes, or with no proven window open, it is refused owner_card_rejected, owner_card_expired or owner_card_no_window; one asker has one card open at a time (owner_card_pending). An agent's process, or one whose process is not known, is refused agent_tree or origin_unknown and opens no card; any other connection is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (mcpServers.list's key): faustian:<scope>:<name>." },
+            ArgInfo { name: "command", kind: "string", required: false, cli: false, description: "" },
+            ArgInfo { name: "args", kind: "array", required: false, cli: false, description: "The command's arguments, all of them." },
+            ArgInfo { name: "env", kind: "array", required: false, cli: false, description: "Variables to set, each {name, value}; the others keep theirs." },
+            ArgInfo { name: "unsetEnv", kind: "array", required: false, cli: false, description: "Variables to take away, by name." },
+            ArgInfo { name: "url", kind: "string", required: false, cli: false, description: "" },
+            ArgInfo { name: "headers", kind: "array", required: false, cli: false, description: "Headers to set, each {name, value}; the others keep theirs." },
+            ArgInfo { name: "unsetHeaders", kind: "array", required: false, cli: false, description: "Headers to take away, by name." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "owner.cards",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the proven window's own: the owner answers a card there"),
+        description: "The owner cards open now (98k3ly, plan/19 §3 \"Sahip kartı\"): what the user's terminal or an MCP client outside Faustian asked for that only the owner allows, each with who asked, the op and what it would do (never a key's value), whether it may be allowed yet (armed), and when it opened and ends. Only the window that started the hub (its proven window); any other connection is refused proven_window_only.",
+        args: &[],
+        has_data: true,
+    },
+    OpInfo {
+        name: "owner.answer",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the proven window's own: the owner answers a card there"),
+        description: "The owner's answer to an owner card (owner.cards): allow does what was asked, as the proven window would, and the asker gets its answer; otherwise the asker is refused owner_card_rejected. An allow in the card's first second is refused owner_card_not_armed and the card stays open (a click that was meant for something else); a card that is not open (answered, ended, or its asker gone) is owner_card_gone. Then owner.card with the card's end. Only the window that started the hub (its proven window); any other connection, the CLI and an MCP client among them, is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "card", kind: "string", required: true, cli: false, description: "" },
+            ArgInfo { name: "allow", kind: "boolean", required: true, cli: false, description: "" },
         ],
         has_data: true,
     },
@@ -5970,7 +6157,7 @@ pub const OPS: &[OpInfo] = &[
         name: "chat.mcp",
         area: "chats",
         grant: "read",
-        tool: None,
+        tool: Some("list_chat_mcp_servers"),
         agents: false,
         agents_if: None,
         agent_grant: None,
@@ -5980,8 +6167,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the chat page's MCP panel only"),
-        description: "The MCP servers as one chat sees them (98k3ly), for its account and folder, in the order a name found twice is settled (the first wins); one for another project's folder is left out. Each with its key, name, source, scope, kind and shown target, whether it goes only to the chats it is given to (onlyChats), whether this chat takes it (on: its own choice, chat.mcpSet) and how it stands (status): given; native (its tool reads it by itself: turned off in that tool's own settings, not here); off (turned off in the Settings for every chat); same (one of the same name came first); account (not for this chat's account); chat (turned off for this chat, or one that goes only to the chats it is given to and was not given to it); unusable (an address its agent does not connect to); missing (its command is not found). With the session: whether it runs (running: given to the session open now), whether its agent said it did not start (failed), and its sign-in (signIn: needed, or its card's state: ask, waiting, done, skipped or expired). Also whether an agent runs, whether it can take up its session in a new process (reloads: false, and chat.mcpSet is refused mcp_no_reload), and whether a choice waits for the agent (pending), with what it waits for (waitsFor: the chat's state, as running, permission or starting; else permission, queued, toolCall, subagent, compaction, selfTurn or scheduled). Never a key: its command or address with what looks like a key hidden. No sign-in file is read.",
+        cli: Cli::None("the chat page's MCP panel; faustian chat mcp comes with the CLI core (egt6g1)"),
+        description: "The MCP servers as one chat sees them (98k3ly), for its account and folder, in the order a name found twice is settled (the first wins); one for another project's folder is left out. Each with its key, name, source, scope, kind and shown target, whether it goes only to the chats it is given to (onlyChats), whether this chat takes it (on: its own choice, chat.mcpSet) and how it stands (status): given; native (its tool reads it by itself: turned off in that tool's own settings, not here); off (turned off in the Settings for every chat); same (one of the same name came first); account (not for this chat's account); chat (turned off for this chat, or one that goes only to the chats it is given to and was not given to it); unusable (an address its agent does not connect to); missing (its command is not found). With the session: whether it runs (running: given to the session open now), whether its agent said it did not start (failed), and its sign-in (signIn: needed, or its card's state: ask, waiting, done, skipped or expired). Also whether an agent runs, whether it can take up its session in a new process (reloads: false, and chat.mcpSet is refused mcp_no_reload), and whether a choice waits for the agent (pending), with what it waits for (waitsFor: the chat's state, as running, permission or starting; else permission, queued, toolCall, subagent, compaction, selfTurn or scheduled). Never a key: its command or address with what looks like a key hidden. No sign-in file is read. An MCP client outside Faustian reads it with its read grant (list_chat_mcp_servers); an agent does not.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
@@ -5990,8 +6177,8 @@ pub const OPS: &[OpInfo] = &[
     OpInfo {
         name: "chat.mcpSet",
         area: "chats",
-        grant: "ui",
-        tool: None,
+        grant: "mcpServers",
+        tool: Some("set_chat_mcp_server"),
         agents: false,
         agents_if: None,
         agent_grant: None,
@@ -6001,8 +6188,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the chat page's MCP panel only"),
-        description: "One chat's own choice of an MCP server (98k3ly): on gives it to the chat (one that goes only to the chats it is given to as well, and one turned off for it before), false turns it off for this chat alone. Saved with the chat at once (its mcpOff and mcpOn: keys only), so a hub that starts again keeps it; then chat.mcpChanged {chat}. It goes to the agent by its agent taking up its session again (stopped, then session/load at once with the servers the choices give, as a chat that slept and woke; its settings come back): now when the agent is at rest (applies now), else once its turn, a question for the user or a message waiting is over (waits; the last choice goes); with no agent, at its next start (next); same when its session has it so already. An agent that cannot take up its session (no loadSession) is refused mcp_no_reload {chat} and nothing is kept: no restart loses the conversation. A key that is not a server's is mcp_unknown_key. The answer, the event and the hub's log have the server's key, never a setting of it. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        cli: Cli::None("the chat page's MCP panel; faustian chat mcp comes with the CLI core (egt6g1)"),
+        description: "One chat's own choice of an MCP server (98k3ly): on gives it to the chat (one that goes only to the chats it is given to as well, and one turned off for it before), false turns it off for this chat alone. Saved with the chat at once (its mcpOff and mcpOn: keys only), so a hub that starts again keeps it; then chat.mcpChanged {chat}. It goes to the agent by its agent taking up its session again (stopped, then session/load at once with the servers the choices give, as a chat that slept and woke; its settings come back): now when the agent is at rest (applies now), else once its turn, a question for the user or a message waiting is over (waits; the last choice goes); with no agent, at its next start (next); same when its session has it so already. An agent that cannot take up its session (no loadSession) is refused mcp_no_reload {chat} and nothing is kept: no restart loses the conversation. A key that is not a server's is mcp_unknown_key. The answer, the event and the hub's log have the server's key, never a setting of it. The window that started the hub (its proven window, plan/19) does it at once. The user's terminal (role cli, its process the user's, agents.treeCheck on) and an MCP client outside Faustian that holds the mcpServers grant ask the owner instead: an owner card opens in the proven window (owner.card, owner.answer) and the call waits for it. Allowed, it is done as asked; rejected, unanswered in 2 minutes, or with no proven window open, it is refused owner_card_rejected, owner_card_expired or owner_card_no_window; one asker has one card open at a time (owner_card_pending). An agent's process, or one whose process is not known, is refused agent_tree or origin_unknown and opens no card; any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (chat.mcp's key): <source>:<scope>:<name>." },
@@ -6025,7 +6212,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's MCP sign-in card only"),
-        description: "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page is gone (its agent ended, or the hub started again) is expired: state expired, no url; the card says to try again with /mcp. No such card: NOT_FOUND; one answered already: CONFLICT.",
+        description: "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page is gone (its agent ended, or the hub started again) is expired: state expired, no url; the card says to try again with /mcp. No such card: NOT_FOUND; one answered already: CONFLICT. Only the window that started the hub (the proven window) may answer it: any other connection, a ui without the window's key too, is refused proven_window_only (plan/19 §3, 3b).",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The sign-in card's id." },
@@ -9028,7 +9215,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: Some("changes"),
         cli: Cli::None("internal: sent by the app for its open buffers"),
-        description: "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes.",
+        description: "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "paths", kind: "array", required: true, cli: false, description: "The files." },
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
@@ -9050,7 +9237,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: Some("changes"),
         cli: Cli::None("internal: sent by the app when buffers close"),
-        description: "The app closed these buffers: decisions on the paths go through a lease again.",
+        description: "The app closed these buffers: decisions on the paths go through a lease again. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "paths", kind: "array", required: true, cli: false, description: "The files." },
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
@@ -9072,7 +9259,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Start a terminal in the hub (HUB-33): the user's login shell, or cmd with args, on a PTY (ConPTY on Windows), in cwd (the home by default). It runs as long as the hub, whether or not a window watches: the app can close and open again. The environment is the hub's with the user's program folders on PATH (an app started from the desktop gets a short one), without Faustian's own variables, plus env.",
+        description: "Start a terminal in the hub (HUB-33): the user's login shell, or cmd with args, on a PTY (ConPTY on Windows), in cwd (the home by default). It runs as long as the hub, whether or not a window watches: the app can close and open again. The environment is the hub's with the user's program folders on PATH (an app started from the desktop gets a short one), without Faustian's own variables, plus env. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "cmd", kind: "string", required: false, cli: false, description: "The program; the user's login shell when absent." },
             ArgInfo { name: "args", kind: "array", required: false, cli: false, description: "" },
@@ -9081,7 +9268,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
             ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
             ArgInfo { name: "title", kind: "string", required: false, cli: false, description: "Shown on its tab; the program's name by default." },
-            ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card)." },
+            ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card). An agent's terminal (agent) is the hub's own, opened by the agent's commands: BAD_ARGS here." },
             ArgInfo { name: "beside", kind: "string", required: false, cli: false, description: "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal." },
         ],
         has_data: true,
@@ -9101,7 +9288,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "The hub's terminals, open or ended (an ended one stays until term.close).",
+        description: "The hub's terminals, open or ended (an ended one stays until term.close), the chats' agent terminals (purpose agent) among them. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[],
         has_data: true,
     },
@@ -9120,7 +9307,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Watch a terminal: the result has where to start (a snapshot, or with since the bytes missed while they are still in its 8 MB ring), then term.output events carry its output in order (binary frames on a framed connection), term.gap a fresh snapshot when the watcher fell more than 2 MB behind, term.exit how it ended. Each event's seq is the output offset it reaches, so a reconnect resumes with since = the last seq. The hub answers the program's terminal queries itself: a watcher's emulator must not.",
+        description: "Watch a terminal: the result has where to start (a snapshot, or with since the bytes missed while they are still in its 8 MB ring), then term.output events carry its output in order (binary frames on a framed connection), term.gap a fresh snapshot when the watcher fell more than 2 MB behind, term.exit how it ended. Each event's seq is the output offset it reaches, so a reconnect resumes with since = the last seq. The hub answers the program's terminal queries itself: a watcher's emulator must not. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume from this output offset." },
@@ -9142,7 +9329,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Stop watching (term.subscribe); the terminal goes on.",
+        description: "Stop watching (term.subscribe); the terminal goes on. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "sub", kind: "string", required: true, cli: false, description: "" },
         ],
@@ -9163,7 +9350,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Type into a terminal: keys or pasted text, as the emulator gives them.",
+        description: "Type into a terminal: keys or pasted text, as the emulator gives them. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal (purpose agent) shows what the agent's commands printed and takes no input: it is refused agent_term_read_only (REFUSED, detail {code, args: {op, term}}).",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "data", kind: "string", required: true, cli: false, description: "" },
@@ -9185,7 +9372,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "Change a terminal's size; with several watchers the last one wins.",
+        description: "Change a terminal's size; with several watchers the last one wins. An agent's terminal (purpose agent) has no program: only the screen its snapshots are taken from changes. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
@@ -9208,7 +9395,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
-        description: "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list.",
+        description: "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal goes from the list; its agent's commands go on, and the next one it shows opens it again.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
         ],
@@ -9229,7 +9416,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel (its Run again); the CLI's term commands come with HUB-36"),
-        description: "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND.",
+        description: "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal (purpose agent) shows what the agent's commands printed and takes no input: it is refused agent_term_read_only (REFUSED, detail {code, args: {op, term}}).",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "cols", kind: "integer", required: false, cli: false, description: "" },
@@ -9252,7 +9439,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"),
-        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "title", kind: "string", required: true, cli: false, description: "The new name; empty for the one it was opened with." },
@@ -9306,6 +9493,7 @@ pub const GRANTS: &[GrantInfo] = &[
     GrantInfo { name: "changes", since: "v3", agents: AgentsHold::Default, description: "Read agent change sets: list, get, diff, watch." },
     GrantInfo { name: "changesDecide", since: "v3", agents: AgentsHold::ByUser, description: "Accept and reject what agents wrote, and everything that writes the review ledger. Not an agent's by default: an agent that accepts its own changes defeats review. The user can give it to one chat (a reviewer); how far that reaches (plan/13 decision 15: the chat's own changes, until it closes) is the hub's to enforce, this table cannot say it." },
     GrantInfo { name: "ui", since: "v3", agents: AgentsHold::Never, description: "The app itself: what only the window that draws the editor may say (its open buffers)." },
+    GrantInfo { name: "mcpServers", since: "v3", agents: AgentsHold::Never, description: "Change the MCP servers the agents are given (98k3ly): an MCP client outside Faustian that holds it asks the owner, each change an owner card in the window that started the hub. Off until the user turns it on there." },
 ];
 
 /// What an agent inside Faustian holds unless the user changes it.

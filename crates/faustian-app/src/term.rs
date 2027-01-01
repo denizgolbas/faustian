@@ -25,6 +25,12 @@
 //!   `term.rename {term, title}` (the hub's, an empty title its first name again); every
 //!   window's tabs follow the hub's `term.list` event ([`term_lists`]), a rename in another
 //!   window or a terminal it opened or closed.
+//! - An agent's terminal (m8yolw): the hub shows the commands a chat's agent runs itself in a
+//!   terminal of that chat's (`purpose` agent). It has a tab of its own, read-only
+//!   (`readOnly`, and `busy` while one of its commands runs): the page types nothing into it
+//!   and says why, and [`run`] sends it no `term.input` and no dropped paths, whatever the page
+//!   says (the hub refuses them too, `agent_term_read_only`). Closing it asks nothing: the
+//!   agent's commands go on; its next one opens it again, empty.
 //! - Files dropped on the drawer ([`PageIn::Dropped`]; macOS and Linux, where the host gives
 //!   the window their paths): their paths are typed into the shown terminal, quoted as its
 //!   program reads them ([`dropped_text`]: the hub's `command`, never the tab's name, which
@@ -218,7 +224,8 @@ pub fn dropped_text(list: &Value, term: &str, paths: &[String]) -> Option<String
     let row = list["terms"]
         .as_array()?
         .iter()
-        .find(|t| t["term"] == term)?;
+        .find(|t| t["term"] == term)
+        .filter(|t| t["purpose"] != AGENT)?;
     typed_paths(paths, row["command"].as_str().unwrap_or_default())
 }
 
@@ -261,7 +268,7 @@ fn reset(snapshot: &Value) -> Option<Envelope> {
 /// `term.state` for a terminal that did not open, with why when the hub said a reason the page
 /// words: `sign_in_no_claude` (no Claude Code to sign in with) and the command that installs it;
 /// `sign_in_no_program` (no program of another tool) and the tool's name, and the one whose
-/// program it runs on.
+/// program it runs on; `proven_window_only` (this window did not start the hub, plan/19 3d).
 fn failed(e: &LinkError) -> Envelope {
     let mut b = json!({ "state": "failed" });
     let LinkError::Hub {
@@ -279,6 +286,7 @@ fn failed(e: &LinkError) -> Envelope {
                 b["command"] = json!(command);
             }
         }
+        Some("proven_window_only") => b["why"] = json!("proven_window_only"),
         Some("sign_in_no_program") => {
             if let Some(tool) = cut(&detail["args"]["name"], 64) {
                 b["why"] = json!("sign_in_no_program");
@@ -361,20 +369,29 @@ pub fn pick(list: &Value) -> Option<(String, String)> {
         })
 }
 
-/// The user's terminals and the sign-ins' in a `term.list` answer, in the hub's order but each
-/// group's together, where its first one is (the terminals side by side in one tab).
+/// The hub's `purpose` of an agent's terminal: read-only, the commands a chat's agent runs.
+const AGENT: &str = "agent";
+
+/// The user's terminals, the sign-ins' and the agents' in a `term.list` answer, in the hub's
+/// order but each group's together, where its first one is (the terminals side by side in one
+/// tab).
 fn shown_rows(list: &Value) -> Vec<&Value> {
     let rows: Vec<&Value> = list["terms"]
         .as_array()
         .map(|l| {
             l.iter()
-                .filter(|t| t["purpose"] == "user" || t["purpose"] == "signin")
+                .filter(|t| {
+                    t["purpose"] == "user" || t["purpose"] == "signin" || t["purpose"] == AGENT
+                })
                 .collect()
         })
         .unwrap_or_default();
+    // An agent's is a group of its own.
     let group = |t: &Value| {
+        let own = t["purpose"] == AGENT;
         t["group"]
             .as_str()
+            .filter(|_| !own)
             .or(t["term"].as_str())
             .map(str::to_string)
     };
@@ -394,7 +411,11 @@ fn shown_rows(list: &Value) -> Vec<&Value> {
 /// The terminal shown beside `term` (the drawer's split): the first other one of its group in
 /// a `term.list` answer, if any.
 pub fn partner(list: &Value, term: &str) -> Option<String> {
-    let rows = shown_rows(list);
+    // An agent's is never in a split: it has a tab of its own.
+    let rows: Vec<&Value> = shown_rows(list)
+        .into_iter()
+        .filter(|t| t["purpose"] != AGENT)
+        .collect();
     let g = rows
         .iter()
         .find(|t| t["term"] == term)
@@ -425,13 +446,19 @@ pub fn tagged(envs: Vec<Envelope>, term: &str) -> Vec<Envelope> {
         .collect()
 }
 
-/// `term.tabs` for the page from a `term.list` answer: the user's terminals and the sign-ins',
-/// in the hub's order with a group's together ([`shown_rows`]; the bridge's first 64), each
-/// with its title, whether its program ended and whether with an error ([`ended_badly`]), and
-/// its group when it shares a tab; `shown` is the one the drawer shows first.
+/// `term.tabs` for the page from a `term.list` answer: the user's terminals, the sign-ins' and
+/// the agents', in the hub's order with a group's together ([`shown_rows`]; the bridge's first
+/// 64), each with its title, whether its program ended and whether with an error
+/// ([`ended_badly`]), and its group when it shares a tab; an agent's is `readOnly`, `busy`
+/// while one of its commands runs; `shown` is the one the drawer shows first.
 pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
     let rows = shown_rows(list);
-    let shared = |g: &str| rows.iter().filter(|t| t["group"] == g).count() > 1;
+    let shared = |g: &str| {
+        rows.iter()
+            .filter(|t| t["group"] == g && t["purpose"] != AGENT)
+            .count()
+            > 1
+    };
     let tabs: Vec<Value> = rows
         .iter()
         .take(64)
@@ -444,7 +471,17 @@ pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
             if ended_badly(&t["exit"]) {
                 tab["failed"] = json!(true);
             }
-            if let Some(g) = t["group"].as_str().filter(|g| shared(g)) {
+            if t["purpose"] == AGENT {
+                tab["readOnly"] = json!(true);
+                tab["busy"] = json!(t["busy"] == true);
+                if let Some(chat) = t["chat"].as_str() {
+                    tab["chat"] = json!(chat);
+                }
+            }
+            if let Some(g) = t["group"]
+                .as_str()
+                .filter(|g| shared(g) && t["purpose"] != AGENT)
+            {
                 tab["group"] = json!(g);
             }
             tab
@@ -455,6 +492,57 @@ pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
         b["shown"] = json!(shown);
     }
     Envelope::event("term.tabs", Some(b))
+}
+
+/// `term.tabs` ([`tabs`]) with each agent's tab given its chat's name (`chatName`, the
+/// nickname of its row in `chats`, a `chats.list` answer), for its avatar, as the rail draws
+/// a chat's: none where the chat is not in it.
+fn named_tabs(mut tabs: Envelope, chats: &Value) -> Envelope {
+    let rows = chats.as_array();
+    if let Some(list) = tabs.b.as_mut().and_then(|b| b["tabs"].as_array_mut()) {
+        for tab in list {
+            let name = tab["chat"].as_str().and_then(|chat| {
+                rows?.iter().find(|r| r["key"] == chat)?["nickname"]
+                    .as_str()
+                    .map(|n| n.chars().take(200).collect::<String>())
+            });
+            if let Some(name) = name {
+                tab["chatName"] = json!(name);
+            }
+        }
+    }
+    tabs
+}
+
+/// [`named_tabs`], with the hub's chats now; as they are when an agent has no tab, or the
+/// chats cannot be read.
+async fn with_names(app: &AppHub, tabs: Envelope) -> Envelope {
+    let agents = tabs
+        .b
+        .as_ref()
+        .and_then(|b| b["tabs"].as_array())
+        .is_some_and(|l| l.iter().any(|t| t["chat"].is_string()));
+    if !agents {
+        return tabs;
+    }
+    match app.hub().call_raw("chats.list", json!({})).await {
+        Ok(chats) => named_tabs(tabs, &chats),
+        Err(_) => tabs,
+    }
+}
+
+/// The terminals a `term.tabs` envelope ([`tabs`]) says are read-only: the agents'.
+fn read_only_of(tabs: &Envelope) -> std::collections::HashSet<String> {
+    tabs.b
+        .as_ref()
+        .and_then(|b| b["tabs"].as_array())
+        .map(|l| {
+            l.iter()
+                .filter(|t| t["readOnly"] == true)
+                .filter_map(|t| t["term"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// `term.ask` for closing `term` while its program runs, from a `term.list` answer read just
@@ -469,8 +557,11 @@ fn asks(list: Option<&Value>, term: &str) -> Option<Envelope> {
             .find(|t| t["term"] == term)
             .cloned()
     });
+    // An agent's: closing it stops none of its commands.
     if let Some(row) = &row
-        && (row.get("exit").is_some_and(|e| !e.is_null()) || row["busy"] == false)
+        && (row.get("exit").is_some_and(|e| !e.is_null())
+            || row["busy"] == false
+            || row["purpose"] == AGENT)
     {
         return None;
     }
@@ -549,12 +640,13 @@ fn for_a_chat(text: &str, home: &str, env: impl Iterator<Item = (String, String)
     out
 }
 
-/// The first tab of a `term.list` answer ([`tabs`]) other than `but`: what the drawer shows
-/// after the shown tab was closed.
+/// The first tab of a `term.list` answer ([`tabs`]) other than `but` and not an agent's: what
+/// the drawer shows after the shown tab was closed (with none, a terminal of the user's).
 fn first_tab(list: &Value, but: &str) -> Option<String> {
     tabs(list, None).b?["tabs"]
         .as_array()?
         .iter()
+        .filter(|t| t["readOnly"] != true)
         .filter_map(|t| t["term"].as_str())
         .find(|t| *t != but)
         .map(str::to_string)
@@ -634,7 +726,7 @@ async fn open_beside(
 /// `term.tabs` as the hub's list is now ([`tabs`]); none when the hub does not answer.
 async fn tabs_now(app: &AppHub, shown: Option<&str>) -> Option<Envelope> {
     let list = app.hub().call_raw("term.list", json!({})).await.ok()?;
-    Some(tabs(&list, shown))
+    Some(with_names(app, tabs(&list, shown)).await)
 }
 
 /// What the drawer shows next.
@@ -683,7 +775,17 @@ pub async fn run(
     let mut ready = false;
     // "Giriş yap" asked before the page was ready.
     let mut asked: Option<String> = None;
-    let send = |envs: Vec<Envelope>| envs.into_iter().all(|e| post.send(e).is_ok());
+    // The agents' terminals, as the last tabs the page got say: nothing is typed into them.
+    let read_only = std::sync::Mutex::new(std::collections::HashSet::<String>::new());
+    let send = |envs: Vec<Envelope>| {
+        envs.into_iter().all(|e| {
+            if e.t == "term.tabs" {
+                *read_only.lock().unwrap() = read_only_of(&e);
+            }
+            post.send(e).is_ok()
+        })
+    };
+    let typed_into = |t: &str| !read_only.lock().unwrap().contains(t);
     // The tabs follow the hub's list, whichever window changed it.
     let mut lists = app.hub().subscribe(term_lists()).await.ok().map(|(_, s)| s);
     loop {
@@ -713,6 +815,7 @@ pub async fn run(
                 }
                 Some(PageIn::Dropped(paths)) => {
                     if let Some((t, _)) = &term
+                        && typed_into(t)
                         && let Ok(list) = app.hub().call_raw("term.list", json!({})).await
                         && let Some(data) = dropped_text(&list, t, &paths)
                     {
@@ -729,7 +832,9 @@ pub async fn run(
                     };
                     match env.t.as_str() {
                         "term.input" => {
-                            if let (Some((t, _)), Some(data)) = (&target, b["data"].as_str()) {
+                            if let (Some((t, _)), Some(data)) = (&target, b["data"].as_str())
+                                && typed_into(t)
+                            {
                                 let _ = queue.send(("term.input", json!({ "term": t, "data": data })));
                             }
                         }
@@ -876,7 +981,7 @@ pub async fn run(
                             *title = now;
                         }
                     }
-                    if ready && !send(vec![tabs(&list, shown.as_deref())]) {
+                    if ready && !send(vec![with_names(&app, tabs(&list, shown.as_deref())).await]) {
                         break;
                     }
                 }
@@ -964,7 +1069,13 @@ pub async fn run(
                 }
                 let mut terms = vec![t.0.as_str()];
                 terms.extend(side.as_ref().map(|s| s.0.as_str()));
-                let mut out = vec![layout(&terms)];
+                // The tabs first: the page knows an agent's is read-only before its screen and
+                // its end come (its end is no program's, and Enter asks for nothing there).
+                let mut out = Vec::new();
+                if let Some(l) = &list {
+                    out.push(with_names(&app, tabs(l, Some(&t.0))).await);
+                }
+                out.push(layout(&terms));
                 out.extend(tagged(envs, &t.0));
                 if let Some((s, _)) = &side {
                     out.extend(tagged(side_envs, s));
@@ -1116,16 +1227,21 @@ mod tests {
         assert_eq!(signed_in(&json!({"term": ""}), &list, "claude"), None);
     }
 
-    /// The tabs are the user's terminals and the sign-ins', in the hub's order, each saying
-    /// whether its program ended, and whether with an error (a code other than 0 or a signal;
-    /// not when the user closed it); another purpose's are not shown, and no shown one is absent.
+    /// The tabs are the user's terminals, the sign-ins' and the agents', in the hub's order, each
+    /// saying whether its program ended, and whether with an error (a code other than 0 or a
+    /// signal; not when the user closed it); an agent's is read-only and says whether one of its
+    /// commands runs; another purpose's are not shown, and no shown one is absent.
     #[test]
     fn the_tabs_are_the_users_and_the_sign_ins_terminals() {
         let list = json!({"terms": [
             {"term": "t1", "title": "zsh", "purpose": "user", "exit": null, "group": "t1"},
             {"term": "t2", "title": "İş", "purpose": "signin", "exit": {"code": 0}},
-            {"term": "t3", "title": "pnpm test", "purpose": "agent"},
+            {"term": "t3", "title": "Ödeme · pnpm test", "purpose": "agent", "chat": "w:c",
+             "busy": true, "group": "t3"},
             {"term": "t4", "title": "zsh", "purpose": "user", "group": "t4"},
+            {"term": "t9", "title": "Fatura", "purpose": "agent", "chat": "w:d",
+             "exit": {"code": 0, "closed": false}},
+            {"term": "t10", "title": "x", "purpose": "other"},
             {"term": "t5", "title": "make", "purpose": "user", "exit": {"code": 2, "closed": false}},
             {"term": "t6", "title": "vim", "purpose": "user",
              "exit": {"code": 1, "signal": "Hangup", "closed": true}},
@@ -1136,12 +1252,14 @@ mod tests {
         let env = tabs(&list, Some("t2"));
         assert_eq!(env.t, "term.tabs");
         assert_eq!(
-            env.b.unwrap(),
+            env.b.clone().unwrap(),
             json!({"tabs": [
                 {"term": "t1", "title": "zsh", "ended": false, "group": "t1"},
                 {"term": "t8", "title": "sh", "ended": false, "group": "t1"},
                 {"term": "t2", "title": "İş", "ended": true},
+                {"term": "t3", "title": "Ödeme · pnpm test", "ended": false, "readOnly": true, "busy": true, "chat": "w:c"},
                 {"term": "t4", "title": "zsh", "ended": false},
+                {"term": "t9", "title": "Fatura", "ended": true, "readOnly": true, "busy": false, "chat": "w:d"},
                 {"term": "t5", "title": "make", "ended": true, "failed": true},
                 {"term": "t6", "title": "vim", "ended": true},
                 {"term": "t7", "title": "sleep", "ended": true, "failed": true},
@@ -1155,6 +1273,36 @@ mod tests {
         assert_eq!(first_tab(&list, "t1").as_deref(), Some("t8"));
         assert_eq!(first_tab(&list, "t2").as_deref(), Some("t1"));
         assert_eq!(first_tab(&json!({"terms": []}), "t1"), None);
+        // Never an agent's: with none of the user's left, a new terminal of the user's.
+        let agents = json!({"terms": [
+            {"term": "t1", "purpose": "user"},
+            {"term": "t3", "purpose": "agent"},
+        ]});
+        assert_eq!(first_tab(&agents, "t1"), None);
+        // The agents' are the ones nothing is typed into.
+        assert_eq!(
+            read_only_of(&env),
+            ["t3".to_string(), "t9".to_string()].into_iter().collect()
+        );
+        assert!(read_only_of(&tabs(&json!({"terms": []}), None)).is_empty());
+        // An agent's tab is given its chat's name, as the hub's chats say it, for its avatar.
+        let chats = json!([
+            {"key": "w:c", "nickname": "Ödeme akışı"},
+            {"key": "w:x", "nickname": "Başka"},
+        ]);
+        let named = named_tabs(env, &chats).b.unwrap();
+        let of = |t: &str| {
+            named["tabs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["term"] == t)
+                .unwrap()["chatName"]
+                .clone()
+        };
+        assert_eq!(of("t3"), json!("Ödeme akışı"));
+        assert_eq!(of("t9"), Value::Null, "its chat is not in the list");
+        assert_eq!(of("t1"), Value::Null, "the user's");
     }
 
     /// The drawer's split: the terminal beside one is the other of its group (none for one
@@ -1233,7 +1381,8 @@ mod tests {
 
     /// Closing a tab asks only while another program than the terminal's own runs in it, as
     /// the hub says just now, naming it when the hub does; where the hub does not say (Windows)
-    /// or could not be asked, it asks; an ended one, or one the hub no longer has, closes.
+    /// or could not be asked, it asks; an ended one, one the hub no longer has, or an agent's
+    /// (its commands go on), closes.
     #[test]
     fn closing_asks_only_while_another_program_runs() {
         let list = json!({"terms": [
@@ -1243,6 +1392,7 @@ mod tests {
             {"term": "t4", "purpose": "user"},
             {"term": "t5", "purpose": "user", "exit": {"code": 0}},
             {"term": "t6", "purpose": "user", "busy": true, "program": "p".repeat(80)},
+            {"term": "t7", "purpose": "agent", "busy": true, "program": "pnpm"},
         ]});
         let asked = |t: &str| asks(Some(&list), t).map(|e| (e.t, e.b.unwrap()));
         assert_eq!(asked("t1"), None, "at its prompt");
@@ -1256,6 +1406,7 @@ mod tests {
         );
         assert_eq!(asked("t5"), None, "ended");
         assert_eq!(asked("t9"), None, "not the hub's");
+        assert_eq!(asked("t7"), None, "an agent's: its commands go on");
         let long = asks(Some(&list), "t6").unwrap().b.unwrap();
         assert_eq!(long["program"].as_str().unwrap().chars().count(), 64);
         assert_eq!(
@@ -1299,6 +1450,11 @@ mod tests {
             failed(&refused("sign_in_no_program", deepseek)).b.unwrap(),
             json!({"state": "failed", "why": "sign_in_no_program", "tool": "DeepSeek",
                    "via": "OpenCode"})
+        );
+        // This window did not start the hub (plan/19 3d): why, for the drawer to say it.
+        assert_eq!(
+            failed(&refused("proven_window_only", json!({}))).b.unwrap(),
+            json!({"state": "failed", "why": "proven_window_only"})
         );
         assert_eq!(
             failed(&LinkError::Timeout("slow".into())).b.unwrap(),
@@ -1611,7 +1767,8 @@ mod tests {
         let list = json!({"terms": [
             {"term": "t1", "title": "zsh", "command": "pwsh"},
             {"term": "t2", "title": "pwsh", "command": "zsh"},
-            {"term": "t3", "title": "cmd"}]});
+            {"term": "t3", "title": "cmd"},
+            {"term": "t4", "title": "Ödeme · pnpm test", "command": "zsh", "purpose": "agent"}]});
         let paths = vec!["/tmp/a b's".to_string()];
         assert_eq!(
             dropped_text(&list, "t1", &paths).as_deref(),
@@ -1627,5 +1784,10 @@ mod tests {
             "POSIX when the hub does not say"
         );
         assert_eq!(dropped_text(&list, "t9", &paths), None, "not in the list");
+        assert_eq!(
+            dropped_text(&list, "t4", &paths),
+            None,
+            "an agent's: read-only"
+        );
     }
 }
