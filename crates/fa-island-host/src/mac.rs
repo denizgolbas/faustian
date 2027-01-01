@@ -489,13 +489,7 @@ impl Responders {
     /// chain from its first responder: whether a responder took it, and the first responder's
     /// class (`WKWebView` when a page has the keyboard). Main thread, outside any GPUI update.
     pub fn perform(&self, action: &str) -> Result<(bool, String), String> {
-        let sel = match action {
-            "cut" => objc2::sel!(cut:),
-            "copy" => objc2::sel!(copy:),
-            "paste" => objc2::sel!(paste:),
-            "selectAll" => objc2::sel!(selectAll:),
-            other => return Err(format!("no edit action {other:?}")),
-        };
+        let sel = edit_selector(action).ok_or(format!("no edit action {action:?}"))?;
         // SAFETY: main thread; the view is GPUI's live NSView (retained); the window and its
         // first responder are nil-checked, and `tryToPerform:with:` is NSResponder's.
         unsafe {
@@ -515,6 +509,18 @@ impl Responders {
     }
 }
 
+/// The AppKit action of an edit item's name ([`Responders::perform`]): `cut:`, `copy:`,
+/// `paste:`, `selectAll:`; none for another name.
+fn edit_selector(action: &str) -> Option<objc2::runtime::Sel> {
+    Some(match action {
+        "cut" => objc2::sel!(cut:),
+        "copy" => objc2::sel!(copy:),
+        "paste" => objc2::sel!(paste:),
+        "selectAll" => objc2::sel!(selectAll:),
+        _ => return None,
+    })
+}
+
 /// `len` bytes at `bytes` (an NSData's), copied out; none for an empty or nil buffer (an empty
 /// NSData may give a nil `bytes`, which `slice::from_raw_parts` must not get).
 ///
@@ -530,7 +536,21 @@ unsafe fn copied(bytes: *const u8, len: usize) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rect, copied};
+    use super::{Rect, copied, edit_selector};
+
+    /// Düzen's four items are AppKit's own actions, the ones a text view and WKWebView answer;
+    /// nothing else is sent down the responder chain.
+    #[test]
+    fn the_edit_items_are_appkits_cut_copy_paste_and_select_all() {
+        let name = |a: &str| edit_selector(a).map(|s| s.name().to_string_lossy().into_owned());
+        assert_eq!(name("cut").as_deref(), Some("cut:"));
+        assert_eq!(name("copy").as_deref(), Some("copy:"));
+        assert_eq!(name("paste").as_deref(), Some("paste:"));
+        assert_eq!(name("selectAll").as_deref(), Some("selectAll:"));
+        for other in ["undo", "delete", "select_all", ""] {
+            assert!(edit_selector(other).is_none(), "{other:?}");
+        }
+    }
 
     /// The rect [`Island::size`](super::Island::size) reads `frame` into is the type the
     /// runtime says `-[NSView frame]` gives (a wrong one would read garbage or be refused).

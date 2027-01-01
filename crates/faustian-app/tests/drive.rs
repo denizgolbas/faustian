@@ -12602,17 +12602,19 @@ fn the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_m
             serde_json::from_str(got["text"].as_str().unwrap_or_default())
                 .map_err(|e| format!("the box: {e}: {got}"))
         };
-        // The pasteboard's text once its change count is past `change`.
-        let pasteboard_after = |change: i64| -> Result<Value, String> {
+        // Once the pasteboard's change count is past `change` and it holds `want`: an edit
+        // item clears it first (the count moves) and writes its text after that, so the count
+        // alone can be read between the two (no text yet).
+        let pasteboard_gets = |change: i64, want: &str| -> Result<(), String> {
             let until = Instant::now() + Duration::from_secs(20);
             loop {
                 let read = r.call("clipboard.read", json!({}))?;
-                if read["change"].as_i64().is_some_and(|c| c > change) {
-                    return Ok(read["text"].clone());
+                if read["change"].as_i64().is_some_and(|c| c > change) && read["text"] == want {
+                    return Ok(());
                 }
                 if Instant::now() > until {
                     return Err(format!(
-                        "the pasteboard did not change past {change} in 20 s: {read}"
+                        "the pasteboard did not get {want:?} past change {change} in 20 s: {read}"
                     ));
                 }
             }
@@ -12637,7 +12639,7 @@ fn the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_m
             .as_i64()
             .unwrap_or(0);
         edit("Kopyala")?;
-        assert_eq!(pasteboard_after(change)?, TEXT, "Kopyala");
+        pasteboard_gets(change, TEXT).map_err(|e| format!("Kopyala: {e}"))?;
         assert_eq!(
             the_box("true")?["value"],
             TEXT,
@@ -12649,7 +12651,7 @@ fn the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_m
             .unwrap_or(0);
         edit("Kes")?;
         the_box("i.value === ''")?;
-        assert_eq!(pasteboard_after(change)?, TEXT, "Kes");
+        pasteboard_gets(change, TEXT).map_err(|e| format!("Kes: {e}"))?;
 
         let written = r.call("clipboard.write", json!({"text": PASTED}))?;
         assert_eq!(written["written"], true, "{written}");
