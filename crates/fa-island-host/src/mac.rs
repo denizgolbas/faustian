@@ -226,6 +226,12 @@ impl Island {
         locked(&self.watch).gave_up()
     }
 
+    /// Whether a page was given up only because its island thread was left (Windows): never
+    /// on macOS, where only a page that did not start is.
+    pub fn left_behind(&self) -> bool {
+        false
+    }
+
     /// TEST ONLY: what the engine's drag handler does when `paths` are dropped at `x`, `y`
     /// of the page, without a mouse. True when the island took the drop (it takes file drops
     /// and `paths` is not empty); the engine's own delivery of a real drag is not part of it.

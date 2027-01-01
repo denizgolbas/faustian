@@ -2569,7 +2569,9 @@ impl AppWindow {
     }
 
     /// The island of `kind` whose page the host gave up is made anew, once: false when it is
-    /// itself one the window made anew (or it could not be made), and the user is told.
+    /// itself one the window made anew (or it could not be made), and the user is told. A page
+    /// left behind with its island thread ([`Island::left_behind`]) is made anew whatever it
+    /// was, without using up that once.
     fn remake_page(
         &mut self,
         n: usize,
@@ -2577,14 +2579,22 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.page_of(kind).is_none_or(|p| p.remade) {
+        // A page given up only because its island thread was left for another page (Windows):
+        // not its own failure, so its one try is not used up by it.
+        let Some((remade, left_behind)) = self
+            .page_of(kind)
+            .map(|p| (p.remade, p.island.left_behind()))
+        else {
+            return false;
+        };
+        if remade && !left_behind {
             return false;
         }
         self.open_again(kind, window, cx);
         let Some(p) = self.page_of(kind) else {
             return false;
         };
-        p.remade = true;
+        p.remade = remade || !left_behind;
         self.remade[n] += 1;
         report(
             "island_remade",
@@ -2659,7 +2669,7 @@ impl AppWindow {
     }
 
     /// A new island in place of the one of `kind` (`shell` or `chat`): a new web view, the
-    /// same page; the chat's bound to the same chat.
+    /// same page; the chat's bound to the same chat, with what the old page saved (its draft).
     fn open_again(&mut self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         if kind == shell::KIND {
             self.shell = None;
@@ -2675,8 +2685,15 @@ impl AppWindow {
                 }
             }
         } else if let Some(c) = self.chat.as_mut() {
-            c.page = None;
-            c.page = Self::chat_page(&c.chat, c.saved.take(), window, cx);
+            // What the old page saved last (its draft, saved as it changes) goes to the new
+            // one, as a thawed page gets it: the draft the page sends the pane a second after
+            // the last key may never come (the old page and what it sends go now).
+            let saved = c
+                .page
+                .take()
+                .and_then(|p| p.bridge.state().cloned())
+                .or_else(|| c.saved.take());
+            c.page = Self::chat_page(&c.chat, saved, window, cx);
             self.focus_state.page_changed();
         }
         cx.notify();
