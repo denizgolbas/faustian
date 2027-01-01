@@ -69,6 +69,7 @@ fn the_app_starts_no_agent_itself_its_hub_does() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_window_draws_the_streamed_answer_on_the_chat_page() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let out = s.app_with(
         &["--smoke-chat", "merhaba", "--exit-after-ms", "60000"],
@@ -125,6 +126,7 @@ fn the_window_draws_the_streamed_answer_on_the_chat_page() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_first_start_has_nothing_to_open_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let out = s.app_with(
         &["--smoke-reopen", "--exit-after-ms", "60000"],
@@ -149,6 +151,7 @@ fn a_first_start_has_nothing_to_open_again() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_next_start_opens_the_last_chat_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let rt = tokio::runtime::Runtime::new().unwrap();
     // The hub (with the stand-in agent), and a client that keeps it running.
@@ -181,6 +184,7 @@ fn the_next_start_opens_the_last_chat_again() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_permission_card_is_drawn_and_its_answer_reaches_the_agent() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let out = s.app_with(
         &[

@@ -298,6 +298,9 @@ pub fn driven_on_machine(
     end: &str,
     run: impl FnOnce(&Driven) -> Result<(), String>,
 ) {
+    if crate::common::left_off_the_desk() {
+        return;
+    }
     drv.write_auth_file().unwrap();
     let listener = Listener::bind().unwrap();
     std::fs::create_dir_all(s.work()).unwrap();

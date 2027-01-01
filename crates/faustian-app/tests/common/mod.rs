@@ -629,3 +629,96 @@ pub fn terminal_got(
     rx.recv_timeout(std::time::Duration::from_secs(30))
         .map_err(|e| format!("the terminal got no answer: {e}"))
 }
+
+/// Leaves a test that shows the app's window out where that window would come up on a person's
+/// desk, saying so with the test's name (orm6oj). Used at the top of such a test.
+#[macro_export]
+macro_rules! not_on_the_desk {
+    () => {
+        if $crate::common::left_off_the_desk() {
+            return;
+        }
+    };
+}
+
+/// Whether a test that shows the app's window is left out here; if so, it says why on stderr,
+/// with the test's name. On Linux and Windows a hidden run still shows its window, without the
+/// keyboard (WebKitGTK and WebView2 draw only in a shown window, and GPUI 0.3 has no offscreen
+/// window there, 615h7m): such a test runs on CI (`CI=true`), on Linux in an Xvfb server (the
+/// `DISPLAY` an `Xvfb` process serves, as `xvfb-run` gives), or anywhere with
+/// `FAUSTIAN_TEST_ON_DESK=1`. On macOS the window is never shown (`ci/window-watch.swift` counts
+/// that on CI), so nothing is left out.
+pub fn left_off_the_desk() -> bool {
+    let Some(why) = desk() else {
+        return false;
+    };
+    let current = std::thread::current();
+    let name = current.name().unwrap_or("a test");
+    eprintln!(
+        "{name}: left out, it would show the app's window on this desk: {why}. \
+         It runs on CI, in Xvfb on Linux (xvfb-run), or with FAUSTIAN_TEST_ON_DESK=1."
+    );
+    true
+}
+
+/// Why a window test must not run here, or `None` ([`left_off_the_desk`]).
+fn desk() -> Option<String> {
+    if cfg!(target_os = "macos")
+        || std::env::var("CI").is_ok_and(|v| v == "true")
+        || std::env::var("FAUSTIAN_TEST_ON_DESK").is_ok_and(|v| v == "1")
+    {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let display = std::env::var("DISPLAY").unwrap_or_default();
+        if display.is_empty() {
+            return Some("no DISPLAY (no X server)".into());
+        }
+        if xvfb_serves(&display) {
+            return None;
+        }
+        Some(format!(
+            "DISPLAY {display} is not an Xvfb server and CI is not set"
+        ))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Some("CI is not set".into())
+    }
+}
+
+/// Whether an `Xvfb` process on this machine serves `display` (`:99`, `:99.0`, `unix:99`):
+/// one whose arguments name that display, or give none for display 0.
+#[cfg(target_os = "linux")]
+fn xvfb_serves(display: &str) -> bool {
+    let Some((host, rest)) = display.rsplit_once(':') else {
+        return false;
+    };
+    if !(host.is_empty() || host == "unix") {
+        return false;
+    }
+    let number = rest.split('.').next().unwrap_or_default();
+    let Ok(dirs) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    dirs.flatten().any(|d| {
+        let Ok(cmdline) = std::fs::read(d.path().join("cmdline")) else {
+            return false;
+        };
+        let mut args = cmdline
+            .split(|b| *b == 0)
+            .map(|a| String::from_utf8_lossy(a).into_owned());
+        let Some(program) = args.next() else {
+            return false;
+        };
+        if program.rsplit('/').next() != Some("Xvfb") {
+            return false;
+        }
+        let named: Vec<String> = args.filter(|a| a.starts_with(':')).collect();
+        match named.first() {
+            Some(n) => n[1..] == *number,
+            None => number == "0",
+        }
+    })
+}
