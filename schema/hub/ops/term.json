@@ -1,7 +1,7 @@
 {
   "$schema": "../../meta/ops.schema.json",
   "area": "term",
-  "x-source": "plan/05-agents-terminal-hub-deep.md §3 (term.* rows) and §6; HUB-33 (fpbz85). Only the app's own connection (role ui) may call them for now: no agent and no MCP tool reaches a terminal.",
+  "x-source": "plan/05-agents-terminal-hub-deep.md §3 (term.* rows) and §6; HUB-33 (fpbz85). Only the app's own connection (role ui) may call them for now: no agent and no MCP tool reaches a terminal. An agent's commands show in a terminal of its chat (purpose agent, m8yolw): the agent runs them itself, the hub shows what they printed.",
   "$defs": {
     "TermInfo": {
       "type": "object",
@@ -10,15 +10,18 @@
           "type": "string"
         },
         "title": {
-          "type": "string"
+          "type": "string",
+          "description": "Its tab's name. An agent terminal's is the chat's name and the command that began last (\"<chat> · <command>\") unless term.rename gave it one."
         },
         "purpose": {
           "type": "string",
           "enum": [
             "user",
-            "signin"
+            "signin",
+            "agent"
           ],
-          "x-open-enum": true
+          "x-open-enum": true,
+          "description": "user, signin (an account's sign-in card, accounts.signIn), or agent: a chat's agent's commands (m8yolw). The agent runs them itself (ACP terminal false); its adapter says what they printed in its tool calls' _meta (terminal_info, terminal_output_delta, terminal_exit), and the hub shows that here, one terminal per chat, each command under a \"$ <command>\" line and its end on a line when it did not end well ([exit <code>], [ended]). It is read-only (term.input and term.rerun are refused agent_term_read_only); it has no pid; it ends when the chat's agent does, and a later agent of the chat shows in it again, anew."
         },
         "pid": {
           "type": "integer",
@@ -29,19 +32,24 @@
           "maxLength": 200,
           "description": "The account a sign-in terminal (purpose signin, accounts.signIn) signs in."
         },
+        "chat": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The chat whose agent's commands an agent terminal (purpose agent) shows."
+        },
         "busy": {
           "type": "boolean",
-          "description": "Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not; on Windows, which has no foreground: whether a process it started still runs). Not given once the program has ended."
+          "description": "Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not; on Windows, which has no foreground: whether a process it started still runs). Not given once the program has ended. An agent terminal (purpose agent): whether one of its commands runs now, by what the agent said."
         },
         "program": {
           "type": "string",
           "maxLength": 64,
-          "description": "With busy true: that program's name, when the system gives it."
+          "description": "With busy true: that program's name, when the system gives it. An agent terminal's: the program the command that began last runs, from its command line."
         },
         "command": {
           "type": "string",
           "maxLength": 255,
-          "description": "The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it."
+          "description": "The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it. An agent terminal's: as program, empty until its first command."
         },
         "group": {
           "type": "string",
@@ -157,7 +165,7 @@
       "cli": {
         "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
       },
-      "description": "Start a terminal in the hub (HUB-33): the user's login shell, or cmd with args, on a PTY (ConPTY on Windows), in cwd (the home by default). It runs as long as the hub, whether or not a window watches: the app can close and open again. The environment is the hub's with the user's program folders on PATH (an app started from the desktop gets a short one), without Faustian's own variables, plus env.",
+      "description": "Start a terminal in the hub (HUB-33): the user's login shell, or cmd with args, on a PTY (ConPTY on Windows), in cwd (the home by default). It runs as long as the hub, whether or not a window watches: the app can close and open again. The environment is the hub's with the user's program folders on PATH (an app started from the desktop gets a short one), without Faustian's own variables, plus env. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -206,7 +214,7 @@
             ],
             "x-open-enum": true,
             "maxLength": 20,
-            "description": "user (default) or signin (an account's sign-in card)."
+            "description": "user (default) or signin (an account's sign-in card). An agent's terminal (agent) is the hub's own, opened by the agent's commands: BAD_ARGS here."
           },
           "beside": {
             "type": "string",
@@ -246,7 +254,7 @@
       "cli": {
         "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
       },
-      "description": "The hub's terminals, open or ended (an ended one stays until term.close).",
+      "description": "The hub's terminals, open or ended (an ended one stays until term.close), the chats' agent terminals (purpose agent) among them. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {},
@@ -276,7 +284,7 @@
       "cli": {
         "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
       },
-      "description": "Watch a terminal: the result has where to start (a snapshot, or with since the bytes missed while they are still in its 8 MB ring), then term.output events carry its output in order (binary frames on a framed connection), term.gap a fresh snapshot when the watcher fell more than 2 MB behind, term.exit how it ended. Each event's seq is the output offset it reaches, so a reconnect resumes with since = the last seq. The hub answers the program's terminal queries itself: a watcher's emulator must not.",
+      "description": "Watch a terminal: the result has where to start (a snapshot, or with since the bytes missed while they are still in its 8 MB ring), then term.output events carry its output in order (binary frames on a framed connection), term.gap a fresh snapshot when the watcher fell more than 2 MB behind, term.exit how it ended. Each event's seq is the output offset it reaches, so a reconnect resumes with since = the last seq. The hub answers the program's terminal queries itself: a watcher's emulator must not. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -340,7 +348,7 @@
       "cli": {
         "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
       },
-      "description": "Stop watching (term.subscribe); the terminal goes on.",
+      "description": "Stop watching (term.subscribe); the terminal goes on. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -374,7 +382,7 @@
       "cli": {
         "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
       },
-      "description": "Type into a terminal: keys or pasted text, as the emulator gives them.",
+      "description": "Type into a terminal: keys or pasted text, as the emulator gives them. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal (purpose agent) shows what the agent's commands printed and takes no input: it is refused agent_term_read_only (REFUSED, detail {code, args: {op, term}}).",
       "args": {
         "type": "object",
         "properties": {
@@ -414,7 +422,7 @@
       "cli": {
         "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
       },
-      "description": "Change a terminal's size; with several watchers the last one wins.",
+      "description": "Change a terminal's size; with several watchers the last one wins. An agent's terminal (purpose agent) has no program: only the screen its snapshots are taken from changes. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -462,7 +470,7 @@
       "cli": {
         "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
       },
-      "description": "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list.",
+      "description": "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal goes from the list; its agent's commands go on, and the next one it shows opens it again.",
       "args": {
         "type": "object",
         "properties": {
@@ -497,7 +505,7 @@
       "cli": {
         "none": "the app's terminal panel (its Run again); the CLI's term commands come with HUB-36"
       },
-      "description": "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND.",
+      "description": "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. An agent's terminal (purpose agent) shows what the agent's commands printed and takes no input: it is refused agent_term_read_only (REFUSED, detail {code, args: {op, term}}).",
       "args": {
         "type": "object",
         "properties": {
@@ -551,7 +559,7 @@
       "cli": {
         "none": "the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"
       },
-      "description": "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+      "description": "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {

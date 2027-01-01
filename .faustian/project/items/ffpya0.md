@@ -9,8 +9,8 @@ blockedBy: [srgfc4, vymb19]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:52:21Z
-rev: 3
+updated: 2027-01-01T16:35:00Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits

@@ -3,13 +3,15 @@
 //! its limit, the new chat summarizes the transcript itself); the two link to each other, the
 //! links are saved, and the new chat says which way it was handed over.
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -18,6 +20,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 fn opts(root: &Root) -> HubOpts {

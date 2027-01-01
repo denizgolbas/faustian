@@ -1182,6 +1182,23 @@ impl Hub {
             "team.accounts" => return Ok(self.team_accounts()),
             "team.projects" => return Ok(self.team_projects(&me)),
             "team.limits" => return self.team_limits(args),
+            // The MCP servers (98k3ly): read as the app reads them, each change an owner card.
+            "team.mcpServers" => {
+                let view = self.mcp_servers_view(args);
+                return Ok(Answer::Later(Box::pin(
+                    async move { Ok(viewed(view.await)) },
+                )));
+            }
+            "team.chatMcp" => {
+                let view = self.chat_mcp_view(args).map_err(|e| {
+                    Notice::new("team_unknown_chat", json!({"chat": to}), e.message)
+                })?;
+                return Ok(Answer::Later(Box::pin(
+                    async move { Ok(viewed(view.await)) },
+                )));
+            }
+            "team.mcpAdd" | "team.mcpEdit" | "team.mcpSet" | "team.mcpRemove"
+            | "team.chatMcpSet" => return self.client_asks(c, row.name, args),
             _ => {}
         }
         let seen = self.seen();
@@ -1208,6 +1225,11 @@ impl Hub {
             )),
         }
     }
+}
+
+/// What a read done off the hub's threads gave: its answer, or an empty one when it broke.
+fn viewed(done: Result<Value, tokio::task::JoinError>) -> Value {
+    done.unwrap_or_else(|_| json!({}))
 }
 
 /// How long a call waits for its answer (`wait`, `timeoutSeconds`); none when it does not.

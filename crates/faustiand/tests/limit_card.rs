@@ -5,6 +5,7 @@
 //! card. Each change is a line of the limit history with who, from where and how it was
 //! approved. Only a scratch data root.
 
+mod guard;
 mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -16,7 +17,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -25,6 +26,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 fn opts(root: &Root, ask_seconds: u64) -> HubOpts {

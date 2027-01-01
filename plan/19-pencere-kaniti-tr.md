@@ -64,6 +64,11 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
   - macOS: Team ID ve hardened runtime.
   - Windows: görüntü yolu ve Authenticode.
   - Linux: aşağıdaki koşullar.
+- **Yer boşalınca (ehv13x):** Kanıtlı yer bir seferde tek penceredir. Eski kanıtlı bağlantı okumayı bırakmadan gelen pencere, gerçek uygulama olsa da kanıtsız girer. Örnek: yeni uygulamayı eskisi çıkmadan açan bir yeniden başlatma. Eskisi gidince:
+  - Yer boşaldığı an hub olay yoluna `ui.free {}` koyar (`Handler::seat_freed`). Yalnız pencereler (rol ui, kanıtlı ya da değil) duyar.
+  - Kanıtsız pencere bir kez yeniden bağlanır (`Link::redial`). Her `ui.free` için tek deneme; aynı olay ikinci kez gelirse yeniden bağlanılmaz.
+  - Yeniden bağlanma sürerken pencere "hub koptu" ya da "başlatmadı" demez, çekmece "açılıyor…" der. Geri gelince kanıtlıysa bant kalkar ve çekmece terminal açar. Kanıtsızsa normal kanıtsız duruma döner.
+  - **Olayı duymak yere oturmak demek değildir.** Yeniden bağlanan pencere yine yalnız doğru kanıtıyla ya da doğrulayıcıyla oturur, yer hâlâ boşsa. Bekleyen birden çok pencere varsa ilk gelen oturur. Ajanın ağacından ui olarak bağlanan bir süreç de olayı duyar ve yeniden bağlanır, ama kanıtsız kalır (`the_proven_place_freed_a_waiting_window_is_seated_and_an_agents_is_not`).
 - **Linux'ta imza yok.** Doğrulama şu dört koşulun hepsini ister:
   - `/proc/<pid>/exe` kurulu paketin yolunu gösterir;
   - o yolu ve üst klasörlerini root'tan başkası yazamaz;
@@ -80,6 +85,9 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
 - **Otomasyon kipi:** `--automation` ve sürücü yalnız `automation` cargo özelliğiyle derlenir. Dağıtılan derlemede bu özellik yoktur, `--automation` reddedilir.
   - Bunu faustian-app iş akışındaki `window-smoke.sh` gösterir: `no-driver` adımı, çıkış 3.
   - Otomasyon kipindeki bir uygulama doğrulama yoluyla K almaz. `FAUSTIAN_TEST_OPS=1` ile açılmış bir hub da doğrulama yoluyla K vermez.
+  - **Gevşetme (30 Aralık 2026, 3d):** Tek istisna, faustiand'ın yalnız testte açılan `test-verifier` özelliğidir. Uygulamanın `automation` özelliği onu açar. Böyle derlenmiş bir hub `FAUSTIAN_TEST_GENUINE=hub-exe` ile hub'ın kendi çalıştırılabilir dosyasını çalıştıran her süreci uygulama sayar (`verify::SameExe`). Hub kapanmadan yeniden açılan test penceresi K'yı böylece doğrulama yoluyla, `ui.key` olayıyla alır.
+    - Gerekçe: 3d ile terminaller kanıtlı pencereye bağlandı. İmzalı kurulumda yeniden açılan uygulama K'yı gerçek doğrulayıcıdan alır ve açık terminallerini görür. Test derlemesi imzasızdır; bu gevşetme olmadan o yolu (terminalin pencereden uzun yaşaması, yeniden açılan çekmecenin aynı terminali göstermesi) hiçbir test sınayamaz.
+    - Sınır: Dağıtılan derlemede bu kod yoktur (cfg). `a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says` bunu CI'da gösterir: sürüm derlemesinde hub K vermez ve ikilide `FAUSTIAN_TEST_GENUINE` metni geçmez.
 - **Hub'ı öldürüp yenisini başlatmak:** Aynı kullanıcı hub'ı öldürüp kendi K'sıyla yeni bir hub başlatabilir. Bu hub'ı ilk bulan sahte ui kanıtlı olur. 2a bunu da ekler: imzalı bir hub, borudan gelen K'yı yalnız doğrulanmış bir üst süreçten alır (`verify::piped_key`, `verify::parent_pid`). 2b'nin bir testi daha olur: imzalı hub ve gerçek doğrulayıcıyla, uygulamanın kendi başlattığı hub'da boru yolu çalışmaya devam eder. Böyle başlatılmış bir hub'da kanıtlı pencere yoktur; gerçek uygulama bağlanınca K'yı doğrulama yoluyla alır.
 - **Hub'ı başlatan başkası:** Uygulama, bağlandığı hub'ı kendisinin başlatmadığını fark eder (2c). Bunu Türkçe söyler ve "Ajanları durdurup hub'ı yeniden başlat" seçeneğini sunar.
 
@@ -92,11 +100,57 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - `item.answer`, `chat.autoApprove`, `chat.setOption`'ın otomatik onay seçeneği, `chat.signin`.
   - Eski kodlar (`signin_ui_only`, `reach_answer_ui_only`, `limit_answer_ui_only`, `more_items_answer_ui_only`, `auto_approve_ui_only`) `proven_window_only` oldu. `cli` ve kanıtsız ui artık izin veremez, `item.answer` cevaplayamaz; `faustiand ask --allow` reddedilir (çıkış 1).
   - Dış MCP istemcilerinin `team.permission` yolu değişmedi: o yol kendi belirteci ve izniyle çalışır.
-- **3c (bu PR):**
+- **3c (#1204):**
   - `reach.set`, `reach.unlink`, `mcpClients.list/add/update/remove`, `accounts.signIn`, `project.commit`. `cli` de reddedilir.
   - `limits.set`, `limits.reset` ve `limits.undo`, koruyucu (K) ya da güvenlik (G) satırını gevşettiğinde; örneğin `agents.nestedStart`'ı "no"dan "ask"e almak, `cli.unattendedAutoApprove`'u açmak. Nötr bir satır ve daha sıkı bir değer, işi yapabilen herkese hemen açık kalır. Terminalden gelen gevşetme için sahibe sorulacak kart sonraki PR'dır; o gelene kadar terminal reddedilir.
   - Eski kodlar (`reach_ui_only`, `mcp_clients_ui_only`, `project_commit_ui_only`, `accounts.signIn`'in kodsuz reddi) `proven_window_only` oldu. Ajanın `project_commit_user_only` reddi değişmedi.
-- **3d:** `term.*`, `editor.claim/release` ve izni `ui` olan her işin kapıdan geçtiğini tarayan test.
+- **Madde kararları (vcr45a):**
+  - `item.accept`, `item.reopen`, `item.drop` ve durumu `accepted`, `reopened` ya da `dropped` yapan `item.setStatus` sahibin kararıdır. `cli`, kanıtsız ui, dış istemci ve MCP bağlantısı `proven_window_only` alır.
+  - Karar olmayan durumlar (`done`, `toReview`, `running`, `todo`) terminale açık kalır. Ajanın kendi yolları (ekip araçları, `ITEM:` satırları) kendi kurallarıyla çalışır.
+  - CLI yolu z0a793'te: o29j8t gelince terminalden gelen karar kanıtlı pencerede onay kartıyla yapılır. O gelene kadar terminal reddedilir.
+- **3d (bu PR):**
+  - `term.*` (açma, liste, izleme, yazma, boyut, kapatma, yeniden çalıştırma, ad) ve `editor.claim/release`. `term.*` kendi `ui` denetimini de korur. `editor.*` hub'da henüz yok; kapı iş gelmeden önce durur.
+  - Tarama testi (`tests/proven_window.rs`): hub'ın iş tablosunda (`faustian_proto::OPS`) izni `ui` olan her iş kendiliğinden alınır. `cli`'den ve kanıtsız bir ui'dan çağrıldığında `proven_window_only` ile reddedilir; kanıtlı pencere aynı çağrıda bu reddi almaz, test boşa geçemez. Tabloya kapısız eklenen bir `ui` işi bu testte adıyla düşer. İzni `projects`/`items` olan madde kararları (vcr45a) taramaya kendiliğinden girmez; test onları ayrıca sayar.
+  - Hub'ı başlatan pencere dışındaki bir ui artık terminal listesini almaz; terminal olayları (`term.list` sekme adlarıyla) da yalnız kanıtlı pencereye gider (`events.rs`).
+  - Kanıtsız pencerenin çekmecesi nedeni ve yolu söyler: "Bu pencere hub'ı başlatmadı; terminaller yalnız onu başlatan pencerede. Banttan yeniden başlatabilirsin."
+- **Ajanın süreç ağacı kapısı (o29j8t):**
+  - Hub kendi soketindeki her bağlantının kimin süreci olduğuna bakar (`agents.treeCheck`, G satırı, varsayılan açık). Ajanın ağacındaki ya da kimin olduğu belirlenemeyen bağlantı (`origin: unknown`) yalnız okur: tablonun ajana açık okuma işlemleri (`grant: read`). Rol fark etmez: çerezi okuyup `ui` olarak bağlanan ajan da aynı kuralı alır.
+  - Ajanın başka her işi kendi ekip araçlarıyla (team soketi) yapılır, kuralları orada uygulanır. Bu sokette ret `agent_tree {op, chat}` ya da `origin_unknown {op}` kodlarıyla gelir. Metinlerde neden ve yol yazar.
+  - Ajanın ağacından gelen `project.create`, ajanın `create_project` aracıyla aynı yoldan geçer (`mayCreateProjects`, klasör kuralları; ev klasörü `project_create_home`, Faustian'ın verisi `project_create_data`). Kullanıcının terminali projeyi her yerde kullanıcı olarak yapar (`createdBy: user`; v2 workitems-agents).
+  - Kanıtlı pencere, süreci ne derse desin kullanıcınındır: kanıtı ağaçtan güçlüdür.
+  - Kanıtlı pencerenin işleri (`ui` işlemleri, madde kararları, `reach.set`, `mcpClients.*`, `accounts.signIn`, `project.commit`, `chat.autoApprove` …) ajanın sürecine de kendi reddini verir (`proven_window_only`); iki ret karışmaz.
+  - Kapı yeni bir yasak koymaz. Ajanın burada yapamadığı her işlem ya team soketinde de reddedilir, ya da ajan onu kendi yolundan yapar: ekip aracı ya da `ITEM:` satırları. Tabloda ajana açık olup ikisi de olmayanları hub henüz hiçbir soketten cevaplamaz (`tree.rs` ve `agent_tree.rs` tablo testleri, tablonun her satırı için).
+  - Ajan hub'ı durduramaz: `hub.stop` tabloda yok, ajanın sürecine reddedilir.
+  - Bağlantının kendi işlemleri (`whoami`, `hub.status`, `hub.metrics`, olay ve sohbet abonelikleri) tabloda okuma işlemidir, ajanın sürecine de açıktır. hello, auth ve ping işlem değil, protokolün kendisidir; kapıya girmez.
+  - `agents.treeCheck`'i kapatmak gevşetmedir, yalnız kanıtlı pencere yapar. Kapalıyken davranış kontrolden önceki gibidir: yalnız bağlantının rolü belirler, terminal proje yapamaz (`project_create_ui_only`). `hub.metrics`'te `treeCheck`, `whoami`'de `checked` yazar.
+  - Kapı zincir yolunda da (`tree: chain`, `treeReason` dolu ya da macOS) zincirin cevabıyla çalışır.
+
+### Sahip kartı (98k3ly)
+
+Yalnız sahibin izin verdiği bir işi kanıtlı pencere dışından isteyen, işi hemen yaptıramaz; sahibe kanıtlı pencerede bir kart açılır (`hub/owner.rs`). Kart hub düzeyindedir, bir sohbete bağlı değildir. Bugün MCP sunucularının değişiklikleri kullanır; §3c'deki terminalden gevşetme ve z0a793'teki CLI'dan madde kararları da aynı kartı kullanacak.
+
+- **Kartlı işler:** `mcpServers.add`, `mcpServers.edit`, `mcpServers.set`, `mcpServers.remove`, `chat.mcpSet`. İzinleri `mcpServers`'tır (ajanlara hiç verilmez). Kanıtlı pencere bunları eskisi gibi hemen yapar.
+- **Kim kart açar:**
+  - Kullanıcının terminali: hub soketinde `cli` rolü, süreci kullanıcının ve `agents.treeCheck` açık.
+  - `mcpServers` izni olan dış MCP istemcisi. İzin varsayılan kapalıdır. Açmak `mcpClients.update` ile olur, o da yalnız kanıtlı pencerenin işidir. İzinli istemci yine kart alır.
+- **Kim açamaz:**
+  - Ajanın süreci ya da süreci belirlenemeyen bağlantı: `agent_tree` / `origin_unknown`, kart açılmaz. Ajan sahibe kart yağdırıp onay koparamaz. Bu işlemler kartlı olduğundan ajanın sürecine artık `proven_window_only` değil, ajan reddi gider.
+  - Kanıtsız pencere ve `agents.treeCheck` kapalıyken CLI: `proven_window_only`. Kontrol kapalıyken CLI'ın ajanın olup olmadığı bilinmez, bu yüzden kart da açılmaz.
+- **Kartta yazanlar:** kim istedi (`by: {kind: terminal}` ya da `{kind: client, name}`), işlem ve ne yapacağı (`what`): anahtarlar, adlar ve anahtar gibi görünen yeri gizlenmiş hedef. Değer hiçbir zaman yazmaz. Kart yalnız kanıtlı pencereye gider (`owner.card` olayı, `owner.cards`).
+- **Cevap:** kartı yalnız kanıtlı pencere cevaplar (`owner.answer`). CLI, kanıtsız pencere ve dış istemci `proven_window_only` alır.
+  - Kart açıldıktan sonraki ilk 1 saniyede gelen onay sayılmaz (`owner_card_not_armed`), kart açık kalır. `owner.card` kartın onaylanabilir olduğunu `armed` ile söyler; pencere düğmeyi o zaman açar. Başka bir şeye gelen tıklama kartı onaylamaz.
+  - Onaylanırsa iş istendiği gibi, o anki değerlerle yeniden denetlenip yapılır; isteyen cevabını alır.
+  - Ret `owner_card_rejected`. 2 dakika cevapsızlık `owner_card_expired`. Kanıtlı pencere açık değilse kart açılmaz, açıkken pencere giderse kart biter: `owner_card_no_window`. İsteyen terminal bağlantısını kapatırsa kart da gider.
+  - Pencere, terminali giden kartı "İsteyen gitti" diye gösterir (`state: gone`). Bir dış istemcinin gittiğini hub bilemez: istemcinin çağrıları takım işlemleridir ve bağlantısının bittiğini söyleyen bir işaret gelmez. Giden bir istemcinin kartı bu yüzden süresi dolana kadar normal görünür. İş, istemcinin çağrısı cevabını beklerken yapılır; o çağrı artık beklenmiyorsa onay bir şey değiştirmez.
+- **Tek kart:** her isteyenin (kullanıcının terminali bir isteyendir, her dış istemci ayrı bir isteyendir) aynı anda tek açık kartı olur. İkinci istek `owner_card_pending` alır.
+- **Düzenleme:** `mcpServers.edit` yalnız Faustian'da eklenmiş sunucuyu yerinde değiştirir. Verilen ayarlanır, verilmeyen kalır. Adı verilmeyen env ve header değeri eskisi olarak kalır (değerler hiç geri okunamaz). `unsetEnv` ve `unsetHeaders` adıyla siler.
+- **Okuma:** `mcpServers.list` ve `chat.mcp` dış istemciye `read` izniyle açıktır (`list_mcp_servers`, `list_chat_mcp_servers`). Ajana açık değildir. Satırlarda değer yoktur.
+- **CLI sözcükleri** (`faustian mcp list/add/edit/remove/enable/disable`, `faustian chat mcp`) CLI çekirdeğiyle (egt6g1) gelir. Bugünkü testler `cli` rolündeki bağlantıyla koşar.
+- **Testler:**
+  - `hub::owner` birim testleri: erken onay, 1 saniyede kurulma, tek kart, 2 dakika, pencerenin gitmesi; saat durdurularak.
+  - `mcp_servers.rs`: terminalin kartı, yalnız pencerenin cevabı, düzenleme ve pencerenin gitmesi.
+  - `mcp_clients.rs`: dış istemci izinle ve kartla değiştirir, okumada değer yok.
+  - `agent_tree.rs`: ajanın süreci `agent_tree` alır ve kart açılmaz; kontrol kapalıyken CLI `proven_window_only` alır.
 
 ## 4. Bilinen sınırlar (şimdilik çözülmüyor)
 
@@ -107,6 +161,22 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
 - **Başkasının yazabildiği klasöre kurulum:** Başkasının yazabildiği bir klasöre kurulmuş Faustian (örneğin GitHub koşucusundaki gibi 777 olan `/opt`) imzasız sayılır. Pencere kanıtı o zaman yalnız boru yoluyla çalışır. Bu kapalı kalma bilerek seçildi.
 - **Windows'ta iptal listesi yok:** Authenticode denetimi iptal listesine bakmaz (çevrimdışı çalışır). İptal edilmiş bir sertifikayla imzalanmış dosya da imzalı sayılır.
 - **Yeniden başlatmada yarış:** "Ajanları durdurup hub'ı yeniden başlat" hub'ı durdurduktan sonra hub'ı ilk başlatan kazanır. Hub'a bağlı başka bir istemci de hub'ını tutuyorsa (`keep_hub`, örneğin açık ikinci bir Faustian penceresi), yeni hub'ı o kendi K'sıyla başlatabilir. Bu pencere o zaman yine kanıtsız kalır ve bant yeniden görünür. Kanıtı ele geçiren yeni bir yol açılmaz: K yine yalnız hub'ı başlatan programda kalır.
+- **Yeniden açılan pencere ve terminaller (3d):** İmzasız ya da doğrulanamayan kurulumda yeniden açılan pencere açık terminallerini göremez; yol bant (yeniden başlatma terminalleri de kapatır).
+- **İkinci pencerede sekmeler (3d):** Uygulamanın bütün pencereleri tek hub bağlantısını paylaşır; onlarda sekme listesi eskisi gibi güncellenir. Ayrı bir süreçte açılmış kanıtsız pencere ise terminal listesini de, terminal olaylarını (sekme adları) da almaz. Çekmecesinde sekme yoktur, nedeni ve bant yolu yazar.
 - **Diske doğrudan yazmak:** Aynı kullanıcı ayar dosyalarını (limitler, onaylar) diskte doğrudan değiştirebilir. Bu koruma, ajanın hub'ın işlemleri yoluyla yapabildiklerine karşıdır. Diske yazmayı ajanın kendi izin sistemi ya da ayrı kullanıcı maddesi kapatır.
 - **Ajanın kendi oturum dosyası:** Bir MCP sunucusunun giriş sayfası adresi (`state` ve PKCE değeriyle) Faustian'da yalnız hub'ın belleğinde durur. Ama ajan aracının kendi transkripti, örneğin Claude Code'un oturum dosyası, Faustian'ın değildir; adres orada kalabilir.
+- **Ajanın süreç ağacı, Linux (o29j8t):** Hub her bağlantının sürecine bakıp onun kullanıcının mı, bir ajanın mı olduğunu söyler (`hub.metrics`: `origin`, `agentOf`). Bunun iki bilinen sınırı var:
+  - **cgroup yolu (`tree: cgroup`):** Hub'ın cgroup'u ve altındaki `agent-<n>` grupları kullanıcıya devredilmiştir. Bu yüzden ajan bilerek kendi pid'ini kardeş bir grubun `cgroup.procs` dosyasına (örneğin hub'ın `hub` yaprağına) yazarak oradan çıkabilir. Dışarıdaki bir başlatıcıdan süreç istemek de (`systemd-run --user`, zaten açık bir tmux sunucusu) onu ajanın grubu dışında doğurur. "Diske doğrudan yazmak" ile aynı sınıftadır: hub'ın işlemleri yoluyla değil, ajanın kendi yetkisiyle yapılır.
+  - **Zincir yolu (`tree: chain`, cgroup alınamadığında; neden `treeReason`'da):** Süreç atası üzerinden ajana bağlanır. Atası bitip init'e kalan süreç, ajanın süreç grubunda ya da hub'ın oturumunda kaldığı sürece yine ajanındır. Hem kendi oturumunu açıp (`setsid`) hem de atasından ayrılan süreç kullanıcı görünür.
+- **Ajanın süreç ağacı, Windows (o29j8t):** Her ajan kendi Job nesnesinde başlar: askıda yaratılır, Job'a konur, sonra çalışır. Job ayrılmaya izin vermez (`CREATE_BREAKAWAY_FROM_JOB` reddedilir). Konsoldan ayrılan (`DETACHED_PROCESS`) ya da atası biten süreç Job'da kalır. Hub kendisi bir Job içindeyse (konsol, CI) ajanların Job'ları onun altında iç içe durur; dış Job ayrılmaya izin verse de ajanınki vermez. Ajan yalnız kendi üç boru ucunu miras alır (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`); hub'ın başka handle'ı ona geçmez. Bilinen sınırlar:
+  - **Job yolu (`tree: job`):** Süreci ajanın ağacının dışında yaratan bir aracı (Görev Zamanlayıcı, WMI `Win32_Process.Create`, COM ile açık bir Explorer) Job'a girmeyen bir süreç doğurur. Linux'taki `systemd-run --user` ile aynı sınıftadır.
+  - **Zincir yolu (`tree: chain`, Job kurulamadığında `job`, sistem ajanı Job'a koymadığında `nested`):** Windows'un tuttuğu ata üzerinden. Süreç grubu ve oturum yok: atası biten süreç kullanıcı görünür. Pid'i yeniden kullanılmış bir "ata" (çocuktan sonra başlamış) ata sayılmaz.
+- **Ajanın süreç ağacı, macOS (o29j8t):** macOS'ta bir kullanıcı programının kalıcı olarak konabileceği bir süreç kabı yok; yol zincirdir (`tree: chain`, `treeReason` boş). Süreç, atası üzerinden hub'a kadar yürünür (`proc_pidinfo`, oturum `getsid` ile). Ajan pid'i ve başlangıç zamanıyla tanınır, yeniden kullanılmış bir pid o ajan sayılmaz. Doğrudan çocuk, kendi oturumunu açan ama atası duran süreç ve atası bitip launchd'ye kalan ama ajanın süreç grubunda ya da hub'ın oturumunda duran süreç ajanındır. Bilinen sınırlar:
+  - **setsid ve ebeveynini bırakma:** Hem kendi oturumunu açıp (`setsid`) hem de atası biten süreç launchd'nin altında hiçbir ize sahip olmaz: kullanıcı görünür. `agent_tree` testi bunu açıkça gösterir (`tree-setsid`).
+  - **Dış aracı:** Süreci ajanın ağacının dışında doğuran bir aracı (`launchctl`/launchd işi, `open` ile açılan bir uygulama, zaten açık bir tmux sunucusu) kullanıcı görünen bir süreç doğurur. Linux ve Windows'taki aracılarla aynı sınıftadır.
+- **Ajanın süreç ağacı kapısını aşan yollar (o29j8t):** Yukarıdaki sınırların her biri kapıyı da aşar. Ağaçtan çıkan süreç kullanıcı görünür ve kullanıcının terminalinin kuralını alır. Kanıtlı pencerenin işlerini alamaz: izin vermek, madde kararları, gevşetmek ve `agents.treeCheck`'i kapatmak yine kapalıdır.
+  - **macOS:** `setsid` ile kendi oturumunu açıp atasından ayrılan süreç (örneğin `setsid sh -c 'faustian …' &` ve çıkış). Yol hep zincir olduğu için bu macOS'ta her zaman açıktır. Daha güçlü yol, macOS'un "sorumlu süreç" bilgisidir (`responsibility_get_pid_responsible_for_pid`). Özel bir API olduğu için kullanılmadı.
+  - **Linux:** Zincir yolunda aynı `setsid` + ayrılma. cgroup yolunda kardeş bir cgroup'un `cgroup.procs`'una yazma.
+  - **Windows:** Zincir yolunda atası biten süreç.
+  - **Hepsinde:** Ağacın dışında süreç doğuran aracılar (`systemd-run --user`, `launchctl`/launchd işi, `open`, Görev Zamanlayıcı, WMI, açık bir tmux sunucusu).
 - Bunlar da ayrı bir maddeye girer: AppContainer ya da ayrı kullanıcı.

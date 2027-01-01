@@ -34,7 +34,8 @@
 //! - **Elsewhere**: every process is "cannot verify" and the hub counts as unsigned, so no key
 //!   is given this way and a piped key is kept as before.
 //!
-//! [`Fixed`] stands in for them in tests.
+//! [`Fixed`] stands in for them in tests; [`SameExe`] (TEST ONLY, feature `test-verifier`) stands
+//! in for them in a test build of the app, which is never signed.
 
 use std::collections::BTreeSet;
 
@@ -285,6 +286,12 @@ pub mod authenticode {
             }
             Ok(())
         }
+    }
+
+    /// The executable process `pid` runs (TEST ONLY: [`super::SameExe`]).
+    #[cfg(feature = "test-verifier")]
+    pub(crate) fn image_of(pid: u32) -> Result<PathBuf, String> {
+        Process::open(pid)?.image()
     }
 
     /// Which file `path` is (see [`FileId`]), signed or not.
@@ -642,6 +649,101 @@ impl Verifier for Fixed {
 
     fn signed(&self) -> bool {
         self.signed
+    }
+}
+
+/// TEST ONLY (feature `test-verifier`, never in a shipped build): a process is the app when it
+/// runs the hub's own executable file, signed or not. It is [`Real`]'s "the same file" without
+/// the signature, for a test build of the app, which has none: a window the app opens again while
+/// its hub runs on is given a fresh key as a signed install's would be (plan/19-pencere-kaniti-tr.md
+/// §2). The file is compared as the system knows it (Unix: device and inode; Windows: volume and
+/// file index), not by its name.
+#[cfg(feature = "test-verifier")]
+#[derive(Debug, Clone)]
+pub struct SameExe {
+    pub exe: std::path::PathBuf,
+}
+
+#[cfg(feature = "test-verifier")]
+impl SameExe {
+    /// This process's own executable.
+    pub fn of_self() -> Result<SameExe, String> {
+        let exe = std::env::current_exe().map_err(|e| format!("this hub's executable: {e}"))?;
+        Ok(SameExe { exe })
+    }
+}
+
+#[cfg(feature = "test-verifier")]
+impl Verifier for SameExe {
+    fn genuine(&self, pid: u32) -> Verdict {
+        let ours = same_exe::file_at(&self.exe)?;
+        if same_exe::file_of_process(pid)? == ours {
+            Ok(())
+        } else {
+            Err(format!("process {pid} does not run {}", self.exe.display()))
+        }
+    }
+
+    fn signed(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(feature = "test-verifier")]
+mod same_exe {
+    use std::path::Path;
+
+    /// Which file `path` is.
+    #[cfg(unix)]
+    pub fn file_at(path: &Path) -> Result<(u64, u64), String> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok((m.dev(), m.ino()))
+    }
+
+    #[cfg(windows)]
+    pub fn file_at(path: &Path) -> Result<(u32, u64), String> {
+        super::authenticode::file_of(path)
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn file_at(path: &Path) -> Result<(u64, u64), String> {
+        Err(format!("{}: {}", path.display(), super::CANNOT_VERIFY))
+    }
+
+    /// Which file process `pid` runs.
+    #[cfg(target_os = "linux")]
+    pub fn file_of_process(pid: u32) -> Result<(u64, u64), String> {
+        file_at(Path::new(&format!("/proc/{pid}/exe")))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn file_of_process(pid: u32) -> Result<(u64, u64), String> {
+        let pid = libc::c_int::try_from(pid).map_err(|_| format!("process {pid}: no such pid"))?;
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: `buf` holds as many bytes as it says.
+        let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        if n <= 0 {
+            return Err(format!(
+                "process {pid}'s executable: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        buf.truncate(n as usize);
+        let path = std::path::PathBuf::from(
+            <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(buf),
+        );
+        file_at(&path)
+    }
+
+    #[cfg(windows)]
+    pub fn file_of_process(pid: u32) -> Result<(u32, u64), String> {
+        file_at(&super::authenticode::image_of(pid)?)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    pub fn file_of_process(pid: u32) -> Result<(u64, u64), String> {
+        Err(format!("process {pid}: {}", super::CANNOT_VERIFY))
     }
 }
 
@@ -1114,6 +1216,33 @@ mod tests {
         assert!(as_u.is_err(), "{as_u:?}");
         assert!(this_test.is_err(), "{this_test:?}");
         assert!(ended.is_err(), "a process that has ended: {ended:?}");
+    }
+
+    /// The test-build stand-in takes a process that runs the hub's own file (here, this test
+    /// binary) and no other (here, the system's shell or `cmd.exe`).
+    #[cfg(all(feature = "test-verifier", any(unix, windows)))]
+    #[test]
+    fn a_test_build_takes_a_process_of_the_hubs_own_file_alone() {
+        let v = SameExe::of_self().unwrap();
+        assert_eq!(v.genuine(std::process::id()), Ok(()));
+        assert!(!v.signed());
+        #[cfg(unix)]
+        let mut other = std::process::Command::new("/bin/sh")
+            .args(["-c", "read x"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        #[cfg(windows)]
+        let mut other = std::process::Command::new("cmd.exe")
+            .args(["/c", "pause"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let r = v.genuine(other.id());
+        drop(other.stdin.take());
+        let _ = other.wait();
+        assert!(r.is_err(), "{r:?}");
     }
 
     #[test]

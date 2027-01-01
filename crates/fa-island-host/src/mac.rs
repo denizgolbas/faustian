@@ -226,6 +226,12 @@ impl Island {
         locked(&self.watch).gave_up()
     }
 
+    /// Whether a page was given up only because its island thread was left (Windows): never
+    /// on macOS, where only a page that did not start is.
+    pub fn left_behind(&self) -> bool {
+        false
+    }
+
     /// TEST ONLY: what the engine's drag handler does when `paths` are dropped at `x`, `y`
     /// of the page, without a mouse. True when the island took the drop (it takes file drops
     /// and `paths` is not empty); the engine's own delivery of a real drag is not part of it.
@@ -329,6 +335,15 @@ impl Island {
     /// Loads another URL of the island's origin (the navigation rule still applies).
     pub fn load(&self, url: &str) -> bool {
         self.webview.load_url(url).is_ok()
+    }
+
+    /// The page's `clip.readFiles` refused at once ([`crate::no_clipboard_read`]): WKWebView
+    /// gives the page the pasted picture itself, so the host reads no clipboard for it.
+    pub fn pasted_image(
+        &self,
+        done: impl FnOnce(Result<Option<Vec<u8>>, &'static str>) + Send + 'static,
+    ) {
+        crate::no_clipboard_read(done);
     }
 
     /// WKWebView's picture of the page as it is drawn now, as PNG bytes, handed to `done` on

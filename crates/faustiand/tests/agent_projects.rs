@@ -6,6 +6,7 @@
 //! it makes names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent
 //! and its chat in the goal's log. The app hears of it (`projects.created`, v2's `projectByAgent`);
 //! no agent does, and a project the user makes says nothing.
+mod guard;
 mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -17,7 +18,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -26,6 +27,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 fn opts(root: &Root, home: &Path, role: Role) -> HubOpts {

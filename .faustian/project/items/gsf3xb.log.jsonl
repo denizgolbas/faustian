@@ -1,0 +1,5 @@
+{"at": "2026-12-31T13:30:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2027-01-01T11:45:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "todo → running (yeni retrocket yazarı, 3a16d11a)"}
+{"at": "2027-01-01T12:30:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "Karar: review.submit lines::OPS'a (v3'te lines.rs submit ile var); item.claim ve item.attach tablodan V3_DROPS gerekçesiyle çıkar (v2'de çağıran yok, ajan aracı hiç yazılmamış; özet ITEM: done, PR bağlantısı item.edit pr); jobs.get ve runs.wait ffpya0'a, agent_tree.rs'te açık liste."}
+{"at": "2027-01-01T16:35:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "PR #1292 birleşti (932577e6), baş 298acaf8. review.submit lines::OPS'ta; item.claim ve item.attach tablodan çıktı (V3_DROPS, gerekçeli); jobs.get ve runs.wait ffpya0'ı bekliyor. tree.rs ve roundtrip.rs testleri önce kırmızıydı."}
+{"at": "2027-01-01T16:35:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "running → done"}

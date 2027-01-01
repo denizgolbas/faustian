@@ -419,31 +419,37 @@ jobs:
           key: faustian-app-ime-windows
           save-if: ${{ github.ref == 'refs/heads/v3' }}
           cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
-      - name: build the test
-        run: cargo test --locked -p faustian-app --all-features --test ime --no-run
+      - name: build the test, and GPUI's text field alone in a window (the "gpui" place)
+        run: |
+          cargo test --locked -p faustian-app --all-features --test ime --no-run
+          # gpui/test-support: s11-ime's library has the harness's FieldSink (a VisualTestContext),
+          # built with the dev-dependencies only; a plain `cargo build` of the bin leaves it out.
+          cargo build --locked -p s11-ime --features gpui/test-support --bin faustian-ime-field
       - name: the key plans
         run: cargo test --locked -p faustian-app --all-features --test ime
       - name: the input methods (this runner's user only)
         shell: pwsh
         run: ci/ime/setup-windows.ps1 out
-      - name: the matrix (TSF, a RichEdit control, the app's islands)
+      - name: the matrix (TSF, a RichEdit control, the app's islands, GPUI's field)
         env:
           FAUSTIAN_TEST_MAY_ACTIVATE: "1"
           FAUSTIAN_TEST_IME: "1"
           # A Windows path: the test writes it, not bash.
           FAUSTIAN_IME_OUT: ${{ github.workspace }}\out\matrix.json
+          FAUSTIAN_IME_FIELD_BIN: ${{ github.workspace }}\target\debug\faustian-ime-field.exe
         run: |
           cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact \
             real_input_methods_type_into_both_islands_as_into_a_rich_edit 2>&1 | tee out/ime.txt
           exit "${PIPESTATUS[0]}"
       # After the matrix, never beside it: both drive the one keyboard.
-      - name: the clipboard cells (Win32's clipboard, a RichEdit control, the app's islands)
+      - name: the clipboard cells (Win32's clipboard, a RichEdit control, the app's islands, GPUI's field)
         if: ${{ !cancelled() }}
         env:
           FAUSTIAN_TEST_MAY_ACTIVATE: "1"
           FAUSTIAN_TEST_IME: "1"
           # A Windows path: the test writes it, not bash.
           FAUSTIAN_CLIP_OUT: ${{ github.workspace }}\out\clip.json
+          FAUSTIAN_IME_FIELD_BIN: ${{ github.workspace }}\target\debug\faustian-ime-field.exe
         run: |
           mkdir -p out
           cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact \

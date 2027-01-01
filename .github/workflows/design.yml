@@ -11,6 +11,7 @@ name: design
 #   güncelliği denetlenir. Bileşen kataloğu (design/catalogue, katalog ekranı): her bileşenin altı durumu (varsayılan, üzerinde,
 #   basılı, odakta, devre dışı, hata) iki temada, sıcak koyuda, TR ve EN'de çizilir; eksik durum, ayırt edilemeyen durum, rol/ad,
 #   odak halkası ve test_id (design/components.md) kırmızı verir. selftest bunların bilerek bozulmuş örneklerini de koşturur.
+# 16a8m4: design/shots'taki görüntülerin güncelliği ayrı bir iş akışında, macOS'ta denetlenir (design-shots.yml).
 # Görünmez Chromium (Playwright headless shell); pencere açılmaz.
 on:
   push:

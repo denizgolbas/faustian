@@ -124,6 +124,21 @@
       },
       "required": ["chat"]
     },
+    "OwnerCard": {
+      "description": "event owner.card (events.subscribe): an owner card opened, may be allowed now (armed, a second after it opened), or ended (98k3ly, plan/19 §3 \"Sahip kartı\"). The card as owner.cards gives it, and its state; never a key's value. Sent to the proven window only: no agent, no CLI and no other client learns of a card.",
+      "type": "object",
+      "x-event": "owner.card",
+      "properties": {
+        "card": {"type": "string"},
+        "state": {"type": "string", "enum": ["open", "armed", "allowed", "rejected", "expired", "gone"], "description": "gone: its asker went, or the proven window did."},
+        "op": {"type": "string"},
+        "by": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["terminal", "client"]}, "name": {"type": "string"}}, "required": ["kind"]},
+        "what": {"type": "object", "properties": {}},
+        "openedMs": {"type": "number"},
+        "expiresMs": {"type": "number"}
+      },
+      "required": ["card", "state", "op", "by", "what", "openedMs", "expiresMs"]
+    },
     "TermList": {
       "description": "event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename, to a name it did not have), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.",
       "type": "object",
@@ -175,6 +190,13 @@
         "key": { "type": "string", "maxLength": 64, "description": "64 lower-case hex characters." }
       },
       "required": ["key"]
+    },
+    "UiFree": {
+      "description": "event ui.free (ehv13x): the proven window's place is free again, the moment its connection stopped reading. To windows (role ui) only, proven or not; no data. A window let in unproven while the place was taken may connect again, once for each ui.free. Hearing it seats no one: the window that connects next is seated only by a right auth.ui or the hub's verifier (ui.key), and only while the place is still free (plan/19-pencere-kaniti-tr.md).",
+      "type": "object",
+      "x-event": "ui.free",
+      "properties": {},
+      "additionalProperties": false
     }
   }
 }

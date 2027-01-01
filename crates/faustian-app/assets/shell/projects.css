@@ -61,6 +61,20 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-st.done { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
 .fa-st.halt { color: var(--wait); background: color-mix(in srgb, var(--wait) 14%, transparent); }
 .fa-st.err { color: var(--err); background: color-mix(in srgb, var(--err) 14%, transparent); }
+/* seocgl: how many of an item's sub-items are done (design/'s five blocks and words, never the
+   criteria's thin bar), beside a phase's name and in the line of an item with sub-items. */
+.fa-pj-prog { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; font-weight: 400; color: var(--tx2); white-space: nowrap; }
+.fa-pj-segs { display: inline-flex; gap: 2px; }
+.fa-pj-segs > i { width: 7px; height: 9px; border-radius: 2px; background: var(--bg4); box-shadow: inset 0 0 0 1px var(--line2); }
+.fa-pj-segs > i.on { background: var(--tx2); box-shadow: none; }
+.fa-pj-segs.ok > i.on { background: var(--ok); }
+.fa-pj-grp-in { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.fa-pj-grp-in > .ell { min-width: 0; }
+.fa-pj-sub > .fa-pj-prog { margin-left: 2px; }
+.fa-pj-sub:has(> .fa-pj-prog) { flex-wrap: wrap; row-gap: 2px; }
+/* 3ihw46: the chat of an item closed by itself when it was done; Sürdür opens it again. */
+.fa-pj-closed { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--tx2); white-space: nowrap; }
+.fa-pj-closed svg { margin: 0; }
 .fa-pj-acc { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tx2); }
 .fa-pj-acc .fa-bar { width: 44px; height: 4px; border-radius: 2px; background: var(--bg4); overflow: hidden; }
 .fa-pj-acc .fa-bar > i { display: block; height: 100%; border-radius: 2px; background: var(--tx3); }

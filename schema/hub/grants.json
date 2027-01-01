@@ -100,6 +100,12 @@
       "since": "v3",
       "agents": "never",
       "description": "The app itself: what only the window that draws the editor may say (its open buffers)."
+    },
+    {
+      "name": "mcpServers",
+      "since": "v3",
+      "agents": "never",
+      "description": "Change the MCP servers the agents are given (98k3ly): an MCP client outside Faustian that holds it asks the owner, each change an owner card in the window that started the hub. Off until the user turns it on there."
     }
   ]
 }

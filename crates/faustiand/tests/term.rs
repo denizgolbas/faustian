@@ -1,17 +1,22 @@
 //! `term.*`: a terminal lives in the hub. The app opens one, types in it and sees its output; the
 //! app goes away and comes back, and finds it again with a snapshot of its screen, or with the
-//! bytes it missed from its ring. Only the app's own connection (role `ui`) reaches terminals,
-//! and what is typed and printed in one never reaches the hub's log.
+//! bytes it missed from its ring. Only the hub's proven window (the app that started it,
+//! plan/19-pencere-kaniti-tr.md) reaches terminals, and what is typed and printed in one never
+//! reaches the hub's log.
 //!
 //! No real shell: each terminal runs this test binary again as a small probe program
 //! (`FT_PROBE=echo`, the `probe` test below) that answers each line it reads with `got:<line>`.
 
+mod guard;
+mod window;
+
 use base64::Engine;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
-use faustian_hub_life::liveness::{pid_alive, process_start};
+use faustian_hub_life::liveness::pid_alive;
 use faustian_hub_wire::encode::Rejoin;
-use faustian_link::auth;
+use faustian_link::auth::{self, UiKey};
 use faustian_link::transport::{BoxIo, Target};
 use faustian_link::{EventStream, LinkError, Resume, StreamItem, Subscription};
 use faustian_proto::{
@@ -108,6 +113,9 @@ fn probe() {
             }
             writeln!(out, "flooded").unwrap();
             out.flush().unwrap();
+            // Said in a file of its folder too: a test whose only window reads nothing yet
+            // knows it is out.
+            std::fs::write("flooded", b"").unwrap();
             continue;
         }
         println!("got:{line}");
@@ -115,7 +123,7 @@ fn probe() {
     std::process::exit(0);
 }
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -126,6 +134,11 @@ fn scratch() -> tempfile::TempDir {
     return tempfile::tempdir().unwrap();
 }
 
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
+}
+
 fn opts(root: &Root, role: Role) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), "faustian-app").may_start(true);
     o.link.role = role;
@@ -134,6 +147,14 @@ fn opts(root: &Root, role: Role) -> HubOpts {
             .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
+    o
+}
+
+/// The app's connection: the Faustian window, proven by `key` (only it reaches the hub's
+/// terminals, plan/19-pencere-kaniti-tr.md §3); a hub it starts gets `key` on its stdin.
+fn as_app(o: HubOpts, key: &UiKey) -> HubOpts {
+    let mut o = window::window(o, key);
+    o.starter.ui_key = Some(key.clone());
     o
 }
 
@@ -206,120 +227,6 @@ async fn output_until(events: &mut EventStream, mut text: String, want: &str) ->
     (text, seq)
 }
 
-/// Ends the hub of a test's own root should the test end without stopping it, as a failing test
-/// does: a running terminal keeps its hub, so the hub and its terminals would run on. Only the
-/// process that root's `hub.json` names, and only while it is that process (its start time).
-/// Asked to stop, the hub ends its terminals itself; if it has not ended in 10 s, the guard ends
-/// the hub's whole process tree, not only the hub: a terminal's program sits in its own session
-/// and one that ignores the hang-up outlives a killed hub.
-struct HubGuard(Root);
-
-impl Drop for HubGuard {
-    fn drop(&mut self) {
-        let Ok(Some(hub)) = faustian_hub_life::hub_json::read(&self.0.hub_json()) else {
-            return;
-        };
-        let ours = || {
-            pid_alive(hub.pid)
-                && hub
-                    .pid_start
-                    .is_none_or(|t| process_start(hub.pid) == Some(t))
-        };
-        if !ours() {
-            return;
-        }
-        end_process(hub.pid, false);
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while ours() {
-            if std::time::Instant::now() > deadline {
-                end_tree(hub.pid);
-                return;
-            }
-            // sleep-ok: polling another process's end in a drop, there is no event to wait on
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-}
-
-/// Ends process `pid` and every process under it, in an order that leaves none: on Unix the hub
-/// is stopped first (it starts no more and its children keep it as their parent), then its
-/// descendants and their process groups are killed, then the hub. Windows ends the hub at once,
-/// and its terminals' job objects (kill on close) end them with it.
-fn end_tree(pid: u32) {
-    #[cfg(unix)]
-    {
-        // SAFETY: signals to processes this test started; a stale pid gives ESRCH.
-        unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) };
-        for p in descendants(pid) {
-            // SAFETY: as above; a program in a terminal leads its own process group.
-            unsafe {
-                libc::killpg(p as libc::pid_t, libc::SIGKILL);
-                libc::kill(p as libc::pid_t, libc::SIGKILL);
-            }
-        }
-    }
-    end_process(pid, true);
-}
-
-/// Every process under `pid`, children before their own children (from `ps`).
-#[cfg(unix)]
-fn descendants(pid: u32) -> Vec<u32> {
-    let out = std::process::Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid="])
-        .output()
-        .expect("ps");
-    let pairs: Vec<(u32, u32)> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| {
-            let mut f = l.split_whitespace().map(|n| n.parse::<u32>().ok());
-            Some((f.next()??, f.next()??))
-        })
-        .collect();
-    let mut found = vec![pid];
-    let mut at = 0;
-    while at < found.len() {
-        let parent = found[at];
-        found.extend(
-            pairs
-                .iter()
-                .filter(|(_, pp)| *pp == parent)
-                .map(|(p, _)| *p),
-        );
-        at += 1;
-    }
-    found.remove(0);
-    found
-}
-
-/// Asks process `pid` to end (Unix: `SIGTERM`, or `SIGKILL` when `now`); Windows ends it at once,
-/// and its terminals' job objects end them with it.
-fn end_process(pid: u32, now: bool) {
-    #[cfg(unix)]
-    // SAFETY: a signal to a process this test started; a stale pid gives ESRCH.
-    unsafe {
-        libc::kill(
-            pid as libc::pid_t,
-            if now { libc::SIGKILL } else { libc::SIGTERM },
-        );
-    }
-    #[cfg(windows)]
-    {
-        let _ = now;
-        use windows_sys::Win32::Foundation::CloseHandle;
-        use windows_sys::Win32::System::Threading::{
-            OpenProcess, PROCESS_TERMINATE, TerminateProcess,
-        };
-        // SAFETY: the handle is checked and closed here.
-        unsafe {
-            let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
-            if !h.is_null() {
-                TerminateProcess(h, 1);
-                CloseHandle(h);
-            }
-        }
-    }
-}
-
 async fn stop(c: HubClient, root: &Root) {
     let pid = faustian_hub_life::hub_json::read(&root.hub_json())
         .unwrap()
@@ -342,12 +249,15 @@ async fn stop(c: HubClient, root: &Root) {
 async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
 
     // The app opens a terminal, types in it, sees the answer.
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
@@ -370,11 +280,48 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     let (_, seen_up_to) = output_until(&mut events, String::new(), "got:hello").await;
 
     // The app goes away; the terminal goes on in the hub.
+    let gone = app.welcome().client;
+    let watch = HubClient::connect(opts(&root, Role::Cli)).await.unwrap();
     app.close().await;
     drop(events);
     drop(app);
 
-    let back = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    // One proven window at a time: the place is free once the old one reads no more, and it
+    // leaves `hub.metrics` after that (hub-wire `server.rs`). A window that came sooner would be
+    // let in unproven, and refused `proven_window_only`.
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            last = watch.call_raw("hub.metrics", json!({})).await.unwrap();
+            if !last["clients"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == gone.as_str())
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the app's connection {gone} is still in {last}"));
+    let back = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
+    // Asked on its own connection, as the app asks it: the hub answers it only once it is let in.
+    let metrics = back.call_raw("hub.metrics", json!({})).await.unwrap();
+    let mine = back.welcome().client;
+    assert!(
+        metrics["clients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == mine.as_str() && r["provenUi"] == true),
+        "the app is back, proven: {metrics}"
+    );
+    watch.close().await;
     let list = back.call_raw("term.list", json!({})).await.unwrap();
     let row = &list["terms"][0];
     assert_eq!(row["term"], term.as_str());
@@ -428,7 +375,7 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
             "{name:?} of {exe:?}"
         );
         serde_json::from_value::<faustian_proto::generated::types::TermInfo>(row.clone()).unwrap();
-        end_process(child, true);
+        guard::end_process(child, true);
         output_until(&mut events, String::new(), "back").await;
         let list = back.call_raw("term.list", json!({})).await.unwrap();
         assert_eq!(list["terms"][0]["busy"], false, "{list}");
@@ -464,26 +411,39 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     stop(back, &root).await;
 }
 
+/// Only the window that started the hub reaches its terminals (plan/19-pencere-kaniti-tr.md
+/// §3): a client, the CLI, an agent's MCP connection and another window are refused every
+/// `term.*` (`proven_window_only`), and no agent has a tool for one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_app_reaches_terminals() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    for role in [Role::Client, Role::Cli, Role::Mcp] {
-        let c = HubClient::connect(opts(&root, role)).await.unwrap();
+    // `Role::Ui` here has no window key: a window that did not start the hub (plan/19 §3).
+    for role in [Role::Client, Role::Cli, Role::Mcp, Role::Ui] {
+        // The first starts the hub: it gives the app's key to it, and proves nothing itself.
+        let mut o = opts(&root, role);
+        o.starter.ui_key = Some(key.clone());
+        let c = HubClient::connect(o).await.unwrap();
         for (op, args) in [
             ("term.open", open_args(&home)),
             ("term.list", json!({})),
+            ("term.subscribe", json!({"term": "t1"})),
             ("term.input", json!({"term": "t1", "data": "x"})),
+            ("term.resize", json!({"term": "t1", "cols": 80, "rows": 24})),
+            ("term.close", json!({"term": "t1"})),
             ("term.rerun", json!({"term": "t1"})),
             ("term.rename", json!({"term": "t1", "title": "x"})),
         ] {
             match c.call_raw(op, args).await {
-                Err(LinkError::Hub { code, .. }) => {
-                    assert_eq!(code, Some(ErrorCode::Refused), "{op} as {role:?}")
-                }
+                Err(LinkError::Hub { code, detail, .. }) => assert_eq!(
+                    (code, detail.map(|d| d["code"].clone())),
+                    (Some(ErrorCode::Refused), Some(json!("proven_window_only"))),
+                    "{op} as {role:?}"
+                ),
                 other => panic!("{op} as {role:?}: {other:?}"),
             }
         }
@@ -494,7 +454,9 @@ async fn only_the_app_reaches_terminals() {
         assert!(!op.agents && op.tool.is_none(), "{}", op.name);
         assert_eq!(op.grant, "ui", "{}", op.name);
     }
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     assert_eq!(
         app.call_raw("term.list", json!({})).await.unwrap()["terms"],
         json!([])
@@ -506,12 +468,15 @@ async fn only_the_app_reaches_terminals() {
 async fn what_a_terminal_shows_never_reaches_the_hub_log() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let marker = format!("fpbz85-typed-{}", std::process::id());
 
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let (_, mut events) = app.subscribe(subscription(&term, Some(0))).await.unwrap();
@@ -547,12 +512,13 @@ async fn what_a_terminal_shows_never_reaches_the_hub_log() {
 async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut o = opts(&root, Role::Ui);
     o.link.framing = faustian_proto::Framing::Framed;
-    let app = HubClient::connect(o).await.unwrap();
+    let app = HubClient::connect(as_app(o, &key)).await.unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let (first, mut events) = app.subscribe(subscription(&term, Some(0))).await.unwrap();
@@ -589,7 +555,8 @@ async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
 async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut o = HubOpts::new(root.clone(), "faustian-app").may_start(true);
@@ -601,7 +568,7 @@ async fn a_running_terminal_keeps_the_hub_until_it_ends() {
             .arg("300")
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
-    let app = HubClient::connect(o).await.unwrap();
+    let app = HubClient::connect(as_app(o, &key)).await.unwrap();
     let hub_pid = faustian_hub_life::hub_json::read(&root.hub_json())
         .unwrap()
         .expect("hub.json")
@@ -627,7 +594,7 @@ async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     // The app comes back (without starting a hub) and closes the terminal, then goes.
     let mut o = HubOpts::new(root.clone(), "faustian-app");
     o.link.role = Role::Ui;
-    let back = HubClient::connect(o).await.unwrap();
+    let back = HubClient::connect(as_app(o, &key)).await.unwrap();
     assert_eq!(
         back.call_raw("term.list", json!({})).await.unwrap()["terms"][0]["term"],
         term.as_str()
@@ -676,28 +643,38 @@ async fn next_list(events: &mut EventStream) -> Vec<(String, String, bool)> {
 }
 
 /// `term.rename` gives a tab another name, without the spaces around it: `term.list` has it
-/// from then on (a window opened again shows it), with what the terminal runs still by the
+/// from then on, with what the terminal runs still by the
 /// program's file name (`command`), and `term.rerun` keeps it; an empty name gives
 /// back the one it was opened with. A line break or another control character is refused, as an
-/// unknown terminal is. Every window of the app hears of each change (`term.list` on
-/// events.subscribe: opened, renamed, ended, started again, closed), and only of a change: the
-/// same name again, or an empty one on a tab with its starting name, sends none (the event that
-/// comes next is the next change's). A connection that is not the app's, subscribed to every
-/// event, hears of none.
+/// unknown terminal is. The proven window (the app's windows share its one connection) hears of
+/// each change (`term.list` on events.subscribe: opened, renamed, ended, started again, closed),
+/// and only of a change: the same name again, or an empty one on a tab with its starting name,
+/// sends none (the event that comes next is the next change's). A window that did not start the
+/// hub neither hears of them nor reaches them (`proven_window_only`, plan/19 3d), and a
+/// connection that is not the app's, subscribed to every event, hears of none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
+    // Another window of the app: it neither hears of the terminals nor reaches them (it did not
+    // start the hub).
     let window = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
     let outsider = HubClient::connect(opts(&root, Role::Client)).await.unwrap();
     let mut only = Map::new();
     only.insert("kinds".into(), json!(["term.list"]));
-    let (_, mut lists) = window.subscribe(Subscription::events(only)).await.unwrap();
+    let (_, mut lists) = app.subscribe(Subscription::events(only)).await.unwrap();
     let (_, mut all) = outsider
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+    let (_, mut second) = window
         .subscribe(Subscription::events(Map::new()))
         .await
         .unwrap();
@@ -722,15 +699,19 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
         row("derleme 1", false),
         "renamed"
     );
-    // A window opened again has it.
-    let again = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
-    let list = again.call_raw("term.list", json!({})).await.unwrap();
+    // The app's list has it; the other window's reaches none (plan/19-pencere-kaniti-tr.md §3).
+    match window.call_raw("term.list", json!({})).await {
+        Err(LinkError::Hub {
+            detail: Some(d), ..
+        }) => assert_eq!(d["code"], "proven_window_only"),
+        other => panic!("another window listed the terminals: {other:?}"),
+    }
+    let list = app.call_raw("term.list", json!({})).await.unwrap();
     assert_eq!(list["terms"][0]["title"], "derleme 1", "{list}");
     // What it runs is still said by the program's file name, not the tab's: no folder.
     let exe = std::env::current_exe().unwrap();
     let file = exe.file_name().unwrap().to_string_lossy().into_owned();
     assert_eq!(list["terms"][0]["command"], file.as_str(), "{list}");
-    again.close().await;
 
     let code = |r: Result<Value, LinkError>| match r {
         Err(LinkError::Hub { code, .. }) => code,
@@ -808,19 +789,24 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
         "closed, the starting name again having sent nothing"
     );
 
-    // The outsider heard of none of it: every event went to every subscriber at once, the
-    // window has had its last, so the outsider's would have come by now.
-    let heard = tokio::time::timeout(Duration::from_millis(500), async {
-        loop {
-            match all.next().await {
-                Some(StreamItem::Event(ev)) if ev.event.starts_with("term.") => return ev,
-                Some(_) => {}
-                None => std::future::pending::<()>().await,
+    // The outsider and the other window heard of none of it: every event went to every
+    // subscriber at once, the proven window has had its last, so theirs would have come by now.
+    for (who, events) in [("the outsider", &mut all), ("another window", &mut second)] {
+        let heard = tokio::time::timeout(Duration::from_millis(500), async {
+            loop {
+                match events.next().await {
+                    Some(StreamItem::Event(ev)) if ev.event.starts_with("term.") => return ev,
+                    Some(_) => {}
+                    None => std::future::pending::<()>().await,
+                }
             }
-        }
-    })
-    .await;
-    assert!(heard.is_err(), "not the app's, yet told: {heard:?}");
+        })
+        .await;
+        assert!(
+            heard.is_err(),
+            "{who}, not the proven window, yet told: {heard:?}"
+        );
+    }
     outsider.close().await;
     window.close().await;
     stop(app, &root).await;
@@ -836,10 +822,13 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
 async fn a_terminal_opened_beside_another_shares_its_group() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let open = |beside: Option<&str>| {
         let mut args = open_args(&home);
         if let Some(b) = beside {
@@ -927,10 +916,13 @@ async fn a_terminal_opened_beside_another_shares_its_group() {
 async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let other = app.call_raw("term.open", open_args(&home)).await.unwrap()["term"]
@@ -1028,10 +1020,13 @@ async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
 async fn no_terminal_outlives_the_hub() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let mut args = open_args(&home);
     if cfg!(unix) {
         args["env"]["FT_PROBE"] = json!("stubborn");
@@ -1066,8 +1061,9 @@ struct Raw {
 }
 
 impl Raw {
-    /// Connected to the hub at `root` as the app (`ui`), signed with the root's cookie.
-    async fn open(root: &Root) -> Raw {
+    /// Connected to the hub at `root` as the app (`ui`), signed with the root's cookie and, with
+    /// `key`, proven by the window's key (the hub's proven window, when it has none yet).
+    async fn open(root: &Root, key: Option<&UiKey>) -> Raw {
         let io = Target::from(root.address()).dial().await.unwrap().io;
         let (r, w) = tokio::io::split(io);
         let mut raw = Raw {
@@ -1098,7 +1094,8 @@ impl Raw {
         let nonce = w.nonce.expect("a local hub asks for its cookie");
         let cookie = auth::read_cookie(&auth::cookie_path(root.path())).unwrap();
         let mac = auth::mac(&cookie, &nonce, name);
-        raw.send(&Msg::Auth(Auth { mac, ui: None })).await;
+        let ui = key.map(|k| auth::ui_mac(k, &nonce, name));
+        raw.send(&Msg::Auth(Auth { mac, ui })).await;
         raw
     }
 
@@ -1109,8 +1106,8 @@ impl Raw {
         self.w.flush().await.unwrap();
     }
 
-    /// The answer to a call.
-    async fn call(&mut self, id: u64, op: &str, args: Value) -> Value {
+    /// A call sent, its answer not waited for (read later among the events, which skip it).
+    async fn ask(&mut self, id: u64, op: &str, args: Value) {
         let Value::Object(args) = args else {
             panic!("{args}")
         };
@@ -1120,6 +1117,11 @@ impl Raw {
             args: Some(args),
         }))
         .await;
+    }
+
+    /// The answer to a call.
+    async fn call(&mut self, id: u64, op: &str, args: Value) -> Value {
+        self.ask(id, op, args).await;
         loop {
             match self.next().await.expect("the hub answers") {
                 Msg::Result(r) if r.id == id => {
@@ -1165,38 +1167,49 @@ impl Raw {
 /// HUB-33, end to end: an app that stops reading its connection while its terminal prints far
 /// more than it can take is not queued the flood. Once it reads again it gets what was sent
 /// before, then `term.gap` from where that ended with a snapshot of the screen, then the output
-/// after the snapshot, with no byte missing in between.
+/// after the snapshot, with no byte missing in between. The app here is the hub's proven window
+/// on one connection by hand: it opens, types and is the slow viewer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
-    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    // The slow viewer is the app's window: the hub's only proven connection (plan/19 §3), so it
+    // opens the terminal and types in it too. The CLI starts the hub with the window's key.
+    let mut o = opts(&root, Role::Cli);
+    o.starter.ui_key = Some(key.clone());
+    let cli = HubClient::connect(o).await.unwrap();
+    let mut slow = Raw::open(&root, Some(&key)).await;
+    let opened = slow.call(1, "term.open", open_args(&home)).await;
     let term = opened["term"].as_str().unwrap().to_string();
-    let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
-    output_until(&mut events, screen(&first), "ready").await;
-    drop(events);
-
-    let mut slow = Raw::open(&root).await;
-    let first = slow.call(1, "term.subscribe", json!({"term": term})).await;
+    let first = slow.call(2, "term.subscribe", json!({"term": term})).await;
     let sub = first["sub"].as_str().unwrap().to_string();
     let mut reached = first["seq"].as_u64().unwrap();
+    // The probe reads what is typed once it says it is ready.
+    let mut said = screen(&first);
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !said.contains("ready") {
+            let ev = slow.event(&sub).await;
+            assert_eq!(ev.event, "term.output", "{:?}", ev.data);
+            assert_eq!(ev.data["at"].as_u64(), Some(reached), "no byte missing");
+            let data = unb64(&ev.data["data"]);
+            reached += data.len() as u64;
+            said.push_str(&data);
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the probe is not ready; it said {said:?}"));
 
-    // 16 MB while the slow viewer reads nothing; the screen says when it is all out.
-    app.call_raw("term.input", json!({"term": term, "data": "flood 16\r"}))
-        .await
-        .unwrap();
+    // 16 MB while the slow viewer reads nothing; the probe says when it is all out.
+    slow.ask(3, "term.input", json!({"term": term, "data": "flood 16\r"}))
+        .await;
     let mut look = tokio::time::interval(Duration::from_millis(100));
     tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
+        while !home.join("flooded").exists() {
             look.tick().await;
-            let (now, _ev) = app.subscribe(subscription(&term, None)).await.unwrap();
-            if screen(&now).contains("flooded") {
-                break;
-            }
         }
     })
     .await
@@ -1240,9 +1253,8 @@ async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
     );
 
     // Then the output after the snapshot, from where it ends.
-    app.call_raw("term.input", json!({"term": term, "data": "after\r"}))
-        .await
-        .unwrap();
+    slow.ask(4, "term.input", json!({"term": term, "data": "after\r"}))
+        .await;
     let mut text = String::new();
     let mut next = at;
     tokio::time::timeout(Duration::from_secs(20), async {
@@ -1257,11 +1269,9 @@ async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
     })
     .await
     .unwrap_or_else(|_| panic!("no got:after in time; so far {text:?}"));
+    slow.call(5, "term.close", json!({"term": term})).await;
     drop(slow);
-    app.call_raw("term.close", json!({"term": term}))
-        .await
-        .unwrap();
-    stop(app, &root).await;
+    stop(cli, &root).await;
 }
 
 /// HUB-33: closing a terminal ends its program and everything it started, on every system: a
@@ -1271,10 +1281,13 @@ async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
 async fn closing_a_terminal_ends_every_process_it_started() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let pid = opened["pid"].as_u64().expect("a pid") as u32;
@@ -1328,12 +1341,15 @@ async fn closing_a_terminal_ends_every_process_it_started() {
 async fn a_failing_test_leaves_no_hub_and_no_terminal_running() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let failed = tokio::spawn(async move {
-        let _hub = HubGuard(root.clone());
-        let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+        let _hub = guard::HubGuard(root.clone());
+        let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+            .await
+            .unwrap();
         let mut args = open_args(&home);
         if cfg!(unix) {
             args["env"]["FT_PROBE"] = json!("stubborn");
@@ -1367,4 +1383,195 @@ async fn a_failing_test_leaves_no_hub_and_no_terminal_running() {
             pid_alive(program)
         )
     });
+}
+
+/// The agent terminal of `chat` in `term.list`, once `ok` holds for it.
+async fn agent_row(app: &HubClient, chat: &str, ok: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            last = app.call_raw("term.list", json!({})).await.unwrap();
+            let row = last["terms"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["purpose"] == "agent" && r["chat"] == chat)
+                .cloned();
+            if let Some(row) = row.filter(|r| ok(r)) {
+                return row;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no such agent terminal of {chat}; the list: {last}"))
+}
+
+/// m8yolw: an agent runs its commands itself (ACP `terminal: false`); its adapter says what they
+/// printed in its tool calls' `_meta` (as Claude's does to a client that asks for
+/// `terminal_output_delta`). The proven window sees them in the chat's agent terminal, under a
+/// `$` line each, a failed one's exit said; it is read-only; the chat's tool cards have the
+/// output too; the terminal ends with the agent and stays in the list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agents_commands_show_read_only_in_its_chats_terminal() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
+    let _hub = guard::HubGuard(root.clone());
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
+    let r = app
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "run-term"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+
+    // "sleep 30" began last and has not ended: the tab says it, and that it is busy with it.
+    // Busy from its first tool call on; the third one running means the first two are shown.
+    let row = agent_row(&app, &chat, |r| {
+        r["busy"] == true && r["program"] == "sleep"
+    })
+    .await;
+    assert_eq!(
+        (
+            &row["program"],
+            &row["command"],
+            row.get("pid"),
+            row.get("exit")
+        ),
+        (&json!("sleep"), &json!("sleep"), None, None),
+        "{row}"
+    );
+    let title = row["title"].as_str().unwrap();
+    assert!(title.ends_with(" · sleep 30"), "{title}");
+    let term = row["term"].as_str().unwrap().to_string();
+
+    let (first, _events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    let shown = screen(&first);
+    for line in ["$ pnpm test", "3 passed", "$ false", "boom", "[exit 1]"] {
+        assert!(
+            shown.lines().any(|l| l.trim_end() == line),
+            "{line:?} on its screen:\n{shown}"
+        );
+    }
+    assert!(
+        !shown.contains("[exit 0]"),
+        "a command that ended well: no line\n{shown}"
+    );
+
+    // Read-only: no input, no rerun; none is opened by hand.
+    for (op, args) in [
+        ("term.input", json!({"term": term, "data": "rm -rf ~\r"})),
+        ("term.rerun", json!({"term": term})),
+    ] {
+        match app.call_raw(op, args).await {
+            Err(LinkError::Hub { code, detail, .. }) => assert_eq!(
+                (code, detail.map(|d| d["code"].clone())),
+                (
+                    Some(ErrorCode::Refused),
+                    Some(json!("agent_term_read_only"))
+                ),
+                "{op}"
+            ),
+            other => panic!("{op}: {other:?}"),
+        }
+    }
+    let mut by_hand = open_args(&folder);
+    by_hand["purpose"] = json!("agent");
+    match app.call_raw("term.open", by_hand).await {
+        Err(LinkError::Hub { code, .. }) => assert_eq!(code, Some(ErrorCode::BadArgs)),
+        other => panic!("term.open purpose agent: {other:?}"),
+    }
+
+    // The chat's cards have what the commands printed, though it came in `_meta`.
+    let page = app
+        .call_raw("chat.page", json!({"chat": chat, "form": "full"}))
+        .await
+        .unwrap();
+    let outputs: Vec<(&str, &str)> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "tool")
+        .map(|i| (i["input"].as_str().unwrap(), i["output"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        outputs,
+        [
+            ("pnpm test", "3 passed\n"),
+            ("false", "boom\n"),
+            ("sleep 30", "")
+        ]
+    );
+
+    // A size is its screen's only: what the snapshot wraps at; it takes no input still.
+    app.call_raw("term.resize", json!({"term": term, "cols": 5, "rows": 30}))
+        .await
+        .unwrap();
+    let (first, _events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    let shown = screen(&first);
+    assert!(
+        shown.lines().any(|l| l == "$ fal") && shown.lines().all(|l| l.chars().count() <= 5),
+        "wrapped at 5:\n{shown}"
+    );
+    match app
+        .call_raw("term.input", json!({"term": term, "data": "x"}))
+        .await
+    {
+        Err(LinkError::Hub { detail, .. }) => {
+            assert_eq!(detail.unwrap()["code"], "agent_term_read_only")
+        }
+        other => panic!("term.input after a resize: {other:?}"),
+    }
+    let row = agent_row(&app, &chat, |_| true).await;
+    assert_eq!((row.get("pid"), &row["cols"]), (None, &json!(5)), "{row}");
+
+    // Closed, it goes; the chat's next command shows in a new one, empty before it.
+    app.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    let list = app.call_raw("term.list", json!({})).await.unwrap();
+    assert_eq!(list["terms"], json!([]), "{list}");
+    match app.subscribe(subscription(&term, None)).await {
+        Err(LinkError::Hub { code, .. }) => assert_eq!(code, Some(ErrorCode::NotFound)),
+        Err(other) => panic!("the closed one: {other:?}"),
+        Ok((first, _)) => panic!("the closed one is still there: {first}"),
+    }
+    app.call_raw("chat.send", json!({"chat": chat, "text": "run-term"}))
+        .await
+        .unwrap();
+    let again = agent_row(&app, &chat, |r| {
+        r["busy"] == true && r["program"] == "sleep"
+    })
+    .await;
+    let term_again = again["term"].as_str().unwrap().to_string();
+    assert_ne!(term_again, term, "a new one");
+    let (first, _events) = app
+        .subscribe(subscription(&term_again, None))
+        .await
+        .unwrap();
+    let shown = screen(&first);
+    assert_eq!(
+        shown
+            .lines()
+            .filter(|l| l.trim_end() == "$ pnpm test")
+            .count(),
+        1,
+        "only what came after:\n{shown}"
+    );
+
+    // Its agent ends: the terminal ends too, and stays in the list with its exit.
+    app.call_raw("chat.close", json!({"chat": chat, "stop": true}))
+        .await
+        .unwrap();
+    let row = agent_row(&app, &chat, |r| r.get("exit").is_some()).await;
+    assert_eq!(row.get("busy"), None, "{row}");
+    stop(app, &root).await;
 }

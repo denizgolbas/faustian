@@ -3,14 +3,14 @@ id: fpbz85
 parent: b02v7z
 order: "n"
 title: "faustian-term üretim: term.* işlemleri, ikili çerçeveler, geri kaydırma, anlık görüntü"
-status: running
+status: accepted
 flags: [p1, hub, ui, opus]
 blockedBy: [cdm56e, zzweap]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-27T14:17:38Z
-rev: 3
+updated: 2026-12-30T12:05:48Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto

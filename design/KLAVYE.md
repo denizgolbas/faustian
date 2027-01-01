@@ -121,10 +121,11 @@ Aynı tuş her ekranda aynı anlamı taşır: **⌘L = ajana ver** (seçim, adre
 | 14 Önizleme · tarayıcı | ⌘[ / ⌘] · ⌘R · ⌘⇧C · ⌥⌘I · ⌘L · ⌘T | Geri / ileri · yenile · öğe seç · konsol · adresi ajana ver · yeni sekme |
 | 15 Önizleme · telefon | ⌘← · ⌘⇧H · ⌘L · ⌥⌘L · ⌘R | Döndür · ana ekran · odaktaki cihazın görüntüsünü ajana ver · bütün cihazların görüntüsü · cihazları yenile |
 | 16 Terminal | ⌃\` · ⌃⇧\` · ⌘\\ | Çekmece aç/kapat · yeni terminal · böl (VS Code) |
-| 16 Terminal | ⌥⌘T · ⇧Esc · ⌘R · ⌘L | Ajan terminalini devral · çekmeceyi büyüt · yeniden çalıştır · hatayı ajana ver |
+| 16 Terminal | ⌥⌘T · ⇧Esc · ⌘R · ⌘L | Ajan terminalini devral (dazsx9'u bekliyor; o gelene kadar ekranda yok, ajan sekmesi salt okunur) · çekmeceyi büyüt · yeniden çalıştır · hatayı ajana ver |
 | 17 Komut paleti | ↑/↓ · ↵ · ⌘↵ · ⌥↵ · Tab · Esc | Gez · aç · iş olarak ver · bölmede aç · önizleme · kapat |
 | 19 Ayarlar | ⌘F · Esc · ⌘B | Ayarlarda ara · aramayı temizle · rayı gizle/göster |
 | 20 Bildirim merkezi | ⌥⌘U · Y · N · R · ⌘L · ⌘R · Esc | Aç/kapat · bir kez izin ver · reddet · cevap yaz · ajana ver · yeniden gönder · kapat (odak zile döner) |
+| 21 Sahip kartı | Esc · Tab | Odaktaki kartı reddet (bitmiş kartı kapat) · kartlar ve düğmeler arasında gez. Onayla'nın kısayolu yoktur; odak Reddet'te başlar |
 
 Paletteki kullanıcı görevleri ("Testleri çalıştır" gibi) varsayılan tuş almaz; kullanıcı `keymap.json` ile verir (VS Code'da ⌘⇧T "kapatılan editörü aç"tır, ona dokunulmaz).
 

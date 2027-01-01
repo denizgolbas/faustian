@@ -531,6 +531,17 @@ fn reviewed(p: &super::Project) -> bool {
     }
 }
 
+/// The ops of the table an agent does with its `ITEM:` lines ([`act`], and a reviewer's
+/// findings and verdict together, [`submit`]): its way to them, as it has no tool for them
+/// (o29j8t: the hub's socket refuses them to an agent's process).
+pub const OPS: [&str; 5] = [
+    "item.setStatus",
+    "item.requestReview",
+    "item.ask",
+    "item.flags",
+    "review.submit",
+];
+
 /// One line, done as the agent (v2's ops `item.setStatus`, `item.requestReview`, `item.ask`
 /// and `item.flags`, as their agent calls them).
 fn act(f: &Fresh, w: &agent::Who, a: &Action) -> Result<(), HubError> {

@@ -572,7 +572,9 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
             "projects.changed",
             "reach.changed",
             "projects.created",
-            "mcpServers.changed"
+            "mcpServers.changed",
+            "chat.mcpChanged",
+            "owner.card"
         ])
     );
     assert_eq!(c[0].tag, None, "a stream, not a reply");
@@ -7960,6 +7962,12 @@ fn the_settings_turn_add_and_remove_mcp_servers_and_no_value_is_kept() {
             json!({"op": "serversSet", "key": "faustian::a", "enabled": false}),
             Ask::ServersSet(json!({"key": "faustian::a", "enabled": false})),
         ),
+        // "Tüm sohbetler" or "Yalnız izin verdiklerim": on, and whether only the chats it is
+        // given to get it.
+        (
+            json!({"op": "serversSet", "key": "faustian::a", "enabled": true, "onlyChats": true}),
+            Ask::ServersSet(json!({"key": "faustian::a", "enabled": true, "onlyChats": true})),
+        ),
         (
             json!({"op": "serversSet", "key": "faustian::a", "sourceAccounts": true}),
             Ask::ServersSet(json!({"key": "faustian::a", "sourceAccounts": true})),
@@ -8476,4 +8484,343 @@ fn the_projects_view_takes_a_project_off_the_list_or_deletes_its_files() {
     assert_eq!((&pj["pick"], &pj["snap"]), (&Value::Null, &Value::Null));
     assert!(ids(&pj).is_empty());
     assert!(calls(&out).iter().any(|c| c.op == "project.list"));
+}
+
+/// The chat head's MCP panel (98k3ly, `assets/shell/mcp.js`): the shown chat's servers are read
+/// (`chat.mcp`) once it is shown, again when its state changes or the hub says they changed
+/// (`chat.mcpChanged`, `mcpServers.changed`), not otherwise; another chat's answer is dropped.
+/// A switch sends `chat.mcpSet` (one at a time) and the panel says what came of it: when it
+/// applies, or why the hub refused it, `mcp_no_reload` in the user's words. "Araçları yenile"
+/// sends `chat.mcpRefresh`.
+#[test]
+fn the_chats_mcp_panel_reads_its_servers_and_sends_a_choice() {
+    use fa_shell_pane::state::{Lang, chat_mcp_refusal_in};
+    let of = |out: &[Out], op: &str| -> Vec<Call> {
+        calls(out)
+            .into_iter()
+            .filter(|c| c.op == op)
+            .cloned()
+            .collect()
+    };
+    let answer = |pending: bool| {
+        json!({"chat": "hub:3", "agent": true, "reloads": true, "pending": pending,
+            "servers": [{"key": "builtin::faustian", "name": "faustian", "source": "builtin",
+                "type": "stdio", "target": "faustian mcp", "onlyChats": false, "on": true,
+                "status": "given", "running": true, "failed": false}]})
+    };
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    p.on_hub(HubIn::List(vec![summary(), summary_of("hub:4")]));
+    assert_eq!(state_of(&p.show("hub:3"))["areaData"]["mcp"], Value::Null);
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].args, json!({"chat": "hub:3"}));
+    // One reading at a time.
+    assert!(of(&p.background(), "chat.mcp").is_empty());
+    let out = p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(false)),
+    });
+    let mcp = state_of(&out)["areaData"]["mcp"].clone();
+    assert_eq!(
+        (
+            &mcp["chat"],
+            &mcp["servers"][0]["key"],
+            &mcp["pending"],
+            &mcp["busy"]
+        ),
+        (
+            &json!("hub:3"),
+            &json!("builtin::faustian"),
+            &json!(false),
+            &Value::Null
+        )
+    );
+    // Its state the same: not read again; another state, or the hub's word, reads it again.
+    assert!(of(&p.background(), "chat.mcp").is_empty());
+    let mut idle = summary();
+    idle["state"] = json!("idle");
+    p.on_hub(HubIn::List(vec![idle.clone(), summary_of("hub:4")]));
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read.len(), 1, "its state changed");
+    p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(false)),
+    });
+    assert!(of(&p.background(), "chat.mcp").is_empty());
+    assert!(p.on_hub(HubIn::McpChanged("hub:4".into())).is_empty());
+    assert!(of(&p.background(), "chat.mcp").is_empty(), "another chat's");
+    p.on_hub(HubIn::McpChanged("hub:3".into()));
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read.len(), 1, "the hub said it changed");
+    // Another chat shown meanwhile: the answer is dropped, that one is read.
+    p.show("hub:4");
+    let out = p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(true)),
+    });
+    assert!(posts(&out).is_empty(), "{out:?}");
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read[0].args, json!({"chat": "hub:4"}));
+    p.show("hub:3");
+    p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:4", "servers": []})),
+    });
+    let read = of(&p.background(), "chat.mcp");
+    p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(false)),
+    });
+
+    // A switch: chat.mcpSet; the panel waits for it, a second one is not sent meanwhile.
+    for (m, want) in [
+        (
+            json!({"op": "mcpSet", "chat": "hub:3", "key": "builtin::faustian", "on": false}),
+            Ask::McpSet {
+                chat: "hub:3".into(),
+                key: "builtin::faustian".into(),
+                on: false,
+            },
+        ),
+        (
+            json!({"op": "mcpSet", "chat": "hub:3", "key": "builtin::faustian"}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "mcpRefresh", "chat": "hub:3"}),
+            Ask::McpRefresh("hub:3".into()),
+        ),
+    ] {
+        assert_eq!(ask(&area_msg(m)), want);
+    }
+    let out = p.on_page(&area(
+        json!({"op": "mcpSet", "chat": "hub:3", "key": "builtin::faustian", "on": false}),
+    ));
+    assert_eq!(
+        state_of(&out)["areaData"]["mcp"]["busy"],
+        json!({"key": "builtin::faustian", "on": false})
+    );
+    let set = of(&out, "chat.mcpSet");
+    assert_eq!(
+        set[0].args,
+        json!({"chat": "hub:3", "key": "builtin::faustian", "on": false})
+    );
+    assert!(
+        of(
+            &p.on_page(&area(json!({"op": "mcpRefresh", "chat": "hub:3"}))),
+            "chat.mcpRefresh"
+        )
+        .is_empty(),
+        "one at a time"
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: set[0].tag.unwrap(),
+        result: Ok(
+            json!({"chat": "hub:3", "key": "builtin::faustian", "on": false,
+            "applies": "waits"}),
+        ),
+    });
+    let mcp = state_of(&out)["areaData"]["mcp"].clone();
+    assert_eq!(
+        (&mcp["busy"], &mcp["note"]),
+        (
+            &Value::Null,
+            &json!({"key": "builtin::faustian", "on": false, "applies": "waits"})
+        )
+    );
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read.len(), 1, "read again: it waits now");
+    p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(true)),
+    });
+
+    // Refused: an agent that cannot take up its session again, in the user's words.
+    let out = p.on_page(&area(
+        json!({"op": "mcpSet", "chat": "hub:3", "key": "builtin::faustian", "on": true}),
+    ));
+    let set = of(&out, "chat.mcpSet");
+    let detail = json!({"code": "mcp_no_reload", "args": {"chat": "hub:3"}});
+    let out = p.on_hub(HubIn::Refused {
+        tag: set[0].tag.unwrap(),
+        text: "refused".into(),
+        detail: detail.clone(),
+    });
+    let words = chat_mcp_refusal_in(Lang::Tr, &detail).unwrap();
+    assert!(words.starts_with("Bu sohbette değiştirilemez"), "{words}");
+    assert_eq!(chat_mcp_refusal_in(Lang::En, &detail), None);
+    let tr = fa_shell_pane::state::language() == Lang::Tr;
+    assert_eq!(
+        state_of(&out)["areaData"]["mcp"]["note"],
+        json!({"key": "builtin::faustian", "error": if tr { words } else { "refused".to_string() }})
+    );
+
+    // "Araçları yenile": chat.mcpRefresh; queued behind the turn.
+    let out = p.on_page(&area(json!({"op": "mcpRefresh", "chat": "hub:3"})));
+    let again = of(&out, "chat.mcpRefresh");
+    assert_eq!(again[0].args, json!({"chat": "hub:3"}));
+    let out = p.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3", "status": "sent", "queued": true, "text": "/mcp"})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["mcp"]["note"],
+        json!({"refresh": true, "queued": true})
+    );
+}
+
+/// The owner's cards (98k3ly): once the event stream is open (anew or after a reset) the open
+/// ones are read (`owner.cards`, an armed one drawn as such) and given to the page's owner
+/// layer; each `owner.card` event goes to it too, and the open ones are kept for a page made
+/// again (an ended one is not). "Onayla" and "Reddet" send `owner.answer`; the hub's answer goes
+/// back to the card, a refusal in the user's words. Not the proven window (`owner.cards`
+/// refused): no cards, nothing posted. An `owner.cards` answer that comes after a card it lists
+/// ended does not open that card again.
+#[test]
+fn the_owners_cards_reach_the_pages_layer_and_its_answer_reaches_the_hub() {
+    use fa_shell_pane::state::{Lang, owner_refusal_in};
+    let owner = |out: &[Out]| -> Vec<Value> {
+        posts(out)
+            .into_iter()
+            .filter(|e| e.t == "shell.pageMsg")
+            .map(|e| e.b.clone().unwrap())
+            .filter(|b| b["page"] == "owner")
+            .map(|b| b["msg"].clone())
+            .collect()
+    };
+    let card = |id: &str, state: &str| {
+        json!({"card": id, "state": state, "op": "mcpServers.add", "by": {"kind": "terminal"},
+            "what": {"name": "notlar", "type": "stdio", "target": "notlar-mcp --key ••••",
+                "envKeys": ["NOTLAR_ANAHTARI"], "headerKeys": []},
+            "openedMs": 1000, "expiresMs": 121_000})
+    };
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    // Not the proven window: the hub refuses; nothing for the layer.
+    let read = calls(&p.on_hub(HubIn::Subscribed))
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!((read.len(), read[0].op), (1, "owner.cards"));
+    let out = p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Err("proven_window_only".into()),
+    });
+    assert!(owner(&out).is_empty(), "{out:?}");
+    // The proven window: its open cards, as the events say them.
+    let read = calls(&p.on_hub(HubIn::Subscribed))[0].clone();
+    let mut row = card("k1", "open");
+    row.as_object_mut().unwrap().remove("state");
+    row["armed"] = json!(true);
+    let out = p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"cards": [row]})),
+    });
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "cards", "cards": [card("k1", "armed")]})]
+    );
+    // A second asker's card: to the layer, kept; a page made again has both.
+    let out = p.on_hub(HubIn::OwnerCard(card("k2", "open")));
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "card", "card": card("k2", "open")})]
+    );
+    p.on_hub(HubIn::OwnerCard(card("k2", "armed")));
+    p.on_page_gone();
+    assert!(
+        p.on_hub(HubIn::OwnerCard(card("k3", "open"))).is_empty(),
+        "no page"
+    );
+    p.on_hub(HubIn::OwnerCard(card("k3", "expired")));
+    let out = p.on_page_ready();
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "cards", "cards": [card("k1", "armed"), card("k2", "armed")]})]
+    );
+    // An answer: owner.answer; the hub's word goes back to the card.
+    for (m, want) in [
+        (
+            json!({"op": "ownerAnswer", "card": "k1", "allow": true}),
+            Ask::OwnerAnswer {
+                card: "k1".into(),
+                allow: true,
+            },
+        ),
+        (json!({"op": "ownerAnswer", "card": "k1"}), Ask::Nothing),
+        (json!({"op": "ownerAnswer", "allow": false}), Ask::Nothing),
+    ] {
+        assert_eq!(ask(&area_msg(m)), want);
+    }
+    let out = p.on_page(&area(
+        json!({"op": "ownerAnswer", "card": "k1", "allow": true}),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        (c.len(), c[0].op, &c[0].args),
+        (1, "owner.answer", &json!({"card": "k1", "allow": true}))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"card": "k1", "allowed": true})),
+    });
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "answered", "card": "k1", "allowed": true})]
+    );
+    // Ended: not kept.
+    p.on_hub(HubIn::OwnerCard(card("k1", "allowed")));
+    let out = p.on_page(&area(
+        json!({"op": "ownerAnswer", "card": "k2", "allow": true}),
+    ));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Refused {
+        tag,
+        text: "refused: owner_card_not_armed".into(),
+        detail: json!({"code": "owner_card_not_armed", "args": {"card": "k2"}}),
+    });
+    let why = owner_refusal_in(
+        fa_shell_pane::state::language(),
+        &json!({"code": "owner_card_not_armed"}),
+    )
+    .unwrap();
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "answered", "card": "k2", "error": why})]
+    );
+    assert_eq!(
+        owner_refusal_in(Lang::Tr, &json!({"code": "owner_card_gone"})).as_deref(),
+        Some("Bu kart artık açık değil.")
+    );
+    assert_eq!(
+        owner_refusal_in(Lang::En, &json!({"code": "owner_card_gone"})).as_deref(),
+        Some("This card is no longer open.")
+    );
+    assert_eq!(owner_refusal_in(Lang::Tr, &json!({"code": "other"})), None);
+    p.on_page_gone();
+    let out = p.on_page_ready();
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "cards", "cards": [card("k2", "armed")]})]
+    );
+    // Subscribed again (the hub's stream came back): `owner.cards` read while k2 was open,
+    // answered after its `expired` event. The late answer does not open it again.
+    let read = calls(&p.on_hub(HubIn::Subscribed))[0].clone();
+    let out = p.on_hub(HubIn::OwnerCard(card("k2", "expired")));
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "card", "card": card("k2", "expired")})]
+    );
+    let mut row = card("k2", "open");
+    row.as_object_mut().unwrap().remove("state");
+    row["armed"] = json!(true);
+    let out = p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"cards": [row]})),
+    });
+    assert!(owner(&out).is_empty(), "{out:?}");
+    assert!(owner(&p.on_page_ready()).is_empty(), "no card is open");
 }

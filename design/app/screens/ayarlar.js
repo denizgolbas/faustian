@@ -59,6 +59,8 @@
   .ms-open .meta { font-size: var(--t-meta); color: var(--tx-2); }
   .ms-open .tgt { font-family: var(--mono); font-size: var(--t-meta); color: var(--tx-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ms-open .miss { color: var(--err); }
+  .ms-row > .seg { flex: none; }
+  .ms-note { grid-column: 2 / 4; display: flex; align-items: center; gap: 6px; font-size: var(--t-meta); color: var(--ember-ink); }
   .ms-det { grid-column: 2 / 4; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; }
   .ms-det .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: var(--t-meta); }
   .ms-det .kv > span:nth-child(odd) { color: var(--tx-2); }
@@ -78,10 +80,22 @@
   .sx.dar .ms-form .two, .sx.dar .ms-pair { grid-template-columns: minmax(0, 1fr); }
   .sx.dar .ms-pair { grid-template-columns: minmax(0, 1fr) auto; }
   .sx.dar .ms-pair > :first-child { grid-column: 1 / 3; }
+  .sx.dar .ms-row > .seg { grid-column: 2 / 4; justify-self: start; }
+  /* MCP istemcileri (98k3ly 5b): istemci başına izinler; mcpServers izni bir gevşetme */
+  .mc { border: 1px solid var(--line-1); border-radius: var(--r-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .mc-h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .mc-h .nm { font-weight: var(--w-medium); }
+  .mc-g { display: flex; flex-direction: column; gap: 2px; }
+  .mc-g .g { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 2px 10px; align-items: start; padding: 5px 0; }
+  .mc-g .g .check { margin-top: 2px; }
+  .mc-g .g .hl { grid-column: 2; font-size: var(--t-meta); color: var(--tx-2); }
+  .mc-g .g.loose { border-top: 1px solid var(--line-1); margin-top: 4px; padding-top: 9px; }
+  .mc-g .g .warn { grid-column: 2; display: flex; gap: 6px; align-items: flex-start; font-size: var(--t-meta); color: var(--ember-ink); }
+  .mc-g .g .warn .ic { margin-top: 2px; flex: none; }
   `;
 
   const SECT = () => [
-    ['pano', 'sliders', t('Görünüm', 'Appearance')], ['keyboard', 'keyboard', t('Klavye', 'Keyboard')], ['ajan', 'spark', t('Ajanlar ve hesaplar', 'Agents and accounts')], ['mcp', 'tool', t('MCP sunucuları', 'MCP servers')],
+    ['pano', 'sliders', t('Görünüm', 'Appearance')], ['keyboard', 'keyboard', t('Klavye', 'Keyboard')], ['ajan', 'spark', t('Ajanlar ve hesaplar', 'Agents and accounts')], ['mcp', 'tool', t('MCP sunucuları', 'MCP servers')], ['ist', 'link', t('MCP istemcileri', 'MCP clients')],
     ['limit', 'gauge', t('Limitler', 'Limits')], ['bag', 'wifi', t('Bağlantı ve telefon', 'Connection and phone')], ['gun', 'download', t('Güncellemeler', 'Updates')],
     ['bil', 'bell', t('Bildirimler', 'Notifications')], ['ses', 'mic', t('Ses', 'Voice')], ['giz', 'lock', t('Gizlilik ve güvenlik', 'Privacy and security')], ['gel', 'cpu', t('Gelişmiş', 'Advanced')],
   ];
@@ -327,7 +341,7 @@
   // formunun değer alanları gizli ve kaydedince boşalır. Kaldırma uygulamanın kendi kartıyla sorulur.
   const MS = () => [
     { key: 'builtin::faustian', name: 'faustian', kind: 'stdio', src: t('Faustian\'ın kendisi', 'Faustian\'s own'), who: t('tüm hesaplar', 'all accounts'), target: '', on: true },
-    { key: 'faustian::takvim', name: 'takvim', kind: 'http', src: t('Faustian\'da eklendi', 'Added in Faustian'), who: t('tüm hesaplar', 'all accounts'), target: 'https://takvim.example/mcp', on: true, own: true, file: '~/.faustian-preview/mcp.json', headers: ['Authorization'], acc: ['kc', 'ic', 'ix', 'gk', 'ds'] },
+    { key: 'faustian::takvim', name: 'takvim', kind: 'http', src: t('Faustian\'da eklendi', 'Added in Faustian'), who: t('tüm hesaplar', 'all accounts'), target: 'https://takvim.example/mcp', on: true, only: true, own: true, file: '~/.faustian-preview/mcp.json', headers: ['Authorization'], acc: ['kc', 'ic', 'ix', 'gk', 'ds'] },
     { key: 'claude::belgeler', name: 'belgeler', kind: 'http', src: t('Claude ayarları', 'Claude settings'), who: t('2/5 hesap', '2 of 5 accounts'), target: 'https://belgeler.example/mcp', on: true, file: '~/.claude.json', acc: ['kc', 'ic'], native: ['kc'] },
     { key: 'codex::arama', name: 'arama', kind: 'stdio', src: 'Codex', who: t('1/5 hesap', '1 of 5 accounts'), target: 'arama-mcp --key ••••', on: true, file: '~/.codex/config.toml', env: ['ARAMA_BOLGE'], acc: ['ix'] },
     { key: 'gemini::eski', name: 'eski', kind: 'sse', src: 'Gemini', who: t('kapalı', 'off'), target: 'https://eski.example/sse', on: false, file: '~/.gemini/settings.json', acc: ['gk'] },
@@ -354,15 +368,21 @@
     </div>`;
   }
 
+  // Kime verilir (98k3ly): kapalı, her sohbete ya da yalnız sohbet panelinden verildiği sohbetlere (onlyChats). v2 bu
+  // seçimi bilmez: v2 penceresi böyle bir sunucuyu her sohbete verir; seçeneğin altında yazılı.
+  const mode = s => (!s.on ? 'off' : s.only ? 'only' : 'all');
+  const modes = () => [['off', t('Kapalı', 'Off')], ['all', t('Tüm sohbetler', 'Every chat')], ['only', t('Yalnız izin verdiklerim', 'Only those I allow')]];
+
   function msRow(s, open) {
-    const meta = `${s.src} · ${s.on ? s.who : t('kapalı', 'off')}${s.miss ? ` · <span class="miss">${t('komut bulunamadı', 'command not found')}</span>` : ''}`;
+    const meta = `${s.src} · ${!s.on ? t('kapalı', 'off') : s.only ? `${s.who}, ${t('yalnız izin verilen sohbetler', 'only the chats it is given to')}` : s.who}${s.miss ? ` · <span class="miss">${t('komut bulunamadı', 'command not found')}</span>` : ''}`;
     return `<div class="ms-row ${s.on ? '' : 'off'}">
       <span class="dot ${s.on ? 'done' : ''}" aria-hidden="true"></span>
       <button type="button" class="ms-open" aria-expanded="${open ? 'true' : 'false'}" aria-controls="ms-d-${s.name}">
         <span class="l1"><span class="nm">${s.name}</span>${F.tag(kindName(s.kind))}</span>
         <span class="meta">${meta}</span>${s.target ? `<span class="tgt">${s.target}</span>` : ''}
       </button>
-      ${F.toggle(t(`${s.name} ajanlara verilsin`, `Give ${s.name} to the agents`), s.on)}
+      ${F.seg(t(`${s.name} hangi sohbetlere verilsin`, `Which chats get ${s.name}`), modes(), mode(s))}
+      ${s.only ? `<span class="ms-note">${ic('alert', 'xs')}${t('v2 penceresi bu ayarı bilmez; orada her sohbete verilir. Bir sohbete o sohbetin MCP panelinden verilir.', 'A v2 window does not know this setting and gives it to every chat. Give it to a chat from that chat\'s MCP panel.')}</span>` : ''}
       ${open ? msDetail(s) : ''}
     </div>`;
   }
@@ -389,7 +409,32 @@
       o.adding ? '' : btn(t('Sunucu ekle', 'Add a server'), { sm: true, kind: 'primary', icon: 'plus' }))
       + (o.adding ? msForm() : '')
       + body
-      + `<p class="t-meta tx-2" style="margin-top:10px">${t('Bir anahtarın değeri burada hiç gösterilmez: adreste ve komutta anahtara benzeyen kısım ••••, değişken ve başlıkların yalnız adı görünür.', 'A key\'s value is never shown here: what looks like a key in an address or command is ••••, and only the names of variables and headers show.')}</p>`;
+      + `<p class="t-meta tx-2" style="margin-top:10px">${t('Bir anahtarın değeri burada hiç gösterilmez: adreste ve komutta anahtara benzeyen kısım ••••, değişken ve başlıkların yalnız adı görünür.', 'A key\'s value is never shown here: what looks like a key in an address or command is ••••, and only the names of variables and headers show.')} ${t('Tek bir sohbete o sohbetin MCP panelinden verilir ya da kapatılır.', 'One chat is given a server or spared it from that chat\'s MCP panel.')}</p>`;
+  }
+
+  // MCP istemcileri (HUB-31, 98k3ly 5b): uygulamadaki ekran (settings.js) ve yeni mcpServers izni. İzin kapalı başlar;
+  // açmak bir gevşetmedir. Açıkken de her değişiklik sahip kartıyla sorulur (21 · Sahip kartı).
+  const GR = () => [
+    ['read', t('Okuma', 'Reading'), t('sohbetleri listele ve oku; hesapları, projeleri ve MCP sunucularını listele', 'list and read chats; list accounts, projects and MCP servers'), true],
+    ['message', t('Mesaj', 'Messages'), t('mesaj gönder, cevap bekle, bir turu durdur', 'send a message, wait for the reply, stop a turn'), true],
+    ['autoChats', t('Otomatik sohbetlere mesaj', 'Messages to automatic chats'), t('izin sormadan çalışan sohbetlere mesaj gönder', 'message chats that run without asking'), false],
+    ['start', t('Ajan başlatma', 'Starting agents'), t('hesaplarından biriyle bir ajan başlat', 'start an agent with one of your accounts'), false],
+    ['permissions', t('İzinleri yanıtlama', 'Answering permissions'), t('bir sohbetin izin sorusuna bir kez izin ver ya da reddet', 'allow once or reject a chat\'s permission question'), false],
+    ['jobs', t('Görevler', 'Jobs'), t('görevleri ve çalışmalarını listele, görev çalıştır, çalışma iptal et', 'list jobs and runs, run a job, cancel a run'), false],
+    ['jobsAdmin', t('Görevleri değiştir', 'Change jobs'), t('görev oluştur, değiştir, duraklat ve sil (kapalı başlarlar)', 'create, change, pause and delete jobs (they start off)'), false],
+  ];
+  function clients(o = {}) {
+    const loose = !!o.loose;
+    const g = ([id, n, h, on]) => `<div class="g">${F.check(n, on)}<span>${n}</span><span class="hl">${h}</span></div>`;
+    const mcp = `<div class="g loose">${F.check(t('MCP sunucularını değiştirme', 'Changing MCP servers'), loose)}<span>${t('MCP sunucularını değiştirme', 'Changing MCP servers')}${G()}</span>
+      <span class="hl">${t('sunucu ekle, değiştir, kaldır; bir sohbete ver ya da al', 'add, change and remove servers; give one to a chat or take it away')}</span>
+      <span class="warn">${ic('alert', 'xs')}<span>${t('Açmak bir gevşetmedir: bu istemci ajanlarının ulaştığı araçları değiştirebilir. Her değişiklik yine bu pencerede bir kartla sorulur; onaylamadıkça hiçbir şey değişmez.', 'Turning this on loosens things: this client can change the tools your agents reach. Each change is still asked on a card in this window; nothing changes unless you approve.')}</span></span></div>`;
+    const card = (name, seen, open) => `<div class="mc" role="group" aria-label="${name}">
+      <div class="mc-h">${ic('link', 'sm tx-2')}<span class="nm">${name}</span>${F.st(seen === 'on' ? 'done' : 'idle', seen === 'on' ? t('bağlı', 'connected') : t('son bağlantı 3 gün önce', 'last connected 3 days ago'))}<span class="grow"></span>${btn(t('Kaldır', 'Remove'), { sm: true, kind: 'ghost', icon: 'trash', sr: name, popup: 'dialog' })}</div>
+      ${open ? `<div class="col gap-1"><span class="label">${t('Neler yapabilsin', 'What it may do')}</span><div class="mc-g" role="group" aria-label="${t(`${name} neler yapabilsin`, `What ${name} may do`)}">${GR().map(g).join('')}${mcp}</div></div>` : ''}
+    </div>`;
+    return head(t('MCP istemcileri', 'MCP clients'), t('Faustian\'ın dışındaki MCP istemcileri buradan bağlanır; her biri yalnız ona verdiklerini yapar.', 'MCP clients outside Faustian connect here; each does only what you give it.'), btn(t('İstemci bağla', 'Connect a client'), { sm: true, kind: 'primary', icon: 'plus' }))
+      + `<div class="col gap-2">${card('Claude Desktop', 'on', true)}${card('Cursor', 'off', false)}</div>`;
   }
 
   function removeCard() {
@@ -419,12 +464,13 @@
 
   F.screen({
     id: 'ayarlar', no: '19', title: ['Ayarlar', 'Settings'], css,
-    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'klavye', 'ajanlar', 'baglanti', 'guncelleme', 'bildirim', 'ses', 'gizlilik', 'gelismis', 'mcp', 'mcpAcik', 'mcpEkle', 'mcpKaldir', 'mcpDar'],
+    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'klavye', 'ajanlar', 'baglanti', 'guncelleme', 'bildirim', 'ses', 'gizlilik', 'gelismis', 'mcp', 'mcpAcik', 'mcpEkle', 'mcpKaldir', 'mcpDar', 'istemci', 'istemciAcik'],
     extra: {
       klavye: ['Klavye ayarları', 'Keyboard settings'], ajanlar: ['Ajanlar ve hesaplar', 'Agents and accounts'], baglanti: ['Bağlantı ve telefon', 'Connection and phone'],
       guncelleme: ['Güncellemeler', 'Updates'], bildirim: ['Bildirimler', 'Notifications'], ses: ['Ses', 'Voice'], gizlilik: ['Gizlilik ve güvenlik', 'Privacy and security'], gelismis: ['Gelişmiş', 'Advanced'],
       mcp: ['MCP sunucuları', 'MCP servers'], mcpAcik: ['MCP sunucuları · açılmış satır', 'MCP servers · an opened row'], mcpEkle: ['MCP sunucuları · ekle', 'MCP servers · add'],
       mcpKaldir: ['MCP sunucuları · kaldırma kartı', 'MCP servers · remove card'], mcpDar: ['MCP sunucuları · dar bölme', 'MCP servers · narrow pane'],
+      istemci: ['MCP istemcileri · sunucu izni kapalı', 'MCP clients · server grant off'], istemciAcik: ['MCP istemcileri · sunucu izni açık', 'MCP clients · server grant on'],
     },
     render: s => ({
       normal: () => page('pano', appearance()),
@@ -445,6 +491,8 @@
       mcpEkle: () => page('mcp', servers({ adding: true })),
       mcpKaldir: () => page('mcp', servers({ open: 'takvim' }), { over: removeCard() }),
       mcpDar: () => page('mcp', servers({ open: 'takvim' }), { dar: true }),
+      istemci: () => page('ist', clients()),
+      istemciAcik: () => page('ist', clients({ loose: true })),
     })[s](),
   });
 })();

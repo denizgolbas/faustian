@@ -23,6 +23,8 @@
 mod agent;
 mod spec;
 mod tools;
+#[cfg(windows)]
+mod win;
 
 pub use agent::{
     Agent, AgentError, AgentEvent, ElicitationId, ExitInfo, PROTOCOL_VERSION, PermAnswer,
@@ -36,3 +38,5 @@ pub use spec::{
     sign_in_hint, sign_in_then, signed_in, used, version_note, which,
 };
 pub use tools::{CLAUDE, Seen, TOOLS, Tool, tool};
+#[cfg(windows)]
+pub use win::{Job, open_process};

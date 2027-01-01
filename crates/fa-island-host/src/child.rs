@@ -279,9 +279,26 @@ impl Island {
         0
     }
 
-    /// Whether the host gave up a page that did not start. Not watched on Windows and
-    /// Linux: always false.
+    /// Whether the host gave up a page: on Windows, one that asked for no file in
+    /// `win::START_WAIT`, or any page of an island thread that was left for one (the window
+    /// makes the island anew, on the next island generation). Not watched on Linux: always
+    /// false there.
     pub fn gave_up(&self) -> bool {
+        #[cfg(windows)]
+        if let State::Live(web) = &*self.state.borrow() {
+            return web.gave_up();
+        }
+        false
+    }
+
+    /// Whether a page was given up only because its island thread was left for another
+    /// island's page (Windows), not for its own wait: not its own failure, so a window makes
+    /// it anew without counting that against its one try. Never on Linux.
+    pub fn left_behind(&self) -> bool {
+        #[cfg(windows)]
+        if let State::Live(web) = &*self.state.borrow() {
+            return web.left_behind();
+        }
         false
     }
 
@@ -324,6 +341,16 @@ impl Island {
             State::Live(web) => web.pasted_image(done),
             State::Starting(_) | State::Failed => done(Err(crate::NO_PASTE_KEY)),
         }
+    }
+
+    /// The page's `clip.readFiles` refused at once ([`crate::no_clipboard_read`]): WebView2
+    /// gives the page the pasted picture itself, so the host reads no clipboard for it.
+    #[cfg(windows)]
+    pub fn pasted_image(
+        &self,
+        done: impl FnOnce(Result<Option<Vec<u8>>, &'static str>) + Send + 'static,
+    ) {
+        crate::no_clipboard_read(done);
     }
 
     /// Loads another URL of the island's origin (the navigation rule still applies).

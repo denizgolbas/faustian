@@ -9,6 +9,8 @@
 //!
 //! [`CHECKS`] is the list, in the v2 file's order, with v2's check names.
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -333,7 +335,7 @@ fn every_operation_in_the_table_has_a_grant_and_a_description() {
     }
 }
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -342,6 +344,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 fn opts(root: &Root) -> HubOpts {
@@ -710,6 +717,9 @@ async fn the_hubs_log_says_each_client_that_connects_and_nothing_private() {
     let mut o = opts(&root);
     o.link.role = faustian_proto::Role::Ui;
     let app = HubClient::connect(o).await.unwrap();
+    // An answer means the hub let it in and said it (`opened` comes before its first call);
+    // being through its own side of the hello does not.
+    app.call_raw("whoami", json!({})).await.unwrap();
     let cookie = std::fs::read(root.remote_dir().join("local.cookie")).unwrap();
     app.close().await;
     stop(c, &root).await;
@@ -719,12 +729,16 @@ async fn the_hubs_log_says_each_client_that_connects_and_nothing_private() {
         .lines()
         .filter(|l| l.contains("client connected"))
         .collect();
+    // In either order: a client is through once its answer is sent, and the hub says it in
+    // `opened`, after reading where its process is (o29j8t), so the second may be said first.
     assert_eq!(lines.len(), 2, "{log}");
     assert!(
-        lines[0].contains(r#""name":"faustian-cli""#) && lines[0].contains(r#""role":"client""#),
+        lines
+            .iter()
+            .any(|l| l.contains(r#""name":"faustian-cli""#) && l.contains(r#""role":"client""#)),
         "{log}"
     );
-    assert!(lines[1].contains(r#""role":"ui""#), "{log}");
+    assert!(lines.iter().any(|l| l.contains(r#""role":"ui""#)), "{log}");
     let hex: String = cookie.iter().map(|b| format!("{b:02x}")).collect();
     assert!(
         !log.contains(&hex) && !log.as_bytes().windows(cookie.len()).any(|w| w == cookie),

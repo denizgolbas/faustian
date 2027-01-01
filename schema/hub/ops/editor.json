@@ -136,7 +136,7 @@
       "cli": {
         "none": "internal: sent by the app for its open buffers"
       },
-      "description": "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes.",
+      "description": "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -183,7 +183,7 @@
       "cli": {
         "none": "internal: sent by the app when buffers close"
       },
-      "description": "The app closed these buffers: decisions on the paths go through a lease again.",
+      "description": "The app closed these buffers: decisions on the paths go through a lease again. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {

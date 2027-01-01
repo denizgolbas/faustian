@@ -1,0 +1,4 @@
+{"at": "2026-12-29T17:35:55Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-30T10:48:31Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "running", "text": "30 Ara: c98tv5 yazarına verildi (ravenbord, 8b6b72eb:f4dc37db…)."}
+{"at": "2026-12-30T11:29:19Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "30 Ara: #1244 birleşti (75266803). WinGet Links aramada (LOCALAPPDATA yoksa ~\\AppData\\Local), PATH Windows'ta harf büyüklüğüne ve sondaki ayraca bakmadan teke iniyor, which PATHEXT sırasıyla, .ps1 en sonda. Windows CI 13/13 (52737073568); eski hâlde 4 test düştü (52737063770), v2'nin altın testi dahil."}
+{"at": "2026-12-30T11:29:19Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "running → accepted"}

@@ -1,0 +1,3 @@
+{"at": "2026-12-30T17:19:31Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-31T12:00:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "#1282 birleşti (56f8a04e): GPUI alanı panodan yalnız ClipboardEntry::String yapıştırır, ExternalPaths metne dönmez (s11_ime::field::pasted_text; uygulamanın GPUI alanları panodan okuyunca ürün crate'ine taşınır). Windows uris yeşil (52969040483, 52969059769), EXPECTED_RED'den çıktı; kırmızı 52961924616, 52796071144. macOS koddan okundu."}
+{"at": "2026-12-31T12:00:00Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "text": "todo → accepted"}

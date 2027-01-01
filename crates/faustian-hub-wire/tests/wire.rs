@@ -179,6 +179,73 @@ async fn proves_on(
     (c, proven, given)
 }
 
+/// ehv13x: the handler hears that the proven window's place is free (`Handler::seat_freed`),
+/// once, when the proven window's connection goes; not when a window let in unproven goes, nor
+/// a cli. After it, the next window with the key is seated.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_handler_hears_once_when_the_proven_windows_place_is_free() {
+    use faustian_link::auth::{UiKey, ui_mac};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Counting(Arc<AtomicUsize>);
+    impl faustian_hub_wire::Handler for Counting {
+        fn call(&self, conn: &faustian_hub_wire::Conn, call: faustian_proto::Call) {
+            faustian_hub_wire::Handler::call(&TestOps, conn, call);
+        }
+        fn seat_freed(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let cookie = vec![7u8; 32];
+    let key = UiKey::new().unwrap();
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    o.ui_key = Some(key.clone());
+    let freed = Arc::new(AtomicUsize::new(0));
+    let hub = TestHub::start_at(root.address(), o, Arc::new(Counting(freed.clone()))).await;
+    let right = |nonce: &str| Some(ui_mac(&key, nonce, "faustian-app"));
+
+    let (first, p, _) = proves(&hub, Role::Ui, &cookie, right).await;
+    assert!(p, "the first window with the key is the proven one");
+    let first_id = hub
+        .server
+        .conns()
+        .into_iter()
+        .find(|c| c.proven_ui())
+        .unwrap()
+        .id();
+    let (second, p, _) = proves(&hub, Role::Ui, &cookie, right).await;
+    assert!(!p, "a second one while it is open");
+    let (cli, _, _) = proves(&hub, Role::Cli, &cookie, |_| None).await;
+    let seen = hub.server.closed().len();
+    drop(second);
+    drop(cli);
+    wait_some("the two others closed", Duration::from_secs(10), || {
+        (hub.server.closed().len() >= seen + 2).then_some(())
+    })
+    .await;
+    assert_eq!(freed.load(Ordering::SeqCst), 0, "the place is still taken");
+
+    drop(first);
+    wait_some("the place freed", Duration::from_secs(10), || {
+        (freed.load(Ordering::SeqCst) > 0).then_some(())
+    })
+    .await;
+    wait_some("the proven window closed", Duration::from_secs(10), || {
+        hub.server
+            .closed()
+            .into_iter()
+            .find(|c| c.id == format!("c{first_id}"))
+    })
+    .await;
+    assert_eq!(freed.load(Ordering::SeqCst), 1, "once");
+    let (_next, p, _) = proves(&hub, Role::Ui, &cookie, right).await;
+    assert!(p, "the next window with the key is seated");
+    hub.stop();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_one_window_with_the_hubs_key_is_the_proven_one() {
     use faustian_link::auth::{UiKey, ui_mac};
@@ -1026,6 +1093,82 @@ async fn a_connection_is_opened_to_the_handler_once_it_is_let_in() {
     hub.stop();
 }
 
+/// Where a connection's process is (o29j8t) is the handler's to say, once, in `opened`:
+/// `hub.metrics` shows it (`origin`, `agentOf`); a second word changes nothing, and a
+/// connection it says nothing of shows none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_connections_origin_is_said_once_in_opened_and_shown_in_the_metrics() {
+    use faustian_hub_wire::{Conn, Handler, Origin};
+    use std::sync::Arc;
+    struct Says;
+    impl Handler for Says {
+        fn call(&self, conn: &Conn, call: faustian_proto::Call) {
+            conn.reply(call.id, Ok(json!({})));
+        }
+        fn opened(&self, conn: &Conn) {
+            match conn.name() {
+                "in-c1" => {
+                    conn.set_origin(Origin::Agent {
+                        chat: Some("c1".into()),
+                    });
+                    conn.set_origin(Origin::User);
+                }
+                "mine" => conn.set_origin(Origin::User),
+                _ => {}
+            }
+        }
+    }
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let hub = TestHub::start_at(root.address(), opts(), Arc::new(Says)).await;
+    let mut raws = Vec::new();
+    for name in ["in-c1", "mine", "untold"] {
+        let mut r = Raw::open(&hub.target(), Framing::Ndjson).await;
+        r.hello(Role::Cli, Some(4), name, None).await;
+        r.call(1, "echo", json!({})).await;
+        r.next().await.unwrap();
+        raws.push(r);
+    }
+    let c1 = hub.conn("in-c1").await;
+    assert_eq!(
+        c1.origin(),
+        Some(&Origin::Agent {
+            chat: Some("c1".into())
+        })
+    );
+    let m: Value = link(&hub, "metrics", Framing::Ndjson)
+        .await
+        .call("hub.metrics", json!({}))
+        .await
+        .unwrap();
+    let row = |name: &str| {
+        m["clients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(
+        (
+            row("in-c1")["origin"].clone(),
+            row("in-c1")["agentOf"].clone()
+        ),
+        (json!("agent"), json!("c1"))
+    );
+    assert_eq!(
+        (
+            row("mine")["origin"].clone(),
+            row("mine")["agentOf"].clone()
+        ),
+        (json!("user"), Value::Null)
+    );
+    assert_eq!(row("untold")["origin"], Value::Null);
+    drop(raws);
+    hub.stop();
+}
+
 /// `Conn::sent` also ends when the client goes away with an answer still queued: a client that
 /// hangs up does not hold the hub (whose `hub.stop` waits on `sent`) until its write gives up.
 /// The connection is closed by then.
@@ -1167,4 +1310,20 @@ async fn a_hellos_token_is_the_connections_and_shown_nowhere() {
     assert!(!b.is_closed());
     without.close().await;
     hub.stop();
+}
+
+/// What the hub adds to `hub.metrics` (`Server::note`) is said beside the wire's, as it is each
+/// time it is asked.
+#[test]
+fn a_note_of_the_hubs_is_in_the_metrics_as_it_is_now() {
+    use faustian_hub_wire::{Note, Server};
+    let server = Server::new(opts(), std::sync::Arc::new(TestOps));
+    assert!(server.metrics().get("sessionEnd").is_none(), "none before");
+    let note: Note = std::sync::Arc::new(std::sync::Mutex::new(json!("window")));
+    server.note("sessionEnd", note.clone());
+    assert_eq!(server.metrics()["sessionEnd"], "window");
+    *note.lock().unwrap() = json!("no window: its thread ended");
+    let m = server.metrics();
+    assert_eq!(m["sessionEnd"], "no window: its thread ended");
+    assert_eq!(m["v"], 1, "the wire's own keys stay: {m}");
 }

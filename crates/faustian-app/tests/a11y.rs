@@ -321,7 +321,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         let owns_chat = |g: &&&Value| {
             g["owns"].as_array().is_some_and(|o| {
                 o.iter()
-                    .any(|n| n.as_str().is_some_and(|n| n.starts_with("Sohbet 1, ")))
+                    .any(|n| n.as_str().is_some_and(|n| n.starts_with("S1, Sohbet 1, ")))
             })
         };
         let groups = with_role(&tree, "group");
@@ -338,8 +338,9 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         // Named by what it searches, not by its key hint ("⌘⌥J").
         let search = node(&tree, "textbox", "Sohbetlerde ara");
         assert_eq!(search["st"]["keyshortcuts"], "Meta+Alt+J", "{search}");
-        // A row: the chat's name first, not its avatar's letters; it is the shown one.
-        let row = node(&tree, "option", "Sohbet 1, ");
+        // A row: what it shows, in its order, its avatar's letters first (WCAG 2.5.3, label in
+        // name; mciqm9); it is the shown one.
+        let row = node(&tree, "option", "S1, Sohbet 1, ");
         assert_eq!(row["st"]["selected"], "true", "{row}");
         assert_eq!(row["st"]["haspopup"], "menu", "{row}");
         // A key hint is not part of a button's name.
@@ -393,10 +394,11 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         d.shell("document.querySelector('.na-modal .fld-mode button.sel').click(); return true;")?;
         let open = d.shell(AX_JS)?;
         node(&open, "listbox", "Kip");
-        // (The modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only.)
+        // (The modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only. The rail's
+        // row is an option too, named first with its avatar's letters.)
         let modes: Vec<String> = names(&open, "option")
             .into_iter()
-            .filter(|n| !n.starts_with("Sohbet "))
+            .filter(|n| !n.starts_with("S1, Sohbet "))
             .collect();
         assert_eq!(modes, ["Her şeyi sor", "Önce plan"]);
         let picked = with_role(&open, "option")
@@ -520,7 +522,7 @@ fn a_kept_rows_name_follows_what_it_shows() {
         assert!(
             read["name"]
                 .as_str()
-                .is_some_and(|n| n.starts_with("Yeni ad, ")),
+                .is_some_and(|n| n.starts_with("S1, Yeni ad, ")),
             "{read}"
         );
         // A part of it put in anew: its state line.
@@ -529,7 +531,7 @@ fn a_kept_rows_name_follows_what_it_shows() {
         assert!(
             read["name"]
                 .as_str()
-                .is_some_and(|n| n.starts_with("Yeni ad, ") && n.contains("Başka bir satır")),
+                .is_some_and(|n| n.starts_with("S1, Yeni ad, ") && n.contains("Başka bir satır")),
             "{read}"
         );
         // Under another heading: that heading's group owns it; its name stays its own.
@@ -541,7 +543,7 @@ fn a_kept_rows_name_follows_what_it_shows() {
         assert!(
             read["name"]
                 .as_str()
-                .is_some_and(|n| n.starts_with("Yeni ad, ")
+                .is_some_and(|n| n.starts_with("S1, Yeni ad, ")
                     && n.contains("Başka bir satır")
                     && !n.contains("Başka grup")),
             "{read}"
@@ -951,6 +953,77 @@ fn narrow(d: &Driven, width: f64) -> Result<(), String> {
     Err(format!("the shell page did not get {width} px wide"))
 }
 
+/// The rows of the rail's list whose name does not hold the words they show, in their order, as
+/// axe's `label-content-name-mismatch` reads it (WCAG 2.5.3, label in name): the words drawn on
+/// the screen, `aria-hidden` or not (a voice control user says what they see), lower case, with
+/// no punctuation or symbols, must come in the name one after another. Each as `{shown, name,
+/// fits}`; a JSON string.
+const LABEL_IN_NAME_JS: &str = r#"
+const words = (s) => s.normalize('NFKD').toLowerCase().replace(/[\p{P}\p{S}\p{M}]/gu, ' ').split(/\s+/).filter(Boolean);
+const drawn = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).opacity !== '0';
+function shown(e) {
+  let out = '';
+  for (const n of e.childNodes) {
+    if (n.nodeType === 3) out += n.nodeValue;
+    else if (n.nodeType === 1 && drawn(n)) out += ' ' + shown(n) + ' ';
+  }
+  return out;
+}
+const within = (hay, needle) => { for (let i = 0; i + needle.length <= hay.length; i++) if (needle.every((w, j) => hay[i + j] === w)) return true; return false; };
+return JSON.stringify([...document.querySelectorAll('#root .inbox .list > .it')].map((row) => {
+  const name = row.getAttribute('aria-label') || '';
+  const s = shown(row).replace(/\s+/g, ' ').trim();
+  return { shown: s, name, fits: within(words(name), words(s)) };
+}));
+"#;
+
+/// A chat's row in the rail is named with what it shows, in its order and with nothing between
+/// (WCAG 2.5.3, label in name; axe's `label-content-name-mismatch`; mciqm9): wide, its avatar's
+/// letters, its name, the time, its title and its state; at 640 points, where the rail shows the
+/// avatar alone, the name starts with its letters. A voice control user says "S1" and finds it.
+#[test]
+fn a_rails_row_is_named_with_what_it_shows() {
+    driven(|d| {
+        d.start_chat()?;
+        d.there("shell", "#root .inbox .list > .it.on")?;
+        let read = |d: &Driven| -> Result<Value, String> {
+            let got = d.shell(LABEL_IN_NAME_JS)?;
+            serde_json::from_str(got.as_str().unwrap_or("[]")).map_err(|e| format!("{e}: {got}"))
+        };
+        let wide = read(d)?;
+        narrow(d, 640.0)?;
+        d.there("shell", "body.fa-narrowrail #root .inbox .list > .it.on")?;
+        let thin = read(d)?;
+        let mut wrong = Vec::new();
+        for (width, rows) in [("wide", &wide), ("640", &thin)] {
+            let rows = rows.as_array().cloned().unwrap_or_default();
+            if rows.is_empty() {
+                wrong.push(format!("{width}: no row in the rail"));
+            }
+            for row in &rows {
+                let shown = row["shown"].as_str().unwrap_or_default();
+                let av = shown.split(' ').next().unwrap_or_default();
+                if row["fits"] != true {
+                    wrong.push(format!(
+                        "{width}: the name does not hold what the row shows: {row}"
+                    ));
+                } else if !row["name"]
+                    .as_str()
+                    .is_some_and(|n| n.starts_with(&format!("{av}, ")))
+                {
+                    wrong.push(format!(
+                        "{width}: the name does not start with the avatar's letters: {row}"
+                    ));
+                }
+            }
+        }
+        assert_eq!(wrong, Vec::<String>::new());
+        // Narrow, the avatar is all it shows.
+        assert_eq!(thin[0]["shown"], "S1", "{thin}");
+        Ok(())
+    });
+}
+
 /// In a window 800 and 640 points wide (as wide as a 1280 one at 160 % and 200 %) nothing is
 /// cut and no page scrolls sideways: the history with a chat picked, the agents view, the new
 /// agent dialog, and a chat with tool cards, a change and a permission request.
@@ -1035,8 +1108,8 @@ const HEAD_CHIPS_JS: &str = "const h = document.querySelector('#root .ajan .chea
         : a && a.classList.contains('fa-hc-more') ? '+N' : null, \
       menu: [...document.querySelectorAll('.fa-hc-menu [role=menuitem]')].map((o) => o.textContent.replace(/\\s+/g, ' ').trim()) });";
 
-/// The chips of a chat's head (s928ih: "Bağlam N%", "Konuşabilir: N ajan", "↳ X başlattı") are
-/// said with its name, as its description, whether they are shown or not. Out of room they
+/// The chips of a chat's head (s928ih: "Bağlam N%", "MCP N" (98k3ly), "Konuşabilir: N ajan",
+/// "↳ X başlattı") are said with its name, as its description, whether they are shown or not. Out of room they
 /// first get shorter, then fold into one "+N" button: a Tab stop before the head's buttons, named with what they say,
 /// whose menu lists them; Escape closes it and focus goes back to "+N". The head keeps its
 /// height and nothing is cut, wide and narrow.
@@ -1048,19 +1121,22 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
             let v = d.shell(HEAD_CHIPS_JS)?;
             serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
         };
+        // Its own chip: "MCP 1" (Faustian's own server, mcp.js), once the chat's servers are read.
+        d.there("shell", "#root .ajan .chead .fa-hchips > .fa-mcp")?;
         let before = head()?;
-        assert_eq!(before["said"], Value::Null, "{before}");
-        // Three chips put where v2 draws them, under the name (this chat has none of its own;
-        // drive.rs's `a_chip_that_comes_to_a_chats_head_does_not_move_the_chat` has the real
-        // ones): team.js puts them in the head's first row.
+        assert_eq!(before["said"], "MCP 1", "{before}");
+        // Two chips put where v2 draws them, under the name (drive.rs's
+        // `a_chip_that_comes_to_a_chats_head_does_not_move_the_chat` has the real ones): team.js
+        // puts them in the head's first row, "MCP 1" after "Bağlam N%".
         d.shell(
             "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
-             for (const t of ['Bağlam 26%', 'Konuşabilir: 2 ajan', '↳ Yardımcı sohbet başlattı']) { \
-               const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; r.append(c); } \
+             for (const t of ['Bağlam 26%', 'Konuşabilir: 2 ajan']) { \
+               const c = document.createElement('span'); c.className = t.startsWith('Bağlam') ? 'chip fa-ctx fa-hc-whole' : 'chip'; \
+               c.textContent = t; r.append(c); } \
              return true;",
         )?;
-        let said = "Bağlam 26%, Konuşabilir: 2 ajan, Yardımcı sohbet başlattı";
-        d.there("shell", "#root .ajan .chead h1[aria-describedby]")?;
+        let said = "Bağlam 26%, MCP 1, Konuşabilir: 2 ajan";
+        d.there("shell", "#root .ajan .chead .fa-hchips > .fa-ctx + .fa-mcp")?;
         let wide = head()?;
         assert_eq!(wide["said"], said, "{wide}");
         assert_eq!(
@@ -1076,8 +1152,10 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
             Vec::<String>::new(),
             "wide, with the chips"
         );
-        // Narrow: first they get shorter (…), all three still shown, nothing cut.
-        narrow(d, 640.0)?;
+        // Narrower: first they get shorter (…), all three still shown, nothing cut. (At 640 the
+        // working chat's head, with its "Durdur", has 183 px for them: "Bağlam" and "MCP" whole
+        // and a third at its shortest need 206, so they fold, as below.)
+        narrow(d, 720.0)?;
         let short = head()?;
         assert!(
             short["shown"].as_array().is_some_and(|s| s.len() == 3) && short["more"].is_null(),
@@ -1086,21 +1164,24 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
         assert_eq!(
             misfits(d, "shell")?,
             Vec::<String>::new(),
-            "at 640, shorter"
+            "at 720, shorter"
         );
-        // Then, with more than fit even when short, folded into "+6", said the same.
+        // Then, at 640 with more than fit even when short, folded into "+7", said the same: the
+        // three above (Bağlam, MCP, Konuşabilir) and the four put now (↳ and three more).
+        narrow(d, 640.0)?;
         d.shell(
             "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
-             for (const t of ['Dördüncü çip', 'Beşinci çip', 'Altıncı çip']) { \
+             for (const t of ['↳ Yardımcı sohbet başlattı', 'Dördüncü çip', 'Beşinci çip', 'Altıncı çip']) { \
                const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; r.append(c); } \
              return true;",
         )?;
-        let said = format!("{said}, Dördüncü çip, Beşinci çip, Altıncı çip");
+        let said =
+            format!("{said}, Yardımcı sohbet başlattı, Dördüncü çip, Beşinci çip, Altıncı çip");
         d.there("shell", "#root .ajan .chead .fa-hc-more:not([hidden])")?;
         let folded = head()?;
         assert_eq!(
             folded["more"],
-            format!("+6 Sohbet bilgisi: {said}"),
+            format!("+7 Sohbet bilgisi: {said}"),
             "{folded}"
         );
         assert_eq!(folded["said"], said, "{folded}");
@@ -1119,7 +1200,7 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
         );
         let tree = d.shell(AX_JS)?;
         sound(&tree, "the head with its chips folded");
-        let more = node(&tree, "button", &format!("+6 Sohbet bilgisi: {said}"));
+        let more = node(&tree, "button", &format!("+7 Sohbet bilgisi: {said}"));
         assert_eq!(more["focusable"], true, "{more}");
         assert_eq!(more["st"]["haspopup"], "menu", "{more}");
         assert_eq!(more["st"]["expanded"], "false", "{more}");
@@ -1131,6 +1212,8 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
             open["menu"],
             json!([
                 "Bağlam 26%",
+                // Its title under it (team.js: a chip's tip is its line's hint).
+                "MCP 1Bu sohbetin MCP sunucuları",
                 "Konuşabilir: 2 ajan",
                 "↳ Yardımcı sohbet başlattı",
                 "Dördüncü çip",
@@ -1143,13 +1226,97 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
         let tree = d.shell(AX_JS)?;
         node(&tree, "menu", "Sohbet bilgisi");
         assert_eq!(
-            node(&tree, "button", &format!("+6 Sohbet bilgisi: {said}"))["st"]["expanded"],
+            node(&tree, "button", &format!("+7 Sohbet bilgisi: {said}"))["st"]["expanded"],
             "true"
         );
         assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
         d.there("shell", "body:not(:has(.fa-hc-menu))")?;
         let closed = head()?;
         assert_eq!(closed["on"], "+N", "focus did not go back to +N: {closed}");
+        Ok(())
+    });
+}
+
+/// The shown chat's MCP chip and its panel (98k3ly, mcp.js) from the keyboard: the chip is a
+/// button named with what it says ("MCP 1": Faustian's own server), saying it opens a dialog;
+/// Enter opens the panel, a dialog named "MCP sunucuları", the keyboard on its first switch,
+/// named with its server; nothing in it is unnamed, and Tab goes round inside it. Escape closes it and the keyboard is back on
+/// the chip. Folded into the head's "+N", its line there opens the panel, and Escape goes back
+/// to "+N".
+#[test]
+fn the_chats_mcp_panel_is_reached_and_left_from_the_keyboard() {
+    driven(|d| {
+        d.start_chat()?;
+        d.there("shell", "#root .ajan .chead .fa-hchips > .fa-mcp")?;
+        let tree = d.shell(AX_JS)?;
+        let chip = node(&tree, "button", "MCP 1");
+        assert_eq!(chip["focusable"], true, "{chip}");
+        assert_eq!(chip["st"]["haspopup"], "dialog", "{chip}");
+        assert_eq!(chip["st"]["expanded"], "false", "{chip}");
+        let on = "const a = document.activeElement; \
+            return [a.getAttribute('role'), a.getAttribute('aria-label') || a.textContent.replace(/\\s+/g, ' ').trim()];";
+        d.shell("const b = document.querySelector('#root .ajan .chead .fa-mcp'); b.focus(); b.click(); return true;")?;
+        d.there("shell", ".fa-mcp-panel[role=dialog] .fa-mcp-row")?;
+        assert_eq!(d.shell(on)?, json!(["switch", "faustian: bu sohbete ver"]));
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "the MCP panel");
+        node(&tree, "dialog", "MCP sunucuları");
+        assert_eq!(node(&tree, "button", "MCP 1")["st"]["expanded"], "true");
+        assert_eq!(misfits(d, "shell")?, Vec::<String>::new(), "the panel open");
+        // Tab goes round inside it: Shift+Tab from the switch is on its ✕, then on its last
+        // button; Tab from there is on the ✕ again.
+        let back = press("Tab", "Tab", "shiftKey: true,");
+        assert_eq!(d.shell(&back)?, true);
+        assert_eq!(d.shell(on)?, json!([Value::Null, "Kapat"]));
+        assert_eq!(d.shell(&back)?, true);
+        assert_eq!(
+            d.shell(on)?,
+            json!([Value::Null, "Ayarlar › MCP sunucuları"]),
+            "Shift+Tab went out of the panel"
+        );
+        assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+        assert_eq!(
+            d.shell(on)?,
+            json!([Value::Null, "Kapat"]),
+            "Tab went out of the panel"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-mcp-panel))")?;
+        assert_eq!(
+            d.shell("return document.activeElement.classList.contains('fa-mcp');")?,
+            true,
+            "the keyboard is not back on the chip"
+        );
+
+        // Folded into "+N" (more chips than a 640 px head holds): from its menu.
+        narrow(d, 640.0)?;
+        d.shell(
+            "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
+             for (const t of ['Konuşabilir: 2 ajan', '↳ Yardımcı sohbet başlattı', 'Dördüncü çip', 'Beşinci çip']) { \
+               const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; r.append(c); } \
+             return true;",
+        )?;
+        d.there("shell", "#root .ajan .chead .fa-hc-more:not([hidden])")?;
+        d.shell("const b = document.querySelector('#root .ajan .chead .fa-hc-more'); b.focus(); b.click(); return true;")?;
+        d.there("shell", ".fa-hc-menu [role=menuitem]")?;
+        d.shell(
+            "const o = [...document.querySelectorAll('.fa-hc-menu [role=menuitem]')] \
+               .find((x) => x.textContent.trim().startsWith('MCP 1')); o.focus(); o.click(); return true;",
+        )?;
+        d.there("shell", ".fa-mcp-panel[role=dialog] .fa-mcp-row")?;
+        assert_eq!(d.shell(on)?, json!(["switch", "faustian: bu sohbete ver"]));
+        assert_eq!(
+            misfits(d, "shell")?,
+            Vec::<String>::new(),
+            "at 640, the panel open"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-mcp-panel))")?;
+        assert_eq!(
+            d.shell("return document.activeElement.classList.contains('fa-hc-more');")?,
+            true,
+            "the keyboard is not back on +N"
+        );
         Ok(())
     });
 }
@@ -1754,6 +1921,88 @@ fn bekleyenler_says_what_a_screen_reader_needs() {
                 ["SorS", true, "Hub bunu şimdilik desteklemiyor"]
             ])
         );
+        Ok(())
+    });
+}
+
+/// The owner card (98k3ly) for a keyboard and a reader: the user's terminal asks to add an MCP
+/// server and the card comes in the app's own layer (not `confirm()`): an alert dialog, modal,
+/// named by its title and described by what is asked; the card a group named by who asks and
+/// what. The focus starts on "Reddet" (Escape its key, said by `aria-keyshortcuts`); "Onayla" is
+/// a Tab stop with no key, off until the card is armed; Tab goes round the card's two buttons and
+/// stays in the layer. Escape rejects the card: the terminal is refused, the layer goes and the
+/// keyboard is back where it was.
+#[test]
+fn an_owner_card_is_answered_from_the_keyboard_and_said_to_a_reader() {
+    const ASK_JS: &str = "const q = document.querySelector('body > .fa-owner .fa-owner-d'); \
+         const a = document.activeElement; \
+         if (!q) return { open: false, inLayer: !!(a && a.closest('.fa-owner')) }; \
+         const name = document.getElementById(q.getAttribute('aria-labelledby')); \
+         const says = document.getElementById(q.getAttribute('aria-describedby')); \
+         const c = q.querySelector('.fa-oc'); \
+         const yes = c.querySelector('.fa-oc-yes'); const no = c.querySelector('.fa-oc-no'); \
+         return { open: true, role: q.getAttribute('role'), modal: q.getAttribute('aria-modal'), \
+           name: name && name.textContent, says: says && says.textContent, \
+           card: [c.getAttribute('role'), c.getAttribute('aria-label')], \
+           no: [no.firstChild.textContent, no.getAttribute('aria-keyshortcuts'), no.tabIndex], \
+           yes: [yes.firstChild.textContent, yes.getAttribute('aria-keyshortcuts'), yes.tabIndex, yes.getAttribute('aria-disabled')], \
+           on: a && q.contains(a) ? a.dataset.k : null };";
+    let s = common::Scratch::new();
+    let drv = t01_driver::client::Scratch::new(s.dir.path()).unwrap();
+    driven::driven_on(&s, &drv, None, "quit", |d| {
+        d.there("shell", "#root .inbox")?;
+        let got = s.terminal_asks(
+            "mcpServers.add",
+            json!({"name": "notlar", "command": "notlar-mcp"}),
+        );
+        d.there("shell", "body > .fa-owner .fa-oc[data-state=\"armed\"]")?;
+        let q = d.shell(ASK_JS)?;
+        let card = q["on"].as_str().unwrap_or_default().to_string();
+        let id = card.strip_prefix("owner-reject:").unwrap_or_default();
+        assert!(!id.is_empty(), "the focus is not on Reddet: {q}");
+        assert_eq!(
+            (&q["role"], &q["modal"], &q["name"]),
+            (
+                &json!("alertdialog"),
+                &json!("true"),
+                &json!("Onayın gerekiyor")
+            ),
+            "{q}"
+        );
+        assert!(
+            q["says"]
+                .as_str()
+                .is_some_and(|t| t.contains("MCP sunucularını değiştirmek istiyor")),
+            "the layer is not described: {q}"
+        );
+        assert_eq!(
+            q["card"],
+            json!(["group", "Terminal: MCP sunucusu eklemek istiyor"])
+        );
+        assert_eq!(q["no"], json!(["Reddet", "Escape", 0]), "{q}");
+        assert_eq!(q["yes"], json!(["Onayla", null, 0, null]), "{q}");
+        // Tab goes round the card's two buttons and stays in the layer.
+        let mut seen = vec![q["on"].clone()];
+        for _ in 0..2 {
+            assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+            seen.push(d.shell(ASK_JS)?["on"].clone());
+        }
+        assert_eq!(
+            seen,
+            [
+                json!(format!("owner-reject:{id}")),
+                json!(format!("owner-approve:{id}")),
+                json!(format!("owner-reject:{id}"))
+            ]
+        );
+        // Escape: rejected; the layer goes and the keyboard is not left in it.
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        assert_eq!(
+            common::terminal_got(&got)?,
+            Err("owner_card_rejected".to_string())
+        );
+        d.there("shell", "body:not(:has(.fa-owner))")?;
+        assert_eq!(d.shell(ASK_JS)?, json!({"open": false, "inLayer": false}));
         Ok(())
     });
 }

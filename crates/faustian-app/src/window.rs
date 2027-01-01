@@ -197,8 +197,10 @@ fn page_failure_text(kind: &str) -> &'static str {
 /// kind ones whose page never starts: the one the window opens and the one it makes in its
 /// place when the host gave that up, so the window says the page did not open; the next one,
 /// the user's "Yeniden dene", starts as any other. `shell:once|chat:once` is the first island
-/// alone: the one the window makes in its place starts. macOS only: the host watches there.
-#[cfg(all(feature = "automation", target_os = "macos"))]
+/// alone: the one the window makes in its place starts. macOS and Windows: the host watches
+/// there (on Windows the island's build holds its island thread, as a WebView2 controller that
+/// never comes does).
+#[cfg(all(feature = "automation", any(target_os = "macos", windows)))]
 fn never_start_for_test(kind: &str) {
     use std::sync::atomic::{AtomicU32, Ordering};
     static MADE: AtomicU32 = AtomicU32::new(0);
@@ -210,7 +212,10 @@ fn never_start_for_test(kind: &str) {
         _ => (never.as_str(), 2),
     };
     if of == kind && MADE.fetch_add(1, Ordering::Relaxed) < islands {
+        #[cfg(target_os = "macos")]
         fa_island_host::mac::never_start_for_test();
+        #[cfg(windows)]
+        fa_island_host::win::stall_for_test();
     }
 }
 
@@ -244,7 +249,7 @@ impl Page {
     ) -> anyhow::Result<Page> {
         let inbox: Inbox = Rc::default();
         let drops = FileDrops::default();
-        #[cfg(all(feature = "automation", target_os = "macos"))]
+        #[cfg(all(feature = "automation", any(target_os = "macos", windows)))]
         never_start_for_test(kind);
         let island = Island::create(spec.with_file_drops(&drops), inbox.clone(), window, cx)?;
         island.view.set_background(island_bg(), cx);
@@ -558,6 +563,9 @@ pub struct AppWindow {
     restart_stops: [gpui::FocusHandle; 2],
     /// The hub was asked to stop for a restart ([`ToHub::Restart`]) and is not back yet.
     restarting: bool,
+    /// Dialling again for the proven window's place (ehv13x, [`FromHub::Rejoining`]) until
+    /// [`FromHub::Back`]: the band does not say this window did not start the hub meanwhile.
+    rejoining: bool,
 }
 
 /// The restart question ([`AppWindow::ask_restart`]): how many agents work, and whether its
@@ -941,6 +949,7 @@ impl AppWindow {
             restart_asked: None,
             restart_stops: [cx.focus_handle(), cx.focus_handle()],
             restarting: false,
+            rejoining: false,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
                 task,
@@ -1133,8 +1142,8 @@ impl AppWindow {
                 // A paste that gave the page no file (Linux: WebKitGTK gives the page no
                 // picture): the host reads the clipboard's picture, after the user's paste key
                 // in this island only, and the pane keeps it for the next message and answers
-                // the page. The bytes go to the pane only: no file, no log.
-                #[cfg(target_os = "linux")]
+                // the page. The bytes go to the pane only: no file, no log. On macOS and
+                // Windows the page asks for none, and one asked is refused at once.
                 Inbound::App(env) if env.t == "clip.readFiles" && env.is_request() => {
                     report("clip_read", json!({"for": to}));
                     if let Some(page) = &c.page {
@@ -1554,6 +1563,15 @@ impl AppWindow {
                     json!({"ms": ms(self.started), "why": why, "says": says}),
                 );
             }
+            // Dialling again for the proven window's place (ehv13x): neither "did not start the
+            // hub" nor lost until it is back; the drawer is opening meanwhile.
+            FromHub::Rejoining => {
+                self.rejoining = true;
+                report("hub_rejoining", json!({"ms": ms(self.started)}));
+                if let Some(t) = &self.term {
+                    let _ = t.to_pane.send(term::PageIn::Rejoining);
+                }
+            }
             // Back: ready again with the accounts as they are now. The panes' streams come
             // back by themselves (`hub::watch`), so the open chat and the list are not reopened.
             // Whether the hub takes it as its proven window is asked again: a hub it started
@@ -1569,6 +1587,11 @@ impl AppWindow {
                     proven_ui,
                 });
                 self.restarting = false;
+                if std::mem::take(&mut self.rejoining)
+                    && let Some(t) = &self.term
+                {
+                    let _ = t.to_pane.send(term::PageIn::Back);
+                }
                 report(
                     "hub_back",
                     json!({"ms": ms(self.started), "accounts": ids, "provenUi": proven_ui}),
@@ -2546,7 +2569,9 @@ impl AppWindow {
     }
 
     /// The island of `kind` whose page the host gave up is made anew, once: false when it is
-    /// itself one the window made anew (or it could not be made), and the user is told.
+    /// itself one the window made anew (or it could not be made), and the user is told. A page
+    /// left behind with its island thread ([`Island::left_behind`]) is made anew whatever it
+    /// was, without using up that once.
     fn remake_page(
         &mut self,
         n: usize,
@@ -2554,14 +2579,22 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.page_of(kind).is_none_or(|p| p.remade) {
+        // A page given up only because its island thread was left for another page (Windows):
+        // not its own failure, so its one try is not used up by it.
+        let Some((remade, left_behind)) = self
+            .page_of(kind)
+            .map(|p| (p.remade, p.island.left_behind()))
+        else {
+            return false;
+        };
+        if remade && !left_behind {
             return false;
         }
         self.open_again(kind, window, cx);
         let Some(p) = self.page_of(kind) else {
             return false;
         };
-        p.remade = true;
+        p.remade = remade || !left_behind;
         self.remade[n] += 1;
         report(
             "island_remade",
@@ -2636,7 +2669,7 @@ impl AppWindow {
     }
 
     /// A new island in place of the one of `kind` (`shell` or `chat`): a new web view, the
-    /// same page; the chat's bound to the same chat.
+    /// same page; the chat's bound to the same chat, with what the old page saved (its draft).
     fn open_again(&mut self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         if kind == shell::KIND {
             self.shell = None;
@@ -2652,8 +2685,15 @@ impl AppWindow {
                 }
             }
         } else if let Some(c) = self.chat.as_mut() {
-            c.page = None;
-            c.page = Self::chat_page(&c.chat, c.saved.take(), window, cx);
+            // What the old page saved last (its draft, saved as it changes) goes to the new
+            // one, as a thawed page gets it: the draft the page sends the pane a second after
+            // the last key may never come (the old page and what it sends go now).
+            let saved = c
+                .page
+                .take()
+                .and_then(|p| p.bridge.state().cloned())
+                .or_else(|| c.saved.take());
+            c.page = Self::chat_page(&c.chat, saved, window, cx);
             self.focus_state.page_changed();
         }
         cx.notify();
@@ -2781,6 +2821,7 @@ impl AppWindow {
     /// so under the top bar, with "Ajanları durdurup hub'ı yeniden başlat".
     pub(crate) fn unproven(&self) -> bool {
         !self.restarting
+            && !self.rejoining
             && matches!(
                 self.hub_state,
                 Some(FromHub::Ready {

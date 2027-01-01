@@ -101,6 +101,9 @@
 //! - `test.renewals` → `{accounts: {<id>: {tries, busy, renewed}}}`: each account's key renewals
 //!   since the hub started ([`renew`])
 //! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
+//! - `test.origin {pid}` → `{origin, agentOf}`: where that process is in the hub's process tree,
+//!   as a connection from it would be said ([`crate::tree`]); for a process that does not dial
+//!   the hub's socket (its MCP endpoint)
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Notice, Sub, TAIL, delta};
@@ -116,6 +119,8 @@ use crate::tools;
 mod chat_mcp;
 mod finished;
 mod lines;
+mod owner;
+pub(crate) use owner::CARD_OPS;
 mod renew;
 mod sleeper;
 mod team_ops;
@@ -442,6 +447,8 @@ pub struct Hub {
     test_ops: bool,
     /// A line in the hub's log.
     say: Say,
+    /// The agents' process trees: whose a connection is ([`crate::tree`]).
+    tree: crate::tree::Tree,
     /// Where chats are saved.
     store: crate::store::Store,
     /// The server, for how many clients are connected (set once it exists).
@@ -463,6 +470,8 @@ pub struct Hub {
     events: Mutex<crate::events::Events>,
     /// The terminals (`term.*`, [`crate::term`]).
     terms: crate::term::Terms,
+    /// The owner cards open, and the proven window they go to ([`owner`]).
+    owner: Mutex<owner::Cards>,
     /// Held while chats are written or deleted (before `chats`), so a save does not bring back
     /// the file of a chat deleted meanwhile.
     saving: Mutex<()>,
@@ -905,6 +914,52 @@ fn count_subagents(e: &mut Entry) {
         .values()
         .filter(|&&n| items.get(n).is_some_and(subagents::running))
         .count();
+}
+
+/// A tool call's part of its agent's commands, for the chat's agent terminal (m8yolw,
+/// [`crate::term::Terms::agent_show`]): what its adapter says in `_meta` (`terminal_info`: it is
+/// a command; `terminal_output_delta`; `terminal_input`, Codex's, shown only; `terminal_exit`),
+/// under the terminal id it gives (the tool call's own when none), with its command line (its
+/// `rawInput`'s, else its item's input).
+/// An update that says none of these, nor a command line, gives none.
+fn agent_piece(e: &Entry, id: &str, u: &Value) -> Option<crate::term::AgentPiece> {
+    let meta = &u["_meta"];
+    let (info, exit) = (&meta["terminal_info"], &meta["terminal_exit"]);
+    let text = crate::tools::terminal_text(u);
+    let typed = meta["terminal_input"]["data"].as_str();
+    let said = crate::tools::command_of(u);
+    if !info.is_object() && !exit.is_object() && text.is_none() && typed.is_none() && said.is_none()
+    {
+        return None;
+    }
+    let term = [
+        &info["terminal_id"],
+        &exit["terminal_id"],
+        &meta["terminal_output_delta"]["terminal_id"],
+        &meta["terminal_output"]["terminal_id"],
+        &meta["terminal_input"]["terminal_id"],
+    ]
+    .into_iter()
+    .find_map(Value::as_str)
+    .unwrap_or(id);
+    let command = said
+        .map(str::to_string)
+        .or_else(|| {
+            let n = *e.session.tools.get(id)?;
+            e.chat.items.get(n)?["input"].as_str().map(str::to_string)
+        })
+        .unwrap_or_default();
+    Some(crate::term::AgentPiece {
+        id: term.to_string(),
+        command,
+        begins: info.is_object(),
+        text: text.map(|t| match t {
+            crate::tools::Said::More(t) | crate::tools::Said::Whole(t) => t.to_string(),
+        }),
+        whole: matches!(text, Some(crate::tools::Said::Whole(_))),
+        input: typed.map(str::to_string),
+        exit: exit.is_object().then(|| exit["exit_code"].as_i64()),
+    })
 }
 
 /// Its tool calls still pending or in progress are over (a failed turn, an ended agent, a closed
@@ -1478,6 +1533,87 @@ fn proven_window(conn: &Conn, op: &str) -> Result<(), HubError> {
     Err(refused(ErrorCode::Refused, proven_window_only(op)))
 }
 
+/// An item's decision, the owner's (vcr45a, plan/19-pencere-kaniti-tr.md §3): accepting,
+/// reopening and dropping it, by its own op or by `item.setStatus` to that status. Any other
+/// status (done, toReview, running, todo) decides nothing and stays open to the CLI. An agent's
+/// own ways (its team tools, its `ITEM:` lines) keep their own rules.
+pub(crate) fn owner_decision(op: &str, args: &Map<String, Value>) -> bool {
+    match op {
+        "item.accept" | "item.reopen" | "item.drop" => true,
+        "item.setStatus" => matches!(
+            args.get("status").and_then(Value::as_str),
+            Some("accepted" | "reopened" | "dropped")
+        ),
+        _ => false,
+    }
+}
+
+/// A server's key argument (`key`), as `mcpServers.list` gives it; else `mcp_unknown_key`.
+fn mcp_key_arg(args: &Map<String, Value>) -> Result<String, HubError> {
+    let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+    if crate::mcp::servers::is_key(key) {
+        Ok(key.to_string())
+    } else {
+        Err(mcp_bad(
+            "mcp_unknown_key",
+            "Not an MCP server's key (mcpServers.list's key).",
+        ))
+    }
+}
+
+/// [`mcp_key_arg`] of a server added in Faustian: one from elsewhere is `mcp_not_own {key}`.
+fn mcp_own_key_arg(args: &Map<String, Value>) -> Result<String, HubError> {
+    let key = mcp_key_arg(args)?;
+    if key.starts_with("faustian:") {
+        return Ok(key);
+    }
+    Err(refused(
+        ErrorCode::Refused,
+        Notice::new(
+            "mcp_not_own",
+            json!({"key": key}),
+            "Only a server added in Faustian is changed or taken away here; turn this one off, or change it in its own file.",
+        ),
+    ))
+}
+
+/// A bad MCP server argument: its code and words.
+fn mcp_bad(code: &'static str, text: &str) -> HubError {
+    refused(ErrorCode::BadArgs, Notice::new(code, json!({}), text))
+}
+
+fn mcp_nothing_set() -> HubError {
+    mcp_bad(
+        "mcp_nothing_set",
+        "Say what to change: enabled, accounts, sourceAccounts or onlyChats; for an edit, command, args, env, url, headers or what to unset.",
+    )
+}
+
+/// A server that cannot be added ([`crate::mcp::servers::added`]), in its words.
+fn mcp_unfit(why: crate::mcp::servers::Unfit) -> HubError {
+    use crate::mcp::servers::Unfit;
+    let text = match why {
+        Unfit::Name => "A server's name is letters, digits, _, . and - only.",
+        Unfit::Command => "Write the command that starts the server.",
+        Unfit::Url => "Write an address starting with http:// or https://.",
+        Unfit::Scope => "A project's folder is a whole path.",
+    };
+    mcp_bad(why.code(), text)
+}
+
+/// A server not changed in place ([`crate::mcp::servers::edited`]), in its words.
+fn mcp_unchanged(why: crate::mcp::servers::Unchanged) -> HubError {
+    use crate::mcp::servers::Unchanged;
+    match why {
+        Unchanged::NotThere => mcp_bad(
+            "mcp_unknown_key",
+            "No server added in Faustian has this key (mcpServers.list's key).",
+        ),
+        Unchanged::Nothing => mcp_nothing_set(),
+        Unchanged::Unfit(u) => mcp_unfit(u),
+    }
+}
+
 /// The home whose MCP settings the hub reads ([`crate::mcp::servers`]): the user's, when the
 /// root is one of its Faustian folders (`~/.faustian-preview`, `~/.faustian`), or a home inside
 /// the root (a test's hub, [`faustian_hub_client::HubProgram::own_home`]). Any other root reads
@@ -1650,6 +1786,45 @@ fn proven_window_only(op: &str) -> Notice {
     Notice::new("proven_window_only", json!({"op": op}), text)
 }
 
+/// [`Hub::agent_gate`]'s refusal, in the hub's language ([`LANG_ENV`]): an agent's process
+/// (`agent_tree`), or one whose process could not be told (`origin_unknown`).
+fn tree_refusal(op: &str, rules: crate::tree::Rules) -> Notice {
+    let tr = turkish(std::env::var(LANG_ENV).ok().as_deref());
+    match rules {
+        crate::tree::Rules::Agent(chat) => {
+            let text = if tr {
+                format!(
+                    "Bu bağlantı bir ajanın süreç ağacından geliyor; ajan {op} yapamaz. Ajan \
+                     bunu kendi araçlarıyla (team) yapar. Komutu ajanın açtığı bir kabukta siz \
+                     çalıştırdıysanız kendi terminalinizden ya da Faustian penceresinden yapın."
+                )
+            } else {
+                format!(
+                    "This connection comes from an agent's process tree; an agent may not do \
+                     {op} here. An agent does this with its own (team) tools. If you ran this in \
+                     a shell an agent opened, do it from your own terminal or the Faustian \
+                     window."
+                )
+            };
+            Notice::new("agent_tree", json!({"op": op, "chat": chat}), text)
+        }
+        _ => {
+            let text = if tr {
+                format!(
+                    "Bu bağlantının süreci belirlenemedi; ajan kuralları uygulandı, {op} \
+                     yapılamaz. Yeniden deneyin."
+                )
+            } else {
+                format!(
+                    "This connection's process could not be determined, so the agent's rules \
+                     apply and {op} is not allowed. Try again."
+                )
+            };
+            Notice::new("origin_unknown", json!({"op": op}), text)
+        }
+    }
+}
+
 fn bad(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::BadArgs, msg)
 }
@@ -1774,12 +1949,16 @@ fn nickname_taken(nickname: &str) -> HubError {
 }
 
 impl Hub {
+    /// `tree`: made before the hub takes any connection or starts any agent ([`Tree::take`]).
+    ///
+    /// [`Tree::take`]: crate::tree::Tree::take
     pub fn new(
         root: &Path,
         epoch: u64,
         stop: watch::Sender<bool>,
         test_ops: bool,
         say: Say,
+        tree: crate::tree::Tree,
     ) -> Arc<Hub> {
         let (limits, unread) = crate::limits::load(root);
         if let Some(why) = unread {
@@ -1788,6 +1967,7 @@ impl Hub {
                 json!({"file": crate::limits::FILE, "error": why}),
             );
         }
+        tree.say_check(crate::limits::tree_check(&limits));
         Arc::new_cyclic(|me| Hub {
             root: root.to_path_buf(),
             epoch,
@@ -1800,6 +1980,7 @@ impl Hub {
             me: me.clone(),
             test_ops,
             say,
+            tree,
             store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
@@ -1828,6 +2009,7 @@ impl Hub {
                     }),
                 )
             },
+            owner: Mutex::default(),
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
             changed: tokio::sync::Notify::new(),
@@ -2068,6 +2250,7 @@ impl Hub {
         crate::limits::save(&self.root, &next)
             .map_err(|why| HubError::new(ErrorCode::Failed, format!("not kept: {why}")))?;
         *limits = next;
+        self.tree.say_check(crate::limits::tree_check(&*limits));
         let row = crate::limits::list(&*limits, Some(key))
             .and_then(|mut rows| rows.pop())
             .unwrap_or_default();
@@ -2104,6 +2287,7 @@ impl Hub {
             None => limits.reset(key),
         };
         done.map_err(|e| bad(e.to_string()))?;
+        self.tree.say_check(crate::limits::tree_check(&*limits));
         use crate::limits::LimitSource;
         let value = match limits.get_list(key) {
             Some(list) => json!(list),
@@ -2808,6 +2992,11 @@ impl Hub {
         });
         let last = tokio::task::block_in_place(|| start::last_worker(&all, args))?;
         let (chat, nickname, resumed) = self.item_chat(&last)?;
+        // Its chat is open now (its row's `live`, [`Hub::items_live`]): a page reads it again.
+        self.events
+            .lock()
+            .unwrap()
+            .projects(&last.project, vec![last.item.clone()]);
         Ok(last.answer(&chat, &nickname, resumed))
     }
 
@@ -3025,6 +3214,40 @@ impl Hub {
         crate::limits::projects(&*self.limits.lock().unwrap())
     }
 
+    /// Whose rules `conn`'s calls meet ([`crate::tree::rules`]): by its process, the proven
+    /// window the user's, none while `agents.treeCheck` is off.
+    fn rules<'c>(&self, conn: &'c Conn) -> crate::tree::Rules<'c> {
+        let check = crate::limits::tree_check(&*self.limits.lock().unwrap());
+        crate::tree::rules(
+            conn.origin(),
+            conn.role() == Role::Ui && conn.proven_ui(),
+            check,
+        )
+    }
+
+    /// The agent's rules on the hub's own socket (o29j8t): a connection whose process is an
+    /// agent's, or could not be told, only reads ([`crate::tree::agent_may_here`]), and makes a
+    /// project as its chat's `create_project` makes one (the user's switch, the folder rules);
+    /// anything else is refused, `agent_tree {op, chat}` or `origin_unknown {op}`. `None`: the
+    /// call goes on.
+    fn agent_gate(
+        &self,
+        rules: crate::tree::Rules,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Option<Result<Value, HubError>> {
+        use crate::tree::Gate;
+        match crate::tree::gate(rules, op, args) {
+            Gate::Pass | Gate::Window => None,
+            Gate::OwnWay(chat) => Some(match self.team_create_project(chat, args) {
+                Ok(team_ops::Answer::Now(v)) => Ok(v),
+                Ok(_) => Err(HubError::new(ErrorCode::Failed, "no answer")),
+                Err(n) => Err(refused(ErrorCode::Refused, n)),
+            }),
+            Gate::Refuse => Some(Err(refused(ErrorCode::Refused, tree_refusal(op, rules)))),
+        }
+    }
+
     /// One of the projects' ops ([`crate::projects::call`]), read and written off the hub's
     /// threads.
     fn projects_op(
@@ -3033,16 +3256,25 @@ impl Hub {
         op: &str,
         args: &Map<String, Value>,
     ) -> Result<Value, HubError> {
+        // The user's terminal makes a project as the user (v2's workitems-agents: "the terminal
+        // still creates a project anywhere, as the user"); only once whose it is is known
+        // (o29j8t): an agent's goes its own way ([`Hub::agent_gate`]).
+        let terminal_makes = op == "project.create"
+            && conn.role() != Role::Ui
+            && self.rules(conn) == crate::tree::Rules::User;
         tokio::task::block_in_place(|| {
             let ui = conn.role() == Role::Ui;
-            let r = crate::projects::call_seen(
+            let mut r = crate::projects::call_seen(
                 op,
                 args,
                 places::home().as_deref(),
-                ui,
+                ui || terminal_makes,
                 &self.projects_seq,
                 self.item_limits(),
             );
+            if let (Ok(snap), "project.snapshot") = (&mut r, op) {
+                self.items_live(snap);
+            }
             // The projects the page shows are the ones watched: the app's folders, and the
             // home's again each time it lists them (one added there meanwhile).
             if ui && r.is_ok() {
@@ -3060,6 +3292,29 @@ impl Hub {
             }
             r
         })
+    }
+
+    /// v2's `live` of the items' chat rows in a snapshot (its window's `liveState`, which its
+    /// Projects view reads with `closed` to say "sohbet kapandı"): the state of the hub's chat a
+    /// row names while that chat is open, else null. The projects' files do not know it.
+    fn items_live(&self, snap: &mut Value) {
+        let chats = self.chats.lock().unwrap();
+        let items = snap.get_mut("items").and_then(Value::as_array_mut);
+        for it in items.into_iter().flatten() {
+            let rows = it
+                .get_mut("runtime")
+                .and_then(|r| r.get_mut("chats"))
+                .and_then(Value::as_array_mut);
+            for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
+                let live = row
+                    .get("chat")
+                    .and_then(Value::as_str)
+                    .and_then(|k| chats.get(k))
+                    .filter(|e| !e.chat.closed)
+                    .map_or(Value::Null, |e| json!(e.chat.state.as_str()));
+                row.insert("live".into(), live);
+            }
+        }
     }
 
     /// Chat `chat` works on the item `b` keeps: its session id goes in its runtime row once
@@ -3578,7 +3833,7 @@ impl Hub {
             cwd: PathBuf::from(&folder),
             ..ClaudeOpts::default()
         };
-        let spec = match agent::claude_spec(&opts) {
+        let mut spec = match agent::claude_spec(&opts) {
             Ok(spec) => spec,
             Err(e) => {
                 let error = e.to_string();
@@ -3638,6 +3893,13 @@ impl Hub {
         };
         // Every permission question waits for `permission.answer`. A start that takes too long
         // is dropped, and its process with it.
+        // Its place in the hub's tree, its cgroup made first (o29j8t).
+        let slot = self.tree.slot(Some(key.as_str()));
+        spec.cgroup = slot.procs.clone();
+        #[cfg(windows)]
+        {
+            spec.job = slot.job.clone();
+        }
         let (agent, mut events) =
             match tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Ask)).await {
                 Ok(Ok(started)) => started,
@@ -3665,6 +3927,7 @@ impl Hub {
                 Err(_) => return fail(&self, too_slow("starting", "starting")),
             };
         let agent = Arc::new(agent);
+        self.tree.started(slot, &agent);
         let kept = self.with_chat(&key, |e| {
             let open = Some(e.session.closes) == closes;
             if open {
@@ -3690,6 +3953,19 @@ impl Hub {
                 let Some(a) = mine.upgrade() else { break };
                 if me.is_current(&k, &a) {
                     me.on_agent(&k, ev);
+                }
+            }
+            // Its process ended (or the hub let it go): the terminal its commands showed in ends
+            // with it (m8yolw), unless the chat's next agent shows in it already.
+            if let Some(me) = weak.upgrade() {
+                let next = me.with_chat(&k, |e| {
+                    e.session
+                        .agent
+                        .as_ref()
+                        .is_some_and(|a| !std::ptr::eq(Arc::as_ptr(a), mine.as_ptr()))
+                });
+                if next != Some(true) {
+                    me.terms.agent_ended(&k);
                 }
             }
         });
@@ -4595,6 +4871,9 @@ impl Hub {
         // The ended turn's reply, read while the chat is still held: once it is let go, a
         // message waiting may start the next turn, and its user item would hide this reply.
         let ended = std::cell::RefCell::new(None);
+        // What its commands printed, for the chat's agent terminal once the chat is let go
+        // (m8yolw), with the chat's name.
+        let shown: std::cell::RefCell<(String, Vec<crate::term::AgentPiece>)> = Default::default();
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -4717,6 +4996,11 @@ impl Hub {
                             mcp_signin::hide_in_update(&mut update, &urls);
                         }
                         let given = given.filter(|_| update["status"] != "failed");
+                        if let Some(piece) = agent_piece(e, &id, &update) {
+                            let mut shown = shown.borrow_mut();
+                            shown.0 = e.chat.nickname.clone();
+                            shown.1.push(piece);
+                        }
                         if let Some(n) = name
                             .as_deref()
                             .filter(|n| mcp_signin::auth_server(n).is_none())
@@ -5052,6 +5336,8 @@ impl Hub {
                 over
             })
             .unwrap_or(false);
+        let (nickname, pieces) = shown.into_inner();
+        self.terms.agent_show(key, &nickname, &pieces);
         if rate_new.get() {
             self.quota_heard(key);
             self.rate_heard();
@@ -5546,7 +5832,7 @@ fn review_label(last: &crate::projects::start::Last) -> String {
 /// processes of the same user reach this socket, and it checks no grant but `ui` (the app's
 /// own), so the app has every grant of the table and the user's terminal (`cli`, `client`) every
 /// one but `ui`; v2 called such a caller `terminal`.
-fn whoami(conn: &Conn) -> Value {
+fn whoami(conn: &Conn, checked: bool) -> Value {
     let ui = conn.role() == Role::Ui;
     let role = match conn.role() {
         Role::Cli | Role::Client => json!("terminal"),
@@ -5557,7 +5843,12 @@ fn whoami(conn: &Conn) -> Value {
         .map(|o| o.grant)
         .filter(|g| ui || *g != "ui")
         .collect();
-    json!({"role": role, "client": conn.label(), "name": conn.name(), "grants": grants})
+    // Where its process is (o29j8t), and whether that decides its rules (`agents.treeCheck`):
+    // an agent's, or one not told, only reads here ([`Hub::agent_gate`]).
+    let origin = conn.origin();
+    json!({"role": role, "client": conn.label(), "name": conn.name(), "grants": grants,
+        "origin": origin.map(|o| o.as_str()), "agentOf": origin.and_then(|o| o.chat()),
+        "checked": checked})
 }
 
 /// Pokes the hub when dropped: at the end of a call, whichever way it ends ([`Hub::poke`]).
@@ -5586,8 +5877,25 @@ impl Handler for Hub {
                 .entry(conn.label())
                 .or_insert_with(|| conn.clone());
         }
+        // Whose process it is decides first (o29j8t, plan/13 decision 3).
+        let rules = self.rules(conn);
+        if let Some(r) = self.agent_gate(rules, &call.op, &args) {
+            conn.reply(call.id, r);
+            return;
+        }
+        // What only the owner allows: the proven window does it, the user's terminal asks the
+        // owner on a card ([`owner`]), and anyone else is refused.
+        if owner::card_op(&call.op) && !(conn.role() == Role::Ui && conn.proven_ui()) {
+            if conn.role() == Role::Cli && rules == crate::tree::Rules::User {
+                return me.terminal_asks(conn, call.id, &call.op, args);
+            }
+            return conn.reply(
+                call.id,
+                Err(refused(ErrorCode::Refused, proven_window_only(&call.op))),
+            );
+        }
         let r = match call.op.as_str() {
-            "whoami" => Ok(whoami(conn)),
+            "whoami" => Ok(whoami(conn, rules != crate::tree::Rules::Unchecked)),
             "limits.list" => self.limits_list(&args),
             "limits.set" => self.limits_set(conn, &args, false),
             "limits.reset" => self.limits_set(conn, &args, true),
@@ -5652,6 +5960,12 @@ impl Handler for Hub {
             "item.set" => me.item_set(conn, &args),
             "item.continue" => me.item_continue(conn, &args),
             op @ ("plan.start" | "review.start") => me.helper_start(conn, op, &args),
+            // An item's decisions are the owner's: the proven window's only (vcr45a).
+            op if owner_decision(op, &args)
+                && let Err(e) = proven_window(conn, op) =>
+            {
+                Err(e)
+            }
             // A reopened item's comment goes to its agent too.
             op @ ("item.reopen" | "item.setStatus") => self
                 .projects_op(conn, op, &args)
@@ -5689,7 +6003,7 @@ impl Handler for Hub {
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.mcpRefresh" => me.mcp_refresh(&args),
             "chat.mcp" => return self.chat_mcp(conn, call.id, &args),
-            "chat.mcpSet" => me.chat_mcp_set(conn, &args),
+            op if owner::card_op(op) => me.card_do(op, &args),
             "chat.signin" => self.answer_sign_in(conn, &args),
             "chat.forget" => self.forget_chat(&args),
             "chat.team" => self.set_team(&args),
@@ -5729,6 +6043,14 @@ impl Handler for Hub {
                     all.iter().map(|(id, r)| (id.clone(), r.seen())).collect();
                 Ok(json!({"accounts": rows}))
             }
+            "test.origin" if self.test_ops => {
+                let pid = args.get("pid").and_then(Value::as_u64).map(|p| p as u32);
+                let origin = self.tree.origin(pid);
+                Ok(json!({
+                    "origin": origin.as_ref().map(|o| o.as_str()),
+                    "agentOf": origin.as_ref().and_then(|o| o.chat()),
+                }))
+            }
             "test.wakes" if self.test_ops => {
                 Ok(json!({"wakes": self.wakes.load(Ordering::Relaxed)}))
             }
@@ -5750,8 +6072,21 @@ impl Handler for Hub {
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
             op if op.starts_with("mcpClients.") => self.mcp_clients(conn, op, &args),
             "mcpServers.list" => return self.mcp_servers_list(conn, call.id, &args),
-            op if op.starts_with("mcpServers.") => self.mcp_servers_edit(conn, op, &args),
-            op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
+            "owner.cards" => proven_window(conn, &call.op).map(|()| self.owner_cards()),
+            "owner.answer" => proven_window(conn, &call.op).and_then(|()| self.owner_answer(&args)),
+            // The hub's terminals are the proven window's only (plan/19 §3, 3d).
+            op if op.starts_with("term.") => match proven_window(conn, op) {
+                Ok(()) => return self.terms.call(conn, call.id, op, &args),
+                Err(e) => Err(e),
+            },
+            // Not answered yet, but already the proven window's only: the gate is there before
+            // the op is (plan/19 §3, 3d).
+            op @ ("editor.claim" | "editor.release") => proven_window(conn, op).and_then(|()| {
+                Err(HubError::new(
+                    ErrorCode::UnknownOp,
+                    format!("unknown operation: {op}"),
+                ))
+            }),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),
@@ -5764,13 +6099,19 @@ impl Handler for Hub {
     /// name its hello gave (cut at 80 characters) and its role; never a token, a cookie or a path.
     fn opened(&self, conn: &Conn) {
         let name: String = conn.name().chars().take(80).collect();
+        // Whose it is, by its process (o29j8t): said before its first call.
+        if let Some(origin) = self.tree.origin(conn.peer_pid()) {
+            conn.set_origin(origin);
+        }
         (self.say)(
             "client connected",
-            json!({"client": conn.label(), "name": name, "role": conn.role()}),
+            json!({"client": conn.label(), "name": name, "role": conn.role(),
+                "origin": conn.origin().map(|o| o.as_str())}),
         );
         if let Some(token) = conn.token() {
             self.arc().client_link_opened(conn, token);
         }
+        self.owner_opened(conn);
     }
 
     fn closed(&self, conn: &Conn) {
@@ -5783,6 +6124,13 @@ impl Handler for Hub {
         }
         self.events.lock().unwrap().closed(conn);
         self.terms.closed(conn);
+        self.owner_closed(conn);
+    }
+
+    /// The proven window's place is free (ehv13x): windows hear it (`ui.free`), and one let in
+    /// unproven while it was taken comes again, once.
+    fn seat_freed(&self) {
+        self.events.lock().unwrap().ui_free();
     }
 }
 
@@ -5892,58 +6240,23 @@ impl Hub {
         done.map_err(bad)
     }
 
-    /// `mcpServers.set | add | remove`: a server's choices (on or off, its accounts), a server
-    /// added in Faustian, or one of those taken away (v2's `choose`, `add`, `remove`). The proven
-    /// window's only (refused `proven_window_only`). Written to the root's `mcp.json`, v2's
-    /// format, for the user only and whole or not at all; while the root has none, v2's is read
-    /// and never written (R1). Then `mcpServers.changed {key}`. The answer, the event and the log
-    /// have the server's key, never a setting of it. A chat's servers change at its next session.
-    fn mcp_servers_edit(
-        &self,
-        conn: &Conn,
-        op: &str,
-        args: &Map<String, Value>,
-    ) -> Result<Value, HubError> {
+    /// `mcpServers.set | add | edit | remove`: a server's choices (on or off, its accounts), a
+    /// server added in Faustian, one of those changed in place or taken away (v2's `choose`,
+    /// `add`, `remove`; `edit` is 98k3ly's). Done as asked: the proven window's call, or one the
+    /// owner allowed on an owner card ([`owner`]); the gate is the caller's. Written to the root's
+    /// `mcp.json`, v2's format, for the user only and whole or not at all; while the root has
+    /// none, v2's is read and never written (R1). Then `mcpServers.changed {key}`. The answer, the
+    /// event and the log have the server's key, never a setting of it. A chat's servers change at
+    /// its next session.
+    fn mcp_servers_now(&self, op: &str, args: &Map<String, Value>) -> Result<Value, HubError> {
         use crate::mcp::servers;
-        proven_window(conn, op)?;
-        let bad = |code: &'static str, text: &str| {
-            refused(ErrorCode::BadArgs, Notice::new(code, json!({}), text))
-        };
-        let key_arg = || -> Result<String, HubError> {
-            let key = args.get("key").and_then(Value::as_str).unwrap_or("");
-            if servers::is_key(key) {
-                Ok(key.to_string())
-            } else {
-                Err(bad(
-                    "mcp_unknown_key",
-                    "Not an MCP server's key (mcpServers.list's key).",
-                ))
-            }
-        };
         // One change at a time: each reads the file the one before wrote.
         static WRITES: Mutex<()> = Mutex::new(());
         let _one = WRITES.lock().unwrap_or_else(|e| e.into_inner());
-        let home = servers_home(places::home().as_deref(), &self.root);
-        let at = servers::Places {
-            home: home.as_deref(),
-            root: &self.root,
-        };
-        let mut data = servers::for_write(&at, &servers::read_file).map_err(|file| {
-            refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "mcp_file_unreadable",
-                    json!({"file": file.to_string_lossy()}),
-                    format!(
-                        "{} cannot be read as MCP settings, so it is left as it is; mend or move it first.",
-                        file.display()
-                    ),
-                ),
-            )
-        })?;
+        let mut data = self.mcp_servers_file()?;
         let (key, what) = match op {
             "mcpServers.set" => {
-                let key = key_arg()?;
+                let key = mcp_key_arg(args)?;
                 let enabled = args.get("enabled").and_then(Value::as_bool);
                 let only_chats = args.get("onlyChats").and_then(Value::as_bool);
                 // `sourceAccounts`: back to its source's; else the ones picked, when said.
@@ -5960,42 +6273,22 @@ impl Hub {
                     })
                 };
                 if enabled.is_none() && accounts.is_none() && only_chats.is_none() {
-                    return Err(bad(
-                        "mcp_nothing_set",
-                        "Say enabled, accounts, sourceAccounts or onlyChats.",
-                    ));
+                    return Err(mcp_nothing_set());
                 }
                 servers::choose(&mut data, &key, enabled, accounts, only_chats);
                 (key, "changed")
             }
             "mcpServers.add" => {
-                let server = servers::added(args).map_err(|why| {
-                    let text = match why {
-                        servers::Unfit::Name => {
-                            "A server's name is letters, digits, _, . and - only."
-                        }
-                        servers::Unfit::Command => "Write the command that starts the server.",
-                        servers::Unfit::Url => {
-                            "Write an address starting with http:// or https://."
-                        }
-                        servers::Unfit::Scope => "A project's folder is a whole path.",
-                    };
-                    bad(why.code(), text)
-                })?;
+                let server = servers::added(args).map_err(mcp_unfit)?;
                 (servers::add(&mut data, server), "added")
             }
+            "mcpServers.edit" => {
+                let key = mcp_own_key_arg(args)?;
+                let server = servers::edited(&data, &key, args).map_err(mcp_unchanged)?;
+                (servers::add(&mut data, server), "edited")
+            }
             "mcpServers.remove" => {
-                let key = key_arg()?;
-                if !key.starts_with("faustian:") {
-                    return Err(refused(
-                        ErrorCode::Refused,
-                        Notice::new(
-                            "mcp_not_own",
-                            json!({"key": key}),
-                            "Only a server added in Faustian is taken away here; turn this one off, or take it out of its own file.",
-                        ),
-                    ));
-                }
+                let key = mcp_own_key_arg(args)?;
                 if !servers::remove(&mut data, &key) {
                     return Ok(json!({"key": key}));
                 }
@@ -6027,10 +6320,50 @@ impl Hub {
         Ok(json!({"key": key}))
     }
 
+    /// The MCP servers' file as a write starts from it ([`crate::mcp::servers::for_write`]); one
+    /// that cannot be read as settings is left as it is (`mcp_file_unreadable {file}`).
+    fn mcp_servers_file(&self) -> Result<Value, HubError> {
+        use crate::mcp::servers;
+        let home = servers_home(places::home().as_deref(), &self.root);
+        let at = servers::Places {
+            home: home.as_deref(),
+            root: &self.root,
+        };
+        servers::for_write(&at, &servers::read_file).map_err(|file| {
+            refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "mcp_file_unreadable",
+                    json!({"file": file.to_string_lossy()}),
+                    format!(
+                        "{} cannot be read as MCP settings, so it is left as it is; mend or move it first.",
+                        file.display()
+                    ),
+                ),
+            )
+        })
+    }
+
     /// `mcpServers.list`: the MCP servers the agents may be given ([`crate::mcp::servers`]),
     /// for the open chats' folders and those asked for, each as [`crate::mcp::servers::row`]
     /// says it (never a key's value). The files are read off the hub's own threads.
     fn mcp_servers_list(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let view = self.mcp_servers_view(args);
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            let answer = view
+                .await
+                .map_err(|e| HubError::new(ErrorCode::Internal, e.to_string()));
+            conn.reply(id, answer);
+        });
+    }
+
+    /// [`Hub::mcp_servers_list`]'s answer, read off the hub's threads (an outside MCP client's
+    /// `list_mcp_servers` too).
+    pub(super) fn mcp_servers_view(
+        &self,
+        args: &Map<String, Value>,
+    ) -> tokio::task::JoinHandle<Value> {
         let mut folders: Vec<String> = self
             .chats
             .lock()
@@ -6049,11 +6382,7 @@ impl Hub {
                 .map(str::to_string),
         );
         let root = self.root.clone();
-        let conn = conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let rows = mcp_servers_rows(&root, &folders);
-            conn.reply(id, Ok(json!({"servers": rows})));
-        });
+        tokio::task::spawn_blocking(move || json!({"servers": mcp_servers_rows(&root, &folders)}))
     }
 
     /// `reach.set {reach?, mayStart?, mayCreateProjects?}`: the user's only. Refused
@@ -7191,7 +7520,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("accounts/claude")).unwrap();
         let (stop, _) = watch::channel(false);
-        let hub = Hub::new(dir.path(), 1, stop, false, Arc::new(|_: &str, _: Value| {}));
+        let hub = Hub::new(
+            dir.path(),
+            1,
+            stop,
+            false,
+            Arc::new(|_: &str, _: Value| {}),
+            crate::tree::Tree::new(),
+        );
         let start = hub.now_ms();
         let chat = Chat::new(
             "hub:1".into(),

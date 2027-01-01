@@ -4,3 +4,4 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:39:44Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T11:49:04Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at": "2026-12-29T16:40:59Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "29 Ara (#1221, dvvkc0): Linux tarball'ının ilk açılış denetimi libwebkit2gtk-4.1 >= 2.40'ı da sınamalı (webkit_web_view_call_async_javascript_function 2.40'ta geldi); eskisinde uygulama yüklenirken düşer, denetim bunu Türkçe söylemeli. plan/08 §3.7."}

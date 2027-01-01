@@ -6,6 +6,11 @@ license.workspace = true
 publish.workspace = true
 description = "HUB-13 + HUB-39 (zzweap): faustiand's wire layer (listener, framing detection, cursor readers, priority lanes, chunking, per-client byte caps), hub.metrics and `hub doctor`."
 
+[features]
+# TEST ONLY: `verify::SameExe`, the verifier of a test build of the app (faustiand's
+# `test-verifier`). A shipped build leaves it off and has none of its code.
+test-verifier = []
+
 # Stand-in until faustian-cli exists: `faustian-hub-doctor [--json] [--home DIR]`. The CLI crate
 # takes the command over as `faustian hub doctor` (calling faustian_hub_wire::doctor) and this
 # target goes. (The `faustian` stand-in binary belongs to faustian-hub-life.)

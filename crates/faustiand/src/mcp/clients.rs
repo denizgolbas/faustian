@@ -18,7 +18,7 @@ pub const TOKEN_ENV: &str = "FAUSTIAN_MCP_TOKEN";
 
 /// What an outside client may be given (v2's `GRANTS`), and what it may do until the user
 /// changes it (v2's `DEFAULT_GRANTS`: reading and messaging).
-pub const GRANTS: [(&str, bool); 7] = [
+pub const GRANTS: [(&str, bool); 8] = [
     ("read", true),
     ("message", true),
     ("autoChats", false),
@@ -26,11 +26,13 @@ pub const GRANTS: [(&str, bool); 7] = [
     ("permissions", false),
     ("jobs", false),
     ("jobsAdmin", false),
+    // Not v2's (98k3ly): changing the MCP servers, each change an owner card.
+    ("mcpServers", false),
 ];
 
 /// The team ops an outside client reaches, each as its grant allows (v2's table);
 /// `project.create`'s grant is an agent's alone.
-pub const CLIENT_OPS: [&str; 12] = [
+pub const CLIENT_OPS: [&str; 19] = [
     "team.list",
     "team.read",
     "team.accounts",
@@ -43,6 +45,13 @@ pub const CLIENT_OPS: [&str; 12] = [
     "team.option",
     "team.start",
     "team.permission",
+    "team.mcpServers",
+    "team.chatMcp",
+    "team.mcpAdd",
+    "team.mcpEdit",
+    "team.mcpSet",
+    "team.mcpRemove",
+    "team.chatMcpSet",
 ];
 
 /// How often a client's `lastSeen` is written while it keeps calling (v2: once a minute).

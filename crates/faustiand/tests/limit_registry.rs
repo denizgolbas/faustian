@@ -3,6 +3,8 @@
 //! set shows at once. It is the app's and the CLI's: an agent reads limits with MCP
 //! `get_limits` (g19yb1's), not this. Only a scratch data root.
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use serde_json::{Value, json};
@@ -37,6 +39,7 @@ async fn every_limit_is_listed_with_its_value_and_a_value_set_shows_at_once() {
             std::env::temp_dir()
         })
         .unwrap();
+    let dir = guard::Scratch::new(dir);
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(opts(&root)).await.unwrap();
 

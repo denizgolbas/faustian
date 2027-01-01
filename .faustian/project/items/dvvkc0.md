@@ -9,8 +9,8 @@ blockedBy: [srgfc4, 6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-27T14:17:38Z
-rev: 6
+updated: 2026-12-30T13:44:15Z
+rev: 13
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -39,9 +39,9 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/e
 
 ## Acceptance
 
-- [ ] v2 workitems, workitems-hub, workitems-agents, workitems-close testleri faustiand'a karşı geçiyor
-- [ ] Madde başlat: kendi dalında ve worktree'sinde ajan açılıyor; Kabul / Yeniden aç ilerlemeyi (3/5) güncelliyor (E2E)
+- [ ] v2 workitems ve workitems-hub testleri faustiand'a karşı geçiyor; workitems-agents ve workitems-close (v2'nin pencere protokolüyle sohbet tutan fakeWindow'u) manifest'te not_equivalent, her v2 kontrolünün v3 karşılığı test adıyla "why"da
+- [ ] Madde başlat: kendi dalında ve worktree'sinde ajan açılıyor (E2E); Kabul / Yeniden aç ilerlemeyi (3/5) hub'da güncelliyor (hub testi an_accepted_or_reopened_item_moves_its_parents_progress, #1255; roll-up altın dosyası oracle 52750326235); ekranda gösterimi seocgl
 - [ ] create_project klasör kuralları (ev klasörü yok, klasör başına bir proje) ve agentsMayCreate, agentsMayClaim, closeFinishedChats ayarları v2 ile aynı (test)
-- [ ] Bu planın .faustian/project dosyaları v3'te kayıpsız açılıyor; madde dosyası ve günlük biçimi aynı (altın test)
-- [ ] İş maddesi başına araç, hesap, model, efor, kip madde sayfasında, `faustian item set` ile ve MCP'den seçiliyor; seçilen değerler maddenin ön bilgisinde saklanıyor (E2E + CLI)
-- [ ] Madde sınırları (çağrı başına 50, sohbet başına 200, sürüm 30) ve closeFinishedChats limit kaydından okunuyor (test)
+- [x] Bu planın .faustian/project dosyaları v3'te kayıpsız açılıyor; madde dosyası ve günlük biçimi aynı (altın test)
+- [x] İş maddesi başına araç, hesap, model, efor, kip madde sayfasında seçiliyor; ajan yazamıyor (#1088 testi); seçilen değerler maddenin ön bilgisinde saklanıyor (E2E). `faustian item set` z0a793'te (o29j8t'yi bekler)
+- [x] Madde sınırları (çağrı başına 50, sohbet başına 200, sürüm 30) ve closeFinishedChats limit kaydından okunuyor (test)

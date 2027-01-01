@@ -96,7 +96,8 @@ MACOS = {
   "s8-mac" => "signing and notarising for macOS",
   "s8-mac-pool" => "s8-mac's runner pool",
   "s8-queue-probe" => "measures the runner queues",
-  "wbs1te-spike" => "crash capture: Mach exception ports and the out-of-process minidump, by hand"
+  "wbs1te-spike" => "crash capture: Mach exception ports and the out-of-process minidump, by hand",
+  "design-shots" => "design/shots are taken on macOS with the system font; compared with today's drawing there"
 }.freeze
 # A catch-all file that is one workflow's own source: deny.yml compares every stand-alone
 # workspace's deny.toml with the root one.

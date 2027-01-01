@@ -4,6 +4,7 @@
 //! `fixtures/projects/v2-golden.js` from a v2 checkout); the hub must give the same, and write an
 //! item's file as v2 writes it where a case records the file.
 
+mod guard;
 mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -15,7 +16,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -24,6 +25,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 fn fixture() -> std::path::PathBuf {
@@ -2375,7 +2381,8 @@ const STATUS_LINES: [&str; 3] = ["status", "updated", "rev"];
 
 /// Setting a status through the hub: the file's status, updated and rev lines change and nothing
 /// else (CRLF kept, a missing line put where v2 puts it), the log gets one line at its end, the
-/// question an item asked is answered, and the snapshot says the new status.
+/// question an item asked is answered, and the snapshot says the new status. The
+/// proven window sets them: accepting and dropping are the owner's (vcr45a).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_status_is_written_in_place_and_logged() {
     let dir = scratch();
@@ -2389,7 +2396,7 @@ async fn a_status_is_written_in_place_and_logged() {
     let before = (read("d4e5f6"), log("d4e5f6"), read("t6v7w8"));
     let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
     let root = Root::from_flag(base.join("data"));
-    let c = HubClient::connect(opts(&root, &base.join("home")))
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
         .unwrap();
     let done = c
@@ -2493,6 +2500,7 @@ async fn a_status_is_written_in_place_and_logged() {
 
 /// What is refused writes nothing: a stale expectRev (CONFLICT, with the item as it is), a
 /// reopening without a comment, dropping the goal, a status v2 does not know, an unreadable item.
+/// Asked by the proven window, as each decision is the owner's (vcr45a).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_status_writes_nothing() {
     let dir = scratch();
@@ -2512,7 +2520,7 @@ async fn a_refused_status_writes_nothing() {
     };
     let before = all();
     let root = Root::from_flag(base.join("data"));
-    let c = HubClient::connect(opts(&root, &base.join("home")))
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
         .unwrap();
     let mut said = Vec::new();
@@ -4475,11 +4483,14 @@ async fn an_agent_past_the_items_limits_waits_for_the_users_answer() {
 
 /// The app makes a project in a folder as v2 makes one: the same refusals and words, the same
 /// files (project.json, .gitattributes, the goal's item and its log, the runtime file), a
-/// personal project under the home folder, and a project taken off the list brought back.
+/// personal project under the home folder, and a project taken off the list brought back. The
+/// user's terminal makes one too, as the user.
 #[tokio::test(flavor = "multi_thread")]
 async fn projects_are_made_as_v2_makes_them() {
     answers_as_v2(&fixture().join("create"), 9).await;
-    // Only the app makes a project, for now: the CLI is refused, and nothing is made.
+    // The user's terminal makes one anywhere, as the user (v2's workitems-agents: "the terminal
+    // still creates a project anywhere, as the user"): its process is the user's (o29j8t; an
+    // agent's is tests/agent_tree.rs').
     let dir = scratch();
     let base = std::fs::canonicalize(dir.path()).unwrap();
     lay_out_set(&fixture().join("create"), &base);
@@ -4487,25 +4498,23 @@ async fn projects_are_made_as_v2_makes_them() {
     let mut o = opts(&root, &base.join("home"));
     o.link.role = Role::Cli;
     let cli = HubClient::connect(o).await.unwrap();
-    let folder = base.join("repo").to_string_lossy().into_owned();
-    match cli
+    let other = base.join("home/other");
+    std::fs::create_dir_all(&other).unwrap();
+    let made = cli
         .call_raw(
             "project.create",
-            json!({"folder": folder, "title": "From the CLI"}),
+            json!({"folder": other.to_string_lossy(), "title": "Mine"}),
         )
         .await
-    {
-        Err(LinkError::Hub { code, detail, .. }) => {
-            assert_eq!(code, Some(faustian_proto::ErrorCode::Refused));
-            assert_eq!(detail.unwrap()["code"], "project_create_ui_only");
-        }
-        other => panic!("the CLI made a project: {other:?}"),
-    }
+        .unwrap_or_else(|e| panic!("the user's terminal makes a project: {e:?}"));
+    assert_eq!(made["items"][0]["createdBy"], "user", "{made}");
     stop(cli, &root).await;
+    assert!(other.join(".faustian/project/project.json").exists());
     assert!(
         !base.join("repo/.faustian").exists(),
-        "the CLI made nothing"
+        "only where it was asked"
     );
+    let folder = base.join("repo").to_string_lossy().into_owned();
     // The app's refusals keep v2's words and carry a code, for the page to say them in its own.
     let app = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
@@ -5052,6 +5061,125 @@ async fn an_items_chat_started_before_a_restart_is_closed_once_it_is_finished() 
         .unwrap()
         .clone();
     assert!(row["closed"].is_u64(), "{row}");
+    stop(c, &root).await;
+}
+
+/// Item `id`'s last worker row in `project.snapshot`'s runtime (v2's `lastChat`).
+#[cfg(unix)]
+async fn last_worker_row(c: &HubClient, id: &str) -> Value {
+    let snap = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id)
+        .and_then(|i| i["runtime"]["chats"].as_array())
+        .and_then(|l| l.iter().rfind(|r| r["role"] == "worker").cloned())
+        .unwrap_or(Value::Null)
+}
+
+/// The projects' `projects.changed` events, from now on.
+#[cfg(unix)]
+async fn projects_events(c: &HubClient) -> EventStream {
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    c.subscribe(Subscription::events(kinds)).await.unwrap().1
+}
+
+/// v2's `live` of an item's chat row (its window's `liveState`), which v2's Projects view reads
+/// with `closed` to say "sohbet kapandı" (workitems-close: "the Projects view shows the chat
+/// closed and offers Open Chat", "the item no longer shows the chat closed"): the state of the
+/// hub's chat the row names while it is open, null once it is closed. Sürdür (`item.continue`)
+/// opens it again: `closed` stays written, `live` says it is open, and the projects' watchers
+/// are told (`projects.changed`) so a page reads it again. A hub started again after that takes
+/// the open chat up as its item's (its row's `closed` notwithstanding), and closes it once the
+/// item is finished again (v2: "done again: to review, and the chat closes again").
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_chat_row_says_whether_its_chat_is_open_and_continuing_opens_it_again() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let root = Root::from_flag(base.join("data"));
+    let connect = || async {
+        HubClient::connect(ui(opts(&root, &base.join("home"))))
+            .await
+            .unwrap()
+    };
+    let folders = json!({"folders": [repo.to_string_lossy()]});
+    let c = connect().await;
+    let mut events = projects_events(&c).await;
+    c.call_raw("project.list", folders.clone()).await.unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: You are working on item 3.2").await;
+    drop(chat_events);
+    // Open and its turn over: the chat's state.
+    let row = last_worker_row(&c, "m0n1p2").await;
+    assert_eq!(
+        (&row["chat"], &row["live"], &row["closed"]),
+        (&json!(a), &json!("idle"), &Value::Null),
+        "an open chat's row: {row}"
+    );
+    // Done: closed by the hub, its row says when and that it is not open.
+    settled(&mut events).await;
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "m0n1p2", "status": "done"}),
+    )
+    .await
+    .unwrap();
+    until_closed(&c, &a).await;
+    settled(&mut events).await;
+    let row = last_worker_row(&c, "m0n1p2").await;
+    assert!(
+        row["closed"].is_u64() && row["live"].is_null(),
+        "a closed chat's row: {row}"
+    );
+    // Sürdür: the same chat open again, said to the projects' watchers.
+    let go = c
+        .call_raw("item.continue", json!({"item": "m0n1p2"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&go["chat"], &go["resumed"]),
+        (&json!(a), &json!("reopened"))
+    );
+    let said = told(&mut events, Duration::from_secs(5)).await;
+    assert!(
+        said.as_ref()
+            .is_some_and(|d| d["project"] == "fixt01" && d["items"] == json!(["m0n1p2"])),
+        "Sürdür is told to the projects' watchers: {said:?}"
+    );
+    let row = last_worker_row(&c, "m0n1p2").await;
+    assert!(
+        row["closed"].is_u64() && row["live"].is_string(),
+        "a chat open again after Sürdür: {row}"
+    );
+    settled(&mut events).await;
+    drop(events);
+    stop(c, &root).await;
+
+    // A new hub: the chat came back open; set to work and done again, it is closed again.
+    let c = connect().await;
+    let mut events = projects_events(&c).await;
+    c.call_raw("project.list", folders).await.unwrap();
+    assert!(open_chats(&c).await.contains(&a), "the chat came back");
+    settled(&mut events).await;
+    for to in ["running", "done"] {
+        c.call_raw("item.setStatus", json!({"item": "m0n1p2", "status": to}))
+            .await
+            .unwrap();
+        settled(&mut events).await;
+    }
+    until_closed(&c, &a).await;
     stop(c, &root).await;
 }
 
@@ -5704,6 +5832,120 @@ async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
         .count();
     assert_eq!(users, 5, "only the answer was sent: {page}");
     stop(c, &root).await;
+}
+
+/// An item's decisions are the owner's (vcr45a, plan/19-pencere-kaniti-tr.md §3): accepting,
+/// reopening and dropping it, by their own ops or by `item.setStatus` to accepted, reopened or
+/// dropped. Only the hub's proven window makes them. The CLI, a `ui` that only read the cookie
+/// (an agent with a shell can), an outside client and an MCP connection are refused
+/// `proven_window_only` with the op, and no item file nor log changes. A status that decides
+/// nothing (done, toReview, running, todo) stays open to the CLI, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_decisions_are_the_proven_windows_only() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let all = || {
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(&items)
+            .unwrap()
+            .map(|e| {
+                let p = e.unwrap().path();
+                (
+                    p.file_name().unwrap().to_string_lossy().into_owned(),
+                    std::fs::read(&p).unwrap(),
+                )
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let status = |id: &str| {
+        let text = std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+        text.lines()
+            .find_map(|l| l.strip_prefix("status: "))
+            .unwrap()
+            .to_string()
+    };
+    let decisions = [
+        ("item.accept", json!({"item": "t6v7w8"})),
+        (
+            "item.reopen",
+            json!({"item": "a1b2c3", "comment": "Not yet."}),
+        ),
+        (
+            "item.drop",
+            json!({"item": "m0n1p2", "comment": "Not needed."}),
+        ),
+        (
+            "item.setStatus",
+            json!({"item": "d4e5f6", "status": "accepted"}),
+        ),
+        (
+            "item.setStatus",
+            json!({"item": "d4e5f6", "status": "dropped"}),
+        ),
+        (
+            "item.setStatus",
+            json!({"item": "d4e5f6", "status": "reopened", "comment": "Again."}),
+        ),
+    ];
+    let root = Root::from_flag(base.join("data"));
+    let app = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let before = all();
+    for role in [Role::Cli, Role::Ui, Role::Client, Role::Mcp] {
+        let mut o = opts(&root, &base.join("home"));
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        for (op, args) in &decisions {
+            match other.call_raw(op, args.clone()).await {
+                Err(LinkError::Hub {
+                    code,
+                    detail: Some(d),
+                    ..
+                }) => assert_eq!(
+                    (code, &d["code"], &d["args"]),
+                    (
+                        Some(ErrorCode::Refused),
+                        &json!("proven_window_only"),
+                        &json!({"op": op})
+                    ),
+                    "{op} {args} as {role:?}"
+                ),
+                other => panic!("{op} {args} as {role:?}: {other:?}"),
+            }
+        }
+        other.close().await;
+    }
+    assert!(
+        all() == before,
+        "a refused decision changed an item's files"
+    );
+
+    // A status that decides nothing stays the CLI's.
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    for to in ["done", "toReview", "running"] {
+        cli.call_raw("item.setStatus", json!({"item": "d4e5f6", "status": to}))
+            .await
+            .unwrap_or_else(|e| panic!("{to}: {e:?}"));
+        assert_eq!(status("d4e5f6"), to);
+    }
+    cli.close().await;
+
+    // The proven window makes each.
+    for ((op, args), to) in decisions.iter().zip([
+        "accepted", "reopened", "dropped", "accepted", "dropped", "reopened",
+    ]) {
+        app.call_raw(op, args.clone())
+            .await
+            .unwrap_or_else(|e| panic!("{op} {args}: {e:?}"));
+        assert_eq!(status(args["item"].as_str().unwrap()), to, "{op} {args}");
+    }
+    stop(app, &root).await;
 }
 
 /// `project.forget`, as v2's `forget` takes a project off the list (the Projeler page's

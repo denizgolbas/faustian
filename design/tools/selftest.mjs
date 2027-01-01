@@ -4,11 +4,12 @@
 // Kullanım: node selftest.mjs
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { url } from './shoot.mjs';
+import { open, url } from './shoot.mjs';
+import { checkShots } from './check-shots.mjs';
 import { newAuditPage, auditPage, pageFailures, pseudoTranslated } from './check.mjs';
 import { createRequire } from 'node:module';
 import { lintComponents } from './lint-components.mjs';
@@ -194,6 +195,41 @@ async function main() {
     const before = baseline.get(q).filter(f => f.kind === kind);
     const after = (await pageCase(page, cdp, q, mut)).filter(f => f.kind === kind);
     rows.push({ name, kind, red: after.length > before.length, clean: before.length === 0, sample: after[0] ? after[0].what.slice(0, 110) : '' });
+  }
+  // 16a8m4: design/shots'ta eski görüntü. Ayarlar'ın dark-warm'ı, nav'a bir satır gelince (#1237) yeniden
+  // çekilmemişti; burada o görüntü "MCP istemcileri" satırı silinmiş çizimden, depodakiler gibi kayıplı WebP
+  // olarak yapılır. Temiz: bugünkü çizimden yapılan görüntü.
+  {
+    const shotPage = await open(browser);
+    const shoot = async js => {
+      await shotPage.goto(url('screen=ayarlar&state=normal&theme=dark-warm&lang=tr'));
+      await shotPage.waitForSelector('body[data-ready="1"]');
+      if (js) {
+        await shotPage.evaluate(js);
+        await shotPage.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      }
+      const png = 'data:image/png;base64,' + (await shotPage.screenshot()).toString('base64');
+      const webp = await shotPage.evaluate(async src => {
+        const i = new Image(); i.src = src; await i.decode();
+        const c = new OffscreenCanvas(i.naturalWidth, i.naturalHeight); c.getContext('2d').drawImage(i, 0, 0);
+        const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/webp', quality: 0.88 })).arrayBuffer());
+        let s = ''; for (let k = 0; k < b.length; k += 0x8000) s += String.fromCharCode(...b.subarray(k, k + 0x8000));
+        return btoa(s);
+      }, png);
+      return Buffer.from(webp, 'base64');
+    };
+    const tmp = mkdtempSync(join(tmpdir(), 'k4self-shots-'));
+    const shotsOf = async (name, js) => {
+      const d = join(tmp, name, 'shots', 'ayarlar');
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, 'normal.dark-warm.tr.webp'), await shoot(js));
+      return checkShots(join(tmp, name), { design });
+    };
+    const old = await shotsOf('eski', `[...document.querySelectorAll('.sx-nav .list-row')].find(e => e.textContent.trim() === 'MCP istemcileri').remove();`);
+    const fresh = await shotsOf('taze', null);
+    await shotPage.close();
+    rmSync(tmp, { recursive: true, force: true });
+    rows.push({ name: 'design/shots: ekran değişti, görüntüsü (ayarlar dark-warm) yeniden çekilmedi', kind: 'görüntü', red: old.some(r => /^eski:/.test(r.error || '')), clean: fresh.every(r => !r.error), sample: (old[0] && old[0].error) || '' });
   }
   await browser.close();
 

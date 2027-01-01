@@ -605,35 +605,6 @@
       }
     },
     {
-      "name": "item.claim",
-      "grant": "items",
-      "agents": true,
-      "since": "v2",
-      "cli": {
-        "none": "agents' work-item tools and the app in v2"
-      },
-      "description": "Take an unblocked todo item and bind this chat to it (only with faustian.projects.agentsMayClaim).",
-      "args": {
-        "type": "object",
-        "properties": {
-          "project": {
-            "type": "string",
-            "description": "The project.",
-            "maxLength": 10000
-          },
-          "item": {
-            "type": "string",
-            "description": "The item.",
-            "maxLength": 10000
-          }
-        },
-        "required": [
-          "item"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "item.setStatus",
       "grant": "items",
       "agents": true,
@@ -641,7 +612,7 @@
       "cli": {
         "none": "agents' work-item tools and the app in v2"
       },
-      "description": "Set an item's status: todo, running, done, toReview, accepted, reopened or dropped, as the caller may. An agent never accepts.",
+      "description": "Set an item's status: todo, running, done, toReview, accepted, reopened or dropped, as the caller may. An agent never accepts. Accepted, reopened and dropped are the user's decisions: only the window that started the hub (its proven window, plan/19) sets them; another connection, the CLI too, is refused proven_window_only. The other statuses stay open to the CLI.",
       "args": {
         "type": "object",
         "properties": {
@@ -721,54 +692,6 @@
             "type": "array",
             "description": "Flags to remove.",
             "maxItems": 20,
-            "x-maxJson": 200000
-          }
-        },
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "item.attach",
-      "grant": "items",
-      "agents": true,
-      "since": "v2",
-      "cli": {
-        "none": "agents' work-item tools and the app in v2"
-      },
-      "description": "Attach results to your item: a summary, a pull request link, notes, paths of produced files.",
-      "args": {
-        "type": "object",
-        "properties": {
-          "project": {
-            "type": "string",
-            "description": "The project.",
-            "maxLength": 10000
-          },
-          "item": {
-            "type": "string",
-            "description": "The item (your own by default).",
-            "maxLength": 10000
-          },
-          "summary": {
-            "type": "string",
-            "description": "The result, shown under ## Result.",
-            "maxLength": 10000
-          },
-          "pr": {
-            "type": "string",
-            "description": "The pull request link.",
-            "maxLength": 10000
-          },
-          "notes": {
-            "type": "string",
-            "description": "Notes for the reviewer.",
-            "maxLength": 10000
-          },
-          "files": {
-            "type": "array",
-            "description": "Paths of files produced.",
-            "maxItems": 200,
             "x-maxJson": 200000
           }
         },
@@ -1454,7 +1377,7 @@
           "accept"
         ]
       },
-      "description": "Accept an item (the user, or a reviewer the user let accept).",
+      "description": "Accept an item (the user, or a reviewer the user let accept). Only the window that started the hub (its proven window, plan/19): another connection, the CLI too, is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -1497,7 +1420,7 @@
           "reopen"
         ]
       },
-      "description": "Send an item back with a comment; the comment goes to its agent's chat.",
+      "description": "Send an item back with a comment; the comment goes to its agent's chat. Only the window that started the hub (its proven window, plan/19): another connection, the CLI too, is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -1541,7 +1464,7 @@
           "drop"
         ]
       },
-      "description": "Drop an item: it will not be done and leaves progress. An agent only proposes it.",
+      "description": "Drop an item: it will not be done and leaves progress. An agent only proposes it. Only the window that started the hub (its proven window, plan/19): another connection, the CLI too, is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {

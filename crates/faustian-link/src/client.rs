@@ -285,6 +285,8 @@ pub(crate) enum Cmd {
     },
     Drop(u64),
     Close(oneshot::Sender<()>),
+    /// Leave the connection and dial again now ([`Link::redial`]).
+    Redial,
 }
 
 /// Sends `Cancel(id)` when dropped while armed.
@@ -483,6 +485,16 @@ impl Link {
             }
         };
         Ok((data, stream))
+    }
+
+    /// Leaves the connection and dials again at once, as after a drop (ehv13x): the hello and its
+    /// proof go again, calls waiting are sent on the new connection, streams say
+    /// [`StreamItem::Disconnected`] and then come back ([`StreamItem::Resumed`] or
+    /// [`StreamItem::Reset`]). One dial for each call; nothing while the link is already dialling
+    /// or has no `reconnect` (then it is as a drop: it ends). A window let in unproven while the
+    /// proven window's place was taken asks it once that place is free (`ui.free`).
+    pub fn redial(&self) {
+        let _ = self.cmd.send(Cmd::Redial);
     }
 
     /// Closes the connection: calls in flight fail, streams end. Returns within the link's
@@ -692,6 +704,8 @@ enum Lost {
     Closed,
     /// The connection dropped.
     Dropped(LinkError),
+    /// [`Link::redial`]: left on purpose, to dial again at once.
+    Redial,
 }
 
 struct Actor {
@@ -783,6 +797,14 @@ impl Actor {
                     return;
                 }
                 Lost::Dropped(e) => e,
+                Lost::Redial => {
+                    // The hub sees this connection end (its place, if any, is free) before the
+                    // next one says hello; the next one dials at once.
+                    let _ =
+                        tokio::time::timeout(Duration::from_millis(500), writer.shutdown()).await;
+                    self.next_wait = MIN_WAIT;
+                    LinkError::Disconnected("dialling again (redial)".into())
+                }
             };
             let retry = self.opts.reconnect.filter(|_| err.may_retry());
             let Some(backoff) = retry else {
@@ -840,6 +862,9 @@ impl Actor {
                 tokio::select! {
                     cmd = self.cmd.recv() => {
                         let Some(cmd) = cmd else { break Lost::Closed };
+                        if matches!(cmd, Cmd::Redial) {
+                            break Lost::Redial;
+                        }
                         match self.on_cmd(cmd, writer, true).await {
                             Ok(true) => {}
                             Ok(false) => break Lost::Closed,
@@ -1030,6 +1055,8 @@ impl Actor {
                 let _ = done.send(());
                 return Ok(false);
             }
+            // Taken in `connected`; anywhere else the link is not on a connection.
+            Cmd::Redial => {}
         }
         Ok(true)
     }
@@ -1521,7 +1548,7 @@ impl Actor {
                 Cmd::Close(done) => {
                     let _ = done.send(());
                 }
-                Cmd::Cancel(_) | Cmd::Drop(_) => {}
+                Cmd::Cancel(_) | Cmd::Drop(_) | Cmd::Redial => {}
             }
         }
     }
@@ -1651,6 +1678,8 @@ impl Actor {
                 let _ = done.send(());
                 return false;
             }
+            // Already dialling: this dial is the one asked for.
+            Cmd::Redial => {}
         }
         true
     }

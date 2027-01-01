@@ -249,6 +249,45 @@ impl Scratch {
         .expect("the hub answers")
     }
 
+    /// The user's terminal (the faustian command, a `cli` connection of the user's) asking the hub
+    /// `op` on a thread of its own: the hub answers it only once the owner's card ended (98k3ly).
+    /// What it got: the answer, or the refusal's code.
+    pub fn terminal_asks(
+        &self,
+        op: &'static str,
+        args: serde_json::Value,
+    ) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>> {
+        let home = self.home();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let got = rt.block_on(async {
+                let mut o = faustian_hub_client::HubOpts::new(
+                    faustian_hub_life::Root::new(home),
+                    "faustian-cli",
+                );
+                o.link.role = faustian_proto::Role::Cli;
+                let cli = faustian_hub_client::HubClient::connect(o)
+                    .await
+                    .map_err(|e| format!("connect: {e}"))?;
+                let got = match cli.call_raw(op, args).await {
+                    Ok(v) => Ok(v),
+                    Err(faustian_link::LinkError::Hub {
+                        detail: Some(d), ..
+                    }) => Err(d["code"].as_str().unwrap_or_default().to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                cli.close().await;
+                got
+            });
+            let _ = tx.send(got);
+        });
+        rx
+    }
+
     /// Runs the app with this root (and no `FAUSTIAN_HUBD`: the app is its own hub).
     pub fn app(&self, args: &[&str]) -> Output {
         self.app_with(args, &[])
@@ -581,4 +620,12 @@ pub fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
             std::fs::copy(e.path(), &dest).unwrap();
         }
     }
+}
+
+/// What the terminal got, once it got it.
+pub fn terminal_got(
+    rx: &std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
+) -> Result<Result<serde_json::Value, String>, String> {
+    rx.recv_timeout(std::time::Duration::from_secs(30))
+        .map_err(|e| format!("the terminal got no answer: {e}"))
 }

@@ -333,6 +333,55 @@ pub struct Shell {
     /// files are, from `project.snapshot`) once read, `deleting` while its "Sil" waits for the
     /// hub, and `error` (why it was not deleted) after a refusal.
     pub made: Vec<Value>,
+    /// The shown chat's MCP servers (98k3ly: the head's "MCP N" chip and its panel).
+    pub mcp: McpView,
+}
+
+/// The shown chat's MCP servers as the head's "MCP N" chip and its panel have them (98k3ly,
+/// `assets/shell/mcp.js`; `areaData.mcp`): `chat.mcp`'s answer for [`McpView::chat`], read when
+/// the chat is shown, when its state changes (a choice waiting for its turn goes to its agent
+/// then, and it starts again), when the hub says its choices changed (`chat.mcpChanged`) and
+/// when a server's settings did (`mcpServers.changed`).
+#[derive(Debug, Clone, Default)]
+pub struct McpView {
+    /// Whose servers [`McpView::data`] are (a key); none before the first reading.
+    pub chat: Option<String>,
+    /// `chat.mcp`'s answer: `{chat, servers, agent, reloads, pending, waitsFor?}`; null until
+    /// read, and when the reading failed.
+    pub data: Value,
+    /// Why the last reading failed.
+    pub error: Option<String>,
+    /// The chat's state when it was read: another one reads it again.
+    pub at: Value,
+    /// Read again at the next step whatever its state (the hub said it changed).
+    pub due: bool,
+    /// The choice on its way (`chat.mcpSet`): `{key, on}`, or `{refresh: true}` for "Araçları
+    /// yenile" (`chat.mcpRefresh`); none.
+    pub busy: Option<Value>,
+    /// What came of the last one: `{key, on, applies}` (now, waits, next, same), `{refresh:
+    /// true, queued}`, or `{key?, refresh?, error}` with why the hub refused it; none.
+    pub note: Option<Value>,
+}
+
+impl McpView {
+    /// `areaData.mcp`: the panel's data while it is `shown`'s, else null.
+    pub fn data(&self, shown: Option<&str>) -> Value {
+        if shown.is_none() || self.chat.as_deref() != shown {
+            return Value::Null;
+        }
+        let d = &self.data;
+        json!({
+            "chat": self.chat,
+            "servers": if d["servers"].is_array() { d["servers"].clone() } else { Value::Null },
+            "agent": d["agent"],
+            "reloads": d["reloads"],
+            "pending": d["pending"],
+            "waitsFor": d["waitsFor"],
+            "busy": self.busy,
+            "note": self.note,
+            "error": self.error,
+        })
+    }
 }
 
 impl Default for Shell {
@@ -363,6 +412,7 @@ impl Default for Shell {
             here: String::new(),
             setup: Vec::new(),
             made: Vec::new(),
+            mcp: McpView::default(),
         }
     }
 }
@@ -1250,6 +1300,8 @@ impl Shell {
                 "chat": self.shown,
                 "held": [],
                 "detail": self.shown_detail(),
+                // The shown chat's MCP servers (98k3ly: the head's chip and its panel).
+                "mcp": self.mcp.data(self.shown.as_deref()),
                 "history": match self.route {
                     Route::History => self.history_data(),
                     _ => Value::Null,
@@ -2137,6 +2189,15 @@ pub enum Ask {
     /// Turn this chat's team off (the chat header's "Ekip açık" menu, `assets/shell/team.js`:
     /// `teamOff {chat}`; `chat.team {on: false}`).
     TeamOff(String),
+    /// The head's MCP panel (98k3ly, `assets/shell/mcp.js`): a server given to this chat or
+    /// taken from it (`mcpSet {chat, key, on}`): `chat.mcpSet`.
+    McpSet { chat: String, key: String, on: bool },
+    /// The panel's "Araçları yenile" (`mcpRefresh {chat}`): `chat.mcpRefresh`, the agent
+    /// connects its servers again.
+    McpRefresh(String),
+    /// The owner layer's answer to a card (98k3ly, `assets/shell/owner.js`: `ownerAnswer
+    /// {card, allow}`): `owner.answer`.
+    OwnerAnswer { card: String, allow: bool },
     /// Stop this chat's team: it and every chat its agents started, down the chain (the same
     /// menu's "Ekibi durdur", `teamStop {chat}`; `team.stop`).
     TeamStop(String),
@@ -2383,7 +2444,7 @@ pub fn dialog_team(m: &Value) -> bool {
 }
 
 /// The MCP clients' grants (v2's) the settings show, in v2's order.
-pub const CLIENT_GRANTS: [&str; 7] = [
+pub const CLIENT_GRANTS: [&str; 8] = [
     "read",
     "message",
     "autoChats",
@@ -2391,16 +2452,23 @@ pub const CLIENT_GRANTS: [&str; 7] = [
     "permissions",
     "jobs",
     "jobsAdmin",
+    // Not v2's (98k3ly): changing the MCP servers, each change an owner card.
+    "mcpServers",
 ];
 
 /// The grants a page sent: an object of v2's alone, each true or false; anything else, none.
 /// `serversSet`'s args for `mcpServers.set`: the server's key and one change, on or off
-/// (`enabled`), the accounts picked (`accounts`, ids) or back to its source's (`sourceAccounts:
-/// true`).
+/// (`enabled`, with `onlyChats` when the page says whether it goes only to the chats it is given
+/// to: "Tüm sohbetler" or "Yalnız izin verdiklerim"), the accounts picked (`accounts`, ids) or
+/// back to its source's (`sourceAccounts: true`).
 fn servers_set(a: &Value) -> Option<Value> {
     let key = a["key"].as_str().map(str::trim).filter(|k| !k.is_empty())?;
     if let Some(on) = a["enabled"].as_bool() {
-        return Some(json!({ "key": key, "enabled": on }));
+        let mut v = json!({ "key": key, "enabled": on });
+        if let Some(only) = a["onlyChats"].as_bool() {
+            v["onlyChats"] = json!(only);
+        }
+        return Some(v);
     }
     if a["sourceAccounts"] == json!(true) {
         return Some(json!({ "key": key, "sourceAccounts": true }));
@@ -2519,6 +2587,15 @@ pub fn ask(m: &Value) -> Ask {
                 }
                 Some("teamOff") => text(&a["chat"]).map_or(Ask::Nothing, Ask::TeamOff),
                 Some("teamStop") => text(&a["chat"]).map_or(Ask::Nothing, Ask::TeamStop),
+                Some("mcpSet") => match (text(&a["chat"]), text(&a["key"]), a["on"].as_bool()) {
+                    (Some(chat), Some(key), Some(on)) => Ask::McpSet { chat, key, on },
+                    _ => Ask::Nothing,
+                },
+                Some("mcpRefresh") => text(&a["chat"]).map_or(Ask::Nothing, Ask::McpRefresh),
+                Some("ownerAnswer") => match (text(&a["card"]), a["allow"].as_bool()) {
+                    (Some(card), Some(allow)) => Ask::OwnerAnswer { card, allow },
+                    _ => Ask::Nothing,
+                },
                 Some("flag") => {
                     let flag = match a["flag"].as_str() {
                         Some("starred") => Some(Flag::Starred),
@@ -3608,6 +3685,54 @@ pub fn servers_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
         }
         .to_string(),
     )
+}
+
+/// Why the hub refused a chat's MCP choice (`chat.mcpSet`), in the user's language, from its
+/// code: its agent cannot take up its session again (`mcp_no_reload`), or the server is gone.
+/// `None` for another code ([`refusal`] then) and an English page.
+pub fn chat_mcp_refusal(detail: &Value) -> Option<String> {
+    chat_mcp_refusal_in(language(), detail)
+}
+
+/// [`chat_mcp_refusal`] in `lang`.
+pub fn chat_mcp_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(
+        match detail["code"].as_str()? {
+            "mcp_no_reload" => {
+                "Bu sohbette değiştirilemez: ajan oturumunu yeniden açamıyor; sunucular \
+                 değişirse konuşma kaybolur. Yeni bir sohbet Ayarlar'daki gibi alır."
+            }
+            "mcp_unknown_key" => "Bu sunucu artık listede yok.",
+            _ => return None,
+        }
+        .to_string(),
+    )
+}
+
+/// Why the hub did not take an answer on an owner card (98k3ly, `owner.answer`), in the user's
+/// language, as the card says it. `None` for another refusal.
+pub fn owner_refusal(detail: &Value) -> Option<String> {
+    owner_refusal_in(language(), detail)
+}
+
+/// [`owner_refusal`] in `lang`.
+pub fn owner_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    let (tr, en) = match detail["code"].as_str()? {
+        "owner_card_not_armed" => (
+            "Kart daha yeni açıldı; bir an sonra yeniden onayla.",
+            "The card has only just opened; approve again in a moment.",
+        ),
+        "owner_card_gone" => ("Bu kart artık açık değil.", "This card is no longer open."),
+        "proven_window_only" => (
+            "Kartı yalnız hub'ı başlatan pencere cevaplar.",
+            "Only the window that started the hub answers the card.",
+        ),
+        _ => return None,
+    };
+    Some(if lang == Lang::En { en } else { tr }.to_string())
 }
 
 /// Each setting `item.set` refused (`item_run_invalid`), by field, in the user's language: the

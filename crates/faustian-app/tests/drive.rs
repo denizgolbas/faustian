@@ -536,6 +536,47 @@ fn shown(r: &Run, island: &str) -> Result<(), String> {
 /// Clicks the rail's place `route` ("chat", "review", "projects", "history") once the shell has
 /// drawn it, as a user waits for it to show: a slow machine draws the shell's chats view a moment
 /// after the chat's page is ready (no element yet, on the CI's).
+/// The app's events named one of `names` after seq `after`, each as `name data`: what a
+/// failed wait says of how the islands and panes went meanwhile.
+fn said_since(r: &Run, after: u64, names: &[&str]) -> Vec<String> {
+    r.call("events", json!({}))
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e["seq"].as_u64().unwrap_or(0) > after)
+        .filter(|e| names.iter().any(|n| e["name"] == *n))
+        .map(|e| format!("{} {}", e["name"].as_str().unwrap_or("?"), e["data"]))
+        .collect()
+}
+
+/// Waits for the first event `event` after seq `after` whose data holds `key` equal to `want`;
+/// its data. Others of that name are passed over, and said when none comes.
+fn event_where(r: &Run, event: &str, after: u64, key: &str, want: &Value) -> Result<Value, String> {
+    let mut seen = after;
+    loop {
+        let e = r
+            .call(
+                "wait_for",
+                json!({"cond": {"event": event, "after": seen}, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                format!(
+                    "no {event} with {key} {want}: {e}; meanwhile {:?}",
+                    said_since(
+                        r,
+                        after,
+                        &[event, "chat_slot", "panes_kept", "chat_ready", "chat_call"]
+                    )
+                )
+            })?;
+        seen = e["event"]["seq"].as_u64().ok_or("an event with no seq")?;
+        if e["event"]["data"][key] == *want {
+            return Ok(e["event"]["data"].clone());
+        }
+    }
+}
+
 fn go_to(r: &Run, route: &str) -> Result<Value, String> {
     let sel = format!("#root .ajan .fa-place[data-route=\"{route}\"]");
     r.call(
@@ -555,15 +596,20 @@ fn drawn(r: &Run, text: &str) -> Result<String, String> {
             json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
         )
         .map_err(|e| {
+            // What the page had then, and whether its turn was still running (the button is
+            // "cancel" while it runs): a line that never came in a turn that ended is the
+            // answer's, one behind in a turn still running is the page's.
             let now = r
                 .raw(
                     "island.eval",
                     json!({"js": "const l = document.getElementById('log'); \
-                        return l ? l.textContent.slice(-300) : null;", "timeout_ms": 5000}),
+                        const go = document.getElementById('go'); \
+                        return JSON.stringify({ turn: go ? (go.dataset.act === 'cancel' ? 'running' : 'over') : null, \
+                          ends: l ? l.textContent.slice(-300) : null });", "timeout_ms": 5000}),
                 )
                 .map_or_else(
                     |e| format!("the page then: {e}"),
-                    |v| format!("the log ends: {v}"),
+                    |v| format!("the page then: {}", v.as_str().unwrap_or_default()),
                 );
             format!("#log {text:?}: {e}; {now}")
         })?;
@@ -1238,6 +1284,61 @@ fn a_message_typed_past_chat_draft_max_is_said_beside_the_box_until_it_is_back_a
                  return n && n.isConnected && !n.closest('[hidden]') ? null : 'gone';"}),
         )
         .map_err(|e| format!("the words stay at the limit: {e}; {:?}", now()))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Every request the chat page asks the host (`req: true`: `clip.readFiles` from
+/// chat-compat.js, `attach.*` from the tray, `chat.fetchEarlier`) gets an answer on every system:
+/// after `ANSWERED_WAIT` the requests still unanswered are counted, and there may be none.
+/// `clip.readFiles` with no paste key is refused with `clip_no_paste_key`, on macOS
+/// and Windows at once (the page asks for it on Linux only, but one asked is answered there too).
+/// The count is read by the window, not by the page's own timeout: a hidden window's page timers
+/// run late.
+#[test]
+fn every_request_of_the_chat_page_is_answered() {
+    /// How long the requests have for their answers, together.
+    const ANSWERED_WAIT: u64 = 20_000;
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        r.call(
+            "island.eval",
+            json!({"js": "const ask = [['clip.readFiles', {}], \
+                  ['attach.begin', {}], ['attach.chunk', {token: 'none', seq: 0, data: ''}], \
+                  ['attach.end', {token: 'none'}], ['chat.fetchEarlier', {before: 'none', count: 1}]]; \
+                window.__asked = ask.map(([t]) => t); window.__answered = {}; \
+                for (const [t, b] of ask) { \
+                  window.faustianBridge.request(t, b, 600000).then( \
+                    (r) => { window.__answered[t] = r.ok ? 'ok' : (r.err && r.err.msg) || 'refused'; }, \
+                    (e) => { window.__answered[t] = 'failed: ' + String(e); }); } \
+                return true;"}),
+        )?;
+        // No answer within the wait is the check's answer: the count below says which.
+        let _ = r.call(
+            "island.wait_for",
+            json!({"selector": "body", "timeout_ms": ANSWERED_WAIT,
+                "until": "return Object.keys(window.__answered).length === window.__asked.length || null;"}),
+        );
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify({ answered: window.__answered, \
+                unanswered: window.__asked.filter((t) => !(t in window.__answered)) });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        let unanswered = seen["unanswered"].as_array().map_or(usize::MAX, Vec::len);
+        assert_eq!(
+            unanswered, 0,
+            "requests of the chat page left unanswered for {ANSWERED_WAIT} ms: {seen}"
+        );
+        assert_eq!(
+            seen["answered"]["clip.readFiles"], "clip_no_paste_key",
+            "the clipboard read with no paste key: {seen}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -3120,7 +3221,10 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
-        send(&r, "slow 10s")?;
+        // An answer of 200 lines, however long they take: line 60 comes while the turn still
+        // runs on a busy runner too (one that wrote 56 to 59 lines in a turn of 10 s failed
+        // here, drive.rs:254).
+        send(&r, "slow 200 lines")?;
         drawn(&r, "slow line 2")?;
         let marks = |keep: bool| -> Result<Value, String> {
             let js = format!(
@@ -8764,7 +8868,11 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         let hidden = format!("{draft}, gizliyken");
         let got = r.call("island.type", json!({"selector": "#input", "text": hidden}))?;
         assert_eq!(got["value"], hidden.as_str());
+        let before = r.seq()?;
         go_to(&r, "projects")?;
+        // The chat has no place once the shell said so (Windows once answered 2000 calls as
+        // drawn, drive.rs:8896 in the 44mkbl probe; this says how its place went then).
+        event_where(&r, "chat_slot", before, "slot", &Value::Null)?;
         let mut call = Err(String::new());
         for _ in 0..2000 {
             let t = std::time::Instant::now();
@@ -10892,7 +11000,8 @@ const CONTEXT_CHIP_JS: &str = "const c = document.querySelector('#root .ajan .ch
 const HEAD_CHIP_SAYS_JS: &str = "return [...document.querySelectorAll('#root .ajan .chead .chip')] \
     .some((c) => c.textContent.replace(/\\s+/g, ' ').trim() === want) ? 'there' : null;";
 
-/// What may come to the shown chat's head after it is drawn: whom its agent may write to
+/// What may come to the shown chat's head after it is drawn: its MCP servers ("MCP 1", 98k3ly,
+/// once they are read), whom its agent may write to
 /// ("Konuşabilir: N ajan", once an agent on a team opens), how full its context is (v2's
 /// "Bağlam N%") and who started it ("↳ X başlattı", with the chat itself). Each stands in the
 /// head's first row (s928ih), so the head keeps its height and the chat its place and its
@@ -10927,7 +11036,12 @@ fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
         // B as it is drawn first, with no chip.
         let place = round(&slot_back(&r, opened)?);
         let (head0, page0) = (head()?, page()?);
-        assert_eq!(head0["chips"], json!([]), "{head0}");
+        // No chip, or "MCP 1" already (mcp.js: Faustian's own server, once its servers are
+        // read; it may come before the head is read).
+        assert!(
+            head0["chips"] == json!([]) || head0["chips"] == json!(["MCP 1"]),
+            "{head0}"
+        );
         // After a chip came (`after`: before it was asked for): the head, the chat's place and
         // its page are as they were.
         let same = |what: &str, after: u64| -> Result<Value, String> {
@@ -10961,6 +11075,11 @@ fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
                 "the name's description does not say {want:?}: {h}"
             );
         };
+
+        // "MCP 1": B's servers, read once it is shown (the last place said since B opened).
+        chip("#root .ajan .chead .fa-mcp", "MCP")?;
+        let h = same("MCP", opened)?;
+        says(&h, "MCP 1");
 
         // "Konuşabilir: 1 ajan": an agent on a team opens (A), and B may write to it.
         let mark = r.seq()?;
@@ -12836,8 +12955,31 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
     r.end(steps, "quit");
 }
 
+/// How often the window made the island of `kind` anew after seq `after`.
+#[cfg(any(target_os = "macos", windows))]
+fn remade_of(r: &Run, after: u64, kind: &str) -> Result<usize, String> {
+    Ok(r.call("events", json!({}))?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["seq"].as_u64().unwrap_or(0) > after)
+        .filter(|e| e["name"] == "island_remade" && e["data"]["island"] == kind)
+        .count())
+}
+
+/// The shell's page answers a script and has its agents area.
+#[cfg(any(target_os = "macos", windows))]
+fn shell_answers(r: &Run) -> Result<(), String> {
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "#root", "text": "Yeni ajan", "timeout_ms": 20000}),
+    )
+    .map(drop)
+    .map_err(|e| format!("the shell's page does not answer: {e}"))
+}
+
 /// The names of the app's events after seq `after`, in order.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
     Ok(r.call("events", json!({}))?
         .as_array()
@@ -12849,11 +12991,12 @@ fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
 }
 
 /// The shell's page never asks for its first file (a web view that loads nothing, seen on
-/// macOS): the host gives it up and the window makes the island anew, once, which is said
+/// macOS; on Windows a build that holds its island thread, as a WebView2 controller that never
+/// came did on a runner): the host gives it up and the window makes the island anew, once, which is said
 /// (`island_remade`); that one is given up too. The window does not keep saying "yükleniyor"
 /// over an empty pane: it says the page did not open, under the top bar, and its "Yeniden
 /// dene" makes the island again, which starts.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_shell_page_that_never_starts_is_said_and_tried_again() {
     let s = Scratch::new();
@@ -12905,7 +13048,7 @@ fn a_shell_page_that_never_starts_is_said_and_tried_again() {
 
 /// The shell's first web view never asks for its page, and the one the window makes in its
 /// place does: the user is told nothing, the page is ready and works as any other.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
     let s = Scratch::new();
@@ -12948,10 +13091,43 @@ fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
     r.end(steps, "quit");
 }
 
+/// Windows: a live chat's island thread is held by another island's build (the terminal's,
+/// which never ends) and left. The chat's page is given up with it and made anew on the next
+/// generation's thread, with the draft typed a moment before: the page sends its box to the
+/// pane a second after the last key, too late here; what it saved as the box changed goes to
+/// the new page. The shell, on the same thread, answers again too.
+#[cfg(windows)]
+#[test]
+fn a_chat_made_anew_when_its_island_thread_is_left_has_its_draft_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "term:once")]);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let draft = "yarım kalan mesaj ğüşiöç";
+        let typed = r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+        // What the page saved as it was typed is with the host.
+        saved_with_host(&r)?;
+        let after = r.seq()?;
+        r.call("key", json!({"keys": "ctrl-`"}))?;
+        let gave_up = r.event("island_gave_up", after)?;
+        assert_eq!(gave_up["island"], "term", "{gave_up}");
+        r.event("chat_ready", after)?;
+        assert_eq!(remade_of(&r, after, "chat")?, 1, "the chat made anew once");
+        drawn(&r, "echo: merhaba")?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(input[0]["value"], draft, "the draft is back: {input}");
+        shell_answers(&r)?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The same for a chat's page: the chat opens, its page never starts, not in the island the
 /// window makes anew either, and the window says so; "Yeniden dene" makes the chat's island
 /// again, bound to the same chat, and it is ready.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_chat_page_that_never_starts_is_said_and_tried_again() {
     let s = Scratch::new();
@@ -12976,8 +13152,10 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             !said.iter().any(|e| e == "chat_ready"),
             "the page never started"
         );
+        // The chat's island alone (on Windows the shell is made anew too: its island thread
+        // is the one the chat's build held).
         assert_eq!(
-            said.iter().filter(|e| *e == "island_remade").count(),
+            remade_of(&r, after, "chat")?,
             1,
             "made anew once before it is said: {said:?}"
         );
@@ -12994,6 +13172,7 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             "wait_for",
             json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
         )?;
+        shell_answers(&r)?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -13001,7 +13180,7 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
 
 /// A chat's first web view never asks for its page, and the one the window makes in its
 /// place does: it is bound to the same chat and ready, and the user is told nothing.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
     let s = Scratch::new();
@@ -13039,6 +13218,9 @@ fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
         // The chat works: a message is answered in it.
         send(&r, "selam")?;
         drawn(&r, "selam")?;
+        // So does the shell, though the chat's first build held the island thread it was on
+        // (Windows).
+        shell_answers(&r)?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -13080,9 +13262,10 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             json!({"js": "window.faGot = []; window.addEventListener('message', (e) => { \
                 if (e.data && e.data.type === 'update') window.faGot.push(performance.now()); }); return true;"}),
         )?;
-        // Five seconds of answer (the stand-in's plain "slow" runs 30 s, as long as one driver
-        // call may wait: on Windows its end came after it, run 52300296578), ended by itself.
-        send(&r, "slow 5s")?;
+        // An answer of 60 lines, ended by itself (the stand-in's plain "slow" runs 30 s, as long
+        // as one driver call may wait: on Windows its end came after it, run 52300296578); by
+        // lines, not seconds, so line 12 comes before its end on a busy runner too.
+        send(&r, "slow 60 lines")?;
         drawn(&r, "slow line 3")?;
         // The bar as drawn now, marked; still the same elements some pieces later.
         r.call(
@@ -14904,6 +15087,46 @@ fn the_keyboard_goes_from_pane_to_pane() {
         );
         at_work("Sohbet 2")?;
         drawn(&r, "echo: ikinci")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A wait whose condition never holds ends with `island_timeout` saying the page answered all
+/// along, and how it stood: not "the page did not answer", which is kept for a silent page.
+/// How it stood comes from the page's answers to the call's looks; under load the page's first
+/// answer can come so late that none is answered before the deadline (seen on Linux: "0 of 0
+/// looks answered"), so that part is checked only when one was.
+#[test]
+fn an_island_wait_that_never_holds_says_the_page_answered() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let e = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .no-such-thing", "timeout_ms": 5000}),
+            )
+            .err()
+            .ok_or("a wait for nothing was answered")?;
+        let mut parts = vec![
+            "island_timeout: the page answered, but what the call waits for did not come",
+            "looks answered",
+        ];
+        if !e.contains("(0 of ") {
+            parts.extend([
+                "the page has its wait",
+                "the selector matches {",
+                r#""n":0"#,
+            ]);
+        }
+        for part in parts {
+            if !e.contains(part) {
+                return Err(format!("{part:?} not in {e}"));
+            }
+        }
         Ok(())
     })();
     r.end(steps, "quit");
@@ -18664,7 +18887,9 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
             .unwrap_or_default();
             format!("\"Sürdür\" did not show the chat: {e}; the detail said {note}")
         })?;
-        r.event("chat_ready", t)?;
+        // The item's own chat made ready, not another's (the one shown before was taken for it
+        // once, and the item's chat was gone again: the 44mkbl probe on Windows).
+        event_where(&r, "chat_ready", t, "chat", &json!(key))?;
         drawn(&r, "echo: You are working on item")?;
         r.call(
             "island.wait_for",
@@ -18726,6 +18951,290 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
     r.end(steps, "quit");
 }
 
+/// The hub's projects fixture (`crates/faustiand/tests/fixtures/projects`) in the test's work
+/// folder and home, its runtime file naming that folder: the folder, as the hub names it.
+fn projects_fixture(s: &Scratch) -> std::path::PathBuf {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    work
+}
+
+/// What a screen reader is given of the element `sel` of the shell page, as the a11y test's
+/// tree reads it (the words of what is not `aria-hidden`, a space between elements), or null.
+fn said_js(sel: &str) -> String {
+    format!(
+        "const said = (e) => [...e.childNodes].map((n) => n.nodeType === 3 ? n.nodeValue \
+           : n.nodeType === 1 && n.getAttribute('aria-hidden') !== 'true' && !n.hidden ? ` ${{said(n)}} ` : '') \
+           .join('').replace(/\\s+/g, ' ').trim(); \
+         const e = document.querySelector({}); return e ? said(e) : null;",
+        json!(sel)
+    )
+}
+
+/// seocgl: a phase of the projects view says how many of its sub-items are done beside its
+/// name, as the hub counts them (`project.snapshot`'s `progress`: the accepted ones of those
+/// not dropped): design/'s five blocks (hidden from a screen reader) and "n/m alt madde". It
+/// follows "Kabul et" and "Yeniden aç" in the detail: the fixture's "Hub: projects service" has
+/// three, none accepted; one accepted is 1/3, a second 2/3, and that one reopened 1/3 again.
+#[test]
+fn a_phase_says_how_many_of_its_sub_items_are_done_as_they_are_accepted_or_reopened() {
+    let s = Scratch::new();
+    projects_fixture(&s);
+    // h7j8k9 is a draft in the fixture, which the hub does not count: here it is one of three.
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, item.replace("draft: true\n", "")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let click = |sel: &str| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        go_to(&r, "projects")?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let det = format!("{pj} .fa-pj-det");
+        let phase = format!("{pj} .fa-pj-grp td");
+        // The phase's cell as a reader is given it, once it says `n`, and its blocks then.
+        let says = |n: &str| -> Result<Value, String> {
+            let want = format!("Hub: projects service {n} alt madde");
+            let until = format!(
+                "const s = (() => {{ {} }})(); return s === {} ? s : null;",
+                said_js(&phase),
+                json!(want)
+            );
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": phase, "until": until, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let now = shell(&said_js(&phase)).unwrap_or_default();
+                format!("the phase does not say {want:?}: {e}; it says {now}")
+            })?;
+            shell(&format!(
+                "const g = document.querySelector('{phase} .fa-pj-segs'); \
+                 return [g.getAttribute('aria-hidden'), g.querySelectorAll('i').length, g.querySelectorAll('i.on').length, g.classList.contains('ok')];"
+            ))
+        };
+        // A row picked, its detail drawn, and its status moved to `to`.
+        let set = |item: &str, title: &str, to: &str| -> Result<(), String> {
+            let row = format!("{pj} tbody tr[data-item=\"{item}\"]");
+            click(&format!("{row} .nm"))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{det} h2"), "text": title,
+                    "timeout_ms": 20000}),
+            )?;
+            click(&format!("{det} .fa-pj-acts .fa-pj-btn[data-to=\"{to}\"]")).map(drop)
+        };
+        // None accepted: no block on; the criteria's bar is a thing of its own, in its column.
+        assert_eq!(says("0/3")?, json!(["true", 5, 0, false]));
+        set("m0n1p2", "Write the status", "accepted")?;
+        assert_eq!(says("1/3")?, json!(["true", 5, 2, false]));
+        set("t6v7w8", "Windows line endings", "accepted")?;
+        assert_eq!(says("2/3")?, json!(["true", 5, 3, false]));
+        // "Yeniden aç" asks what must change.
+        set("t6v7w8", "Windows line endings", "reopened")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#fa-pj-reason", "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-reason", "text": "Testler eksik"}),
+        )?;
+        click(&format!("{det} .fa-pj-ask .fa-pj-go"))?;
+        assert_eq!(says("1/3")?, json!(["true", 5, 2, false]));
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("projects-sub-items.png")}),
+            )?;
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// 3ihw46: an item's chat the hub closed by itself when the item was done (v2's workitems-close:
+/// "the Projects view shows the chat closed and offers Open Chat") says "sohbet kapandı" in the
+/// item's row and beside "Sürdür" in its detail (the button's tip in v2's words). "Sürdür" opens
+/// it again and shows it; back in the projects view the mark is gone ("the item no longer shows
+/// the chat closed"): the hub says the chat is open (`live`), though its row keeps `closed`.
+#[test]
+fn an_items_chat_closed_when_it_was_done_is_marked_until_surdur_opens_it() {
+    let s = Scratch::new();
+    let work = projects_fixture(&s);
+    // h7j8k9 is to do and waits for nothing; in the fixture it is a draft, which is not started.
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, item.replace("draft: true\n", "")).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&work)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "start"]);
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let row = format!("{pj} tbody tr[data-item=\"h7j8k9\"]");
+        let det = format!("{pj} .fa-pj-det");
+        let who = format!("{det} .fa-pj-who");
+        let pick = || -> Result<(), String> {
+            go_to(&r, "projects")?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": row, "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{row} .nm")}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{det} h2"),
+                    "text": "Read only", "timeout_ms": 20000}),
+            )
+            .map(drop)
+        };
+        // The chats' view shown (the projects view gone).
+        let shown = |what: &str| -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": "return document.querySelector('#root .fa-pjpage') ? null : true;"}),
+            )
+            .map(drop)
+            .map_err(|e| format!("{what} did not show the chat: {e}"))
+        };
+        let marks = || {
+            shell(&format!(
+                "return document.querySelectorAll('{pj} .fa-pj-closed').length;"
+            ))
+        };
+
+        // Started, and its agent answered: at work, no mark.
+        pick()?;
+        let go = format!("{det} .fa-pj-start .fa-pj-go-agent");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": go, "text": "Ajan başlat", "timeout_ms": 20000}),
+        )?;
+        let t = r.seq()?;
+        r.call("island.click", json!({"island": "shell", "selector": go}))?;
+        shown("\"Ajan başlat\"")?;
+        r.event("chat_ready", t)?;
+        drawn(&r, "echo: You are working on item")?;
+        pick()?;
+        assert_eq!(marks()?, json!(0), "a chat at work is not marked");
+
+        // Sent to review: the hub closes its chat, and the row and the detail say so.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-acts button[data-to=\"toReview\"]")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{row} .fa-pj-closed"),
+                "text": "sohbet kapandı", "timeout_ms": 25000}),
+        )
+        .map_err(|e| {
+            let sub = shell(&said_js(&format!("{row} .fa-pj-sub"))).unwrap_or_default();
+            format!("the row says no \"sohbet kapandı\": {e}; it says {sub}")
+        })?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{who} .meta .fa-pj-closed"),
+                "timeout_ms": 20000}),
+        )?;
+        let seen = shell(&format!(
+            "const b = document.querySelector('{who} .fa-pj-chat'); \
+             return [(() => {{ {} }})(), (() => {{ {} }})(), b.textContent, b.title];",
+            said_js(&format!("{row} .fa-pj-closed")),
+            said_js(&format!("{who} .meta"))
+        ))?;
+        assert_eq!(
+            seen,
+            json!([
+                "· sohbet kapandı",
+                "Bu maddede çalıştı · sohbet kapandı",
+                "Sürdür",
+                "İşi bitince kapanan sohbeti kaldığı yerden aç"
+            ])
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("projects-chat-closed.png")}),
+            )?;
+        }
+
+        // "Sürdür": the same chat, open again; back in the projects view the mark is gone.
+        let t = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{who} .fa-pj-chat")}),
+        )?;
+        shown("\"Sürdür\"")?;
+        r.event("chat_ready", t)?;
+        pick()?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelector('{pj} .fa-pj-closed') ? null : true;")}),
+        )
+        .map_err(|e| {
+            let sub = shell(&said_js(&format!("{row} .fa-pj-sub"))).unwrap_or_default();
+            format!("the mark stays after \"Sürdür\": {e}; the row says {sub}")
+        })?;
+        let meta = shell(&said_js(&format!("{who} .meta")))?;
+        assert_eq!(
+            meta,
+            json!("Bu maddede çalışıyor"),
+            "the chat is open again"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail's "Projeler" against the real hub (dvvkc0): a project in the app's folder, kept as
 /// v2 keeps one (`.faustian/project` there, and its runtime file under the home's
 /// `.faustian/projects`), the files faustiand's own tests read
@@ -18774,7 +19283,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
                meta: (el.querySelector('.fa-pj-bar .meta') || {}).textContent || null, \
                pick: q('.fa-pj-pick option').map(o => [o.value, o.selected]), \
                tree: q('.fa-pj-row').map(b => [b.dataset.view, b.querySelector('.ell').textContent, b.querySelector('.end').textContent]), \
-               groups: q('.fa-pj-grp td').map(t => t.textContent), \
+               groups: q('.fa-pj-grp td').map(t => [(t.querySelector('.ell') || t).textContent, (t.querySelector('.fa-pj-prog .num') || {}).textContent || null]), \
                rows: q('tbody tr[data-item]').map(t => [t.dataset.item, t.querySelector('.nm').textContent, t.querySelector('.fa-st').textContent, t.children[2].textContent, t.children[3].textContent]), \
                banner: (el.querySelector('.fa-pj-banner') || {}).textContent || null, \
                bad: q('tbody tr[data-item^=\"bad\"] .fa-pj-sub').map(m => [m.querySelector('.mono').textContent, m.querySelector('.err').textContent]), \
@@ -18801,7 +19310,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
         );
         assert_eq!(
             seen["groups"],
-            json!(["Hub: projects service", "Okunamayanlar"]),
+            json!([["Hub: projects service", "0/2"], ["Okunamayanlar", null]]),
             "{seen}"
         );
         // Each item with the status its file says, its criteria as the hub read them, its PR.
@@ -20072,16 +20581,16 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
 /// them, each step laid out well within a frame (16.7 ms; the median of three tries of the
 /// step, as one try may be held up by the machine) and the page doing nothing else as it
 /// scrolls. An agent that starts working while the list is scrolled to its end shows it in its
-/// row in the same turn of the page as the hub's word comes (well within a frame: the median
-/// of three agents, one after the other, as one may be held up by the machine), and the
-/// list stays where it was scrolled to (it is drawn anew for a row's state). Only the rows that
+/// row in the same turn of the page as the hub's word comes (within a frame: the least of five
+/// agents, one after the other, against a frame scaled by the runner's speed; see the bound
+/// below), and the list stays where it was scrolled to (it is drawn anew for a row's state). Only the rows that
 /// changed are built for it (`FaustianRail.rowsBuilt`): the fifty built anew took longer than
 /// a frame on Linux' CI.
 #[test]
 fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
     // The fixed work's time (see `speed` below) on CI's runner of each OS when the row's time
     // was well within the bound (faustian-app's run 52706069836: the row in 7 to 28 ms on Linux,
-    // load 23): what a red's own time is read against. The shared Mac does it in 12 to 13 ms.
+    // load 23): what the bound scales the frame against. The shared Mac does it in 12 to 13 ms.
     const USUAL_SPEED_MS: f64 = if cfg!(target_os = "macos") {
         43.0
     } else if cfg!(windows) {
@@ -20090,6 +20599,8 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         94.0
     };
     const N: usize = 50;
+    // The agents whose row's change is timed, one after the other.
+    const TRIES: usize = 5;
     let s = Scratch::new();
     s.sign_in("claude");
     std::fs::create_dir_all(s.work()).unwrap();
@@ -20180,12 +20691,13 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
 
         // One of them works again while the list is at its end: the hub's word (the shell's
         // state with that chat running) and its row's change are timed in the page, from the
-        // page's own receipt of the word. The keyboard is on another row in view (the list's last),
-        // which is not drawn again (the same element after it) and keeps focus. Three of them,
-        // one after the other (each stopped before the next), as the scroll's steps are tried
-        // three times: the median of the
-        // three is held to a frame (one alone is the runner's: on Linux CI the same draw took 5
-        // to 26 ms at a load of 4 to 7), and each of the three is drawn as one row's change.
+        // page's own receipt of the word: when the bridge hands it to the shell
+        // (`window.dispatchEvent` in compat.js), before any listener of the page hears it. A
+        // listener the test adds runs after the shell's own on Windows, so the shell's draw was
+        // not in the time there (1s3vbw). The keyboard is on another row in view (the list's last),
+        // which is not drawn again (the same element after it) and keeps focus. Five of them,
+        // one after the other (each stopped before the next): the least of the five is held to a
+        // frame (see the bound below), and each of the five is drawn as one row's change.
         // Each is one whose row is above the view, picked from the list as it is then: the rows
         // are in the order their first turns ended (`lastActivity`), which the machine decides,
         // and a row in view that goes to the top moves every row below it (Windows' CI once
@@ -20194,7 +20706,7 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         let mut speeds = Vec::new();
         let mut loads = Vec::new();
         let mut picked: Vec<String> = Vec::new();
-        for k in 0..3 {
+        for k in 0..TRIES {
             let pick = shell(&format!(
                 "const l = document.querySelector('#root .ajan .inbox .list'), top = l.getBoundingClientRect().top; \
                  const rows = [...l.querySelectorAll('.it')].map((i) => [i.querySelector('.nm').textContent, i.getBoundingClientRect().bottom <= top]); \
@@ -20217,9 +20729,11 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                  const tok = {k}; window.__stTok = tok; \
                  window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
                  const lines = () => new Map([...document.querySelectorAll('#root .ajan .inbox .list .it')].map((i) => [i.querySelector('.nm').textContent, i.textContent])); \
-                 addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
+                 if (!window.__stDispatch) {{ window.__stDispatch = window.dispatchEvent; \
+                   window.dispatchEvent = (e) => {{ if (e && e.type === 'message' && window.__stWord) {{ window.__stWord(e.data); }} return window.__stDispatch.call(window, e); }}; }} \
+                 window.__stWord = (d) => {{ const cs = d && d.chats; \
                    if (window.__stTok === tok && window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
-                     {{ window.__st.word = performance.now(); }} }}, true); \
+                     {{ window.__st.word = performance.now(); }} }}; \
                  const now = () => ({{ built: window.FaustianRail.rowsBuilt(), parts: window.FaustianRail.partsBuilt(), lines: lines() }}); \
                  let before = now(); \
                  window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
@@ -20295,10 +20809,10 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 "the row with the keyboard lost it: {st}"
             );
             tries.push(row - word);
-            // The runner's speed then, for a red to tell a slow runner from a slower page: the same
-            // fixed work in the same page (strings made, sorted and joined, and 1500 elements built
-            // off the page), timed right after the try, and the machine's load where it is known.
-            // Only said: the bound above does not look at it.
+            // The runner's speed then, to tell a slow runner from a slower page: the same fixed
+            // work in the same page (strings made, sorted and joined, and 1500 elements built off
+            // the page), timed right after the try, and the machine's load where it is known. The
+            // bound below scales the frame by it; the load is only said.
             let speed = shell(
                 "const t = performance.now(); const a = []; \
                  for (let i = 0; i < 100000; i++) { a.push('r' + ((i * 7919) % 100000)); } a.sort(); \
@@ -20327,21 +20841,33 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 json!({"island": "shell", "path": l.join("fifty-shell.png"), "timeout_ms": 20000}),
             )?;
         }
+        // The bound (decided 30 Dec 2026, from the runs read in this change's PR, #1257:
+        // its table of Linux CI's tries since #1206): the least of the five tries is held to a
+        // frame (16.7 ms, plan/09) times the runner's speed against its usual, between 1 and 2:
+        // `min of 5 < 16.7 × clamp(speed / usual, 1, 2)`. The median and each try are only said.
+        // The least is what the row's own draw costs: a try held up once by the runner (a GC, the
+        // compositor, another process) is one try, and the median of three was over a frame on a
+        // runner at its usual speed in 3 of 6 such runs, at 1.5× slower or more in 5 of 5. A
+        // slower draw makes every try slower, the least too; a slower runner is allowed at most
+        // twice the frame (33.4 ms).
         let mut sorted = tries.clone();
         sorted.sort_by(f64::total_cmp);
         let mut fast = speeds.clone();
         fast.sort_by(f64::total_cmp);
+        let speed = fast[TRIES / 2];
+        let scale = (speed / USUAL_SPEED_MS).clamp(1.0, 2.0);
+        let (least, median) = (sorted[0], sorted[TRIES / 2]);
+        let bound = 16.7 * scale;
         let runner = format!(
-            "the runner's speed: the same work took {} ms (the median of {speeds:?}; {} ms on CI's usual {} runner), load {loads:?}",
-            fast[1],
-            USUAL_SPEED_MS,
+            "the runner's speed: the same work took {speed} ms (the median of {speeds:?}; {USUAL_SPEED_MS} ms on CI's usual {} runner), so the frame is scaled by {scale:.2} to {bound:.1} ms; load {loads:?}",
             std::env::consts::OS
         );
-        eprintln!("{runner}");
+        eprintln!(
+            "a row changed after the hub's word in {tries:?} ms: the least {least}, the median {median}; {runner}"
+        );
         assert!(
-            sorted[1] < 16.7,
-            "a row changed {} ms after the hub's word (the median of the three, {tries:?}); {runner}",
-            sorted[1]
+            least < bound,
+            "a row changed {least} ms after the hub's word at the least of five tries ({tries:?}, the median {median}), over {bound:.1} ms; {runner}"
         );
         Ok(())
     })();
@@ -20917,10 +21443,181 @@ fn through_command(home: &std::path::Path, token: &str, name: &str) -> Result<Va
     Ok(last["result"].clone())
 }
 
+/// The chat head's MCP panel (98k3ly, mcp.js) with the app as its own hub: the shown chat's
+/// "MCP N" chip opens it; a server that goes only to the chats it is given to says it is not
+/// given to this one, and its switch gives it. The agent is at rest, so it takes its session up
+/// again at once with it (the panel says so, then has it running and the chip one more); the
+/// draft typed in the chat's box is still there after, and the conversation too. An agent that
+/// cannot take up its session again (the stand-in in a `cannot-load` folder) has a panel that
+/// says it cannot be changed in that chat, its switches off. Pictures go to `FAUSTIAN_LOOK_DIR`
+/// when it is set.
+#[test]
+fn the_chats_mcp_panel_gives_a_server_and_the_draft_stays_through_the_restart() {
+    let s = Scratch::new();
+    // A server added in Faustian, given only to the chats it is given to (its command is this
+    // test's own program: found, never run by the stand-in agent).
+    let program = std::env::current_exe().unwrap().display().to_string();
+    std::fs::create_dir_all(s.home()).unwrap();
+    std::fs::write(
+        s.home().join("mcp.json"),
+        json!({"servers": [{"name": "notlar", "type": "stdio", "command": program}],
+            "choices": {"faustian::notlar": {"onlyChats": true}}})
+        .to_string(),
+    )
+    .unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let wait = |selector: &str, what: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let panel = r
+                    .call("island.eval", json!({"island": "shell", "js": "const p = document.querySelector('.fa-mcp-panel'); return p ? p.innerText : null;"}))
+                    .unwrap_or_default();
+                format!("{what}: {selector}: {e}; the panel: {panel}")
+            })
+        };
+        let eval = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let look = |name: &str| -> Result<(), String> {
+            if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+                let dir = std::path::PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                r.call(
+                    "island.snapshot",
+                    json!({"island": "shell", "path": dir.join(name)}),
+                )?;
+            }
+            Ok(())
+        };
+        let row = "li[data-server=\"faustian::notlar\"]";
+        chat(&r, "merhaba")?;
+        wait("#root .ajan .chead .fa-mcp", "the chip")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-mcp", "text": "MCP 1",
+                "timeout_ms": 20000}),
+        )?;
+        let draft = "taslak kalsın ğüşiöç";
+        let typed = r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-mcp"}),
+        )?;
+        wait(
+            &format!(
+                ".fa-mcp-panel {row} [data-k=\"mcp-on:faustian::notlar\"][aria-checked=\"false\"]"
+            ),
+            "not given yet",
+        )?;
+        assert_eq!(
+            eval(&format!(
+                "return document.querySelector('.fa-mcp-panel {row} .fa-mcp-meta').textContent;"
+            ))?,
+            "Yalnız izin verilen sohbetlere · bu sohbete verilmedi"
+        );
+        look("mcp-panel.png")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!(".fa-mcp-panel {row} [data-k=\"mcp-on:faustian::notlar\"]")}),
+        )?;
+        // At rest: it goes now; the agent takes its session up again with it, running.
+        wait(".fa-mcp-panel .fa-mcp-band.ok", "applies now")?;
+        assert_eq!(
+            eval("return document.querySelector('.fa-mcp-panel .fa-mcp-band.ok').textContent;")?,
+            "Ajan oturumunu kaldığı yerden yeniden açıyor. Yazdığın taslak kalır."
+        );
+        wait(
+            &format!(".fa-mcp-panel {row} .fa-mcp-st.on"),
+            "running after the restart",
+        )?;
+        wait(
+            &format!(".fa-mcp-panel {row} [aria-checked=\"true\"]"),
+            "given",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-mcp", "text": "MCP 2",
+                "timeout_ms": 20000}),
+        )?;
+        look("mcp-panel-given.png")?;
+        // The draft and the conversation are where they were.
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(
+            input[0]["value"], draft,
+            "the draft is gone after the restart"
+        );
+        drawn(&r, "echo: merhaba")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": ".fa-mcp-panel [data-k=\"mcp-close\"]"}),
+        )?;
+        wait("body:not(:has(.fa-mcp-panel))", "closed")?;
+
+        // An agent that cannot take up its session again: the panel says so, its switches off.
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let hub = s.client(&rt);
+        let folder = s.dir.path().join("cannot-load");
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": account, "folder": folder.display().to_string(),
+                    "prompt": "merhaba"}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        let locked = started["chat"].as_str().unwrap_or_default().to_string();
+        hub_page_until(&rt, &hub, &locked, |p| p["meta"]["state"] == "idle")?;
+        let mark = r.seq()?;
+        eval(&format!(
+            "window.faustianShell.post({{type: 'areaMsg', area: 'ajanlar', \
+               msg: {{op: 'show', chat: {}}}}}); return true;",
+            json!(locked)
+        ))?;
+        let shown = r.event("chat_ready", mark)?;
+        assert_eq!(shown["chat"], json!(locked), "{shown}");
+        wait("#root .ajan .chead .fa-mcp", "the locked chat's chip")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-mcp"}),
+        )?;
+        wait(".fa-mcp-panel .fa-mcp-band.halt", "cannot be changed")?;
+        assert!(
+            eval("return document.querySelector('.fa-mcp-panel .fa-mcp-band.halt').textContent;")?
+                .as_str()
+                .is_some_and(|t| t.starts_with("Bu sohbette değiştirilemez.")),
+        );
+        assert_eq!(
+            eval(
+                "return [...document.querySelectorAll('.fa-mcp-panel .fa-mcp-sw')].every((b) => b.disabled);"
+            )?,
+            true,
+            "a switch can be used"
+        );
+        look("mcp-panel-locked.png")?;
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The settings' "MCP sunucuları" (98k3ly) with the app as its own hub: "Sunucu ekle" adds a
 /// server with a variable whose value is typed in a password field; saved, the field is empty
 /// and the value is nowhere on the page nor in the pane's state (only in the hub's file). The
-/// row's switch turns it off, the row opens with its variable's name, "Klasörde göster" is
+/// row's choice gives it only to the chats it is given to ("Yalnız izin verdiklerim", with the
+/// note that the v2 window does not know it; the hub's file says so), then turns it off, the
+/// row opens with its variable's name, "Klasörde göster" is
 /// asked of the window (not carried out under the driver: no Finder window in a test), and
 /// "Kaldır", asked on the app's own card, takes it away. Pictures go to `FAUSTIAN_LOOK_DIR`
 /// when it is set.
@@ -21038,9 +21735,39 @@ fn the_settings_add_turn_off_and_remove_an_mcp_server_whose_value_is_never_shown
         let kept = std::fs::read_to_string(s.home().join("mcp.json")).map_err(|e| e.to_string())?;
         assert!(kept.contains(VALUE), "the hub keeps the value in its file");
 
-        // Off: the switch, as the hub kept it.
-        click("#root [data-k=\"srv-on:faustian::notlar\"]")?;
-        wait("#root [data-k=\"srv-on:faustian::notlar\"][aria-checked=\"false\"]:not(:disabled)")?;
+        // Only to the chats it is given to: the note says the v2 window does not know it.
+        click("#root [data-k=\"srv-mode:faustian::notlar:only\"]")?;
+        wait(
+            "#root [data-k=\"srv-mode:faustian::notlar:only\"][aria-checked=\"true\"]:not(:disabled)",
+        )?;
+        let note = eval(
+            "const p = document.querySelector('#root li[data-server=\"faustian::notlar\"] .fa-sx-snote'); return p ? p.textContent : null;",
+        )?;
+        assert!(
+            note.as_str()
+                .is_some_and(|t| t.starts_with("v2 penceresi bu ayarı bilmez")),
+            "{note}"
+        );
+        let kept = std::fs::read_to_string(s.home().join("mcp.json")).map_err(|e| e.to_string())?;
+        let kept: Value = serde_json::from_str(&kept).map_err(|e| e.to_string())?;
+        assert_eq!(
+            kept["choices"]["faustian::notlar"]["onlyChats"],
+            json!(true),
+            "the hub's file keeps it"
+        );
+        look("settings-mcp-servers-only.png")?;
+        // Off: the choice, as the hub kept it.
+        click("#root [data-k=\"srv-mode:faustian::notlar:off\"]")?;
+        wait(
+            "#root [data-k=\"srv-mode:faustian::notlar:off\"][aria-checked=\"true\"]:not(:disabled)",
+        )?;
+        assert_eq!(
+            eval(
+                "return !!document.querySelector('#root li[data-server=\"faustian::notlar\"] .fa-sx-snote');"
+            )?,
+            false,
+            "the note goes with the choice"
+        );
 
         // Opened: where it is from and its variable's name, never its value.
         click("#root [data-k=\"srv-open:faustian::notlar\"]")?;
@@ -21095,7 +21822,9 @@ fn the_settings_add_turn_off_and_remove_an_mcp_server_whose_value_is_never_shown
 /// The settings' "MCP istemcileri" with the app as its own hub: "İstemci bağla" connects a client
 /// (`mcpClients.add`) and shows the settings to paste, its token in them this once, the command
 /// in them the one the hub wrote; through that command the token reads the chats. "Tamam" and
-/// the token is not on the page any more; "Kaldır", asked once more, and the token opens nothing.
+/// the token is not on the page any more; its "MCP sunucularını değiştirme" (98k3ly) is off, says
+/// that turning it on loosens things, and ticked the hub keeps it; "Kaldır", asked once more, and
+/// the token opens nothing.
 /// No "Kopyala" is clicked (it would write to the computer's clipboard). A picture goes to
 /// `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
@@ -21209,12 +21938,38 @@ fn the_settings_connect_an_mcp_client_whose_token_works_until_it_is_removed() {
         )?;
         assert_eq!(left, false, "the token is not shown again");
 
-        // "Kaldır", asked once more: gone, and the token opens nothing.
+        // "MCP sunucularını değiştirme" (98k3ly): off, saying that turning it on loosens things;
+        // ticked, the hub keeps it.
         let id = r.call(
             "island.eval",
             json!({"island": "shell", "js": "return document.querySelector('#root .fa-sx-client').dataset.client;"}),
         )?;
         let id = id.as_str().ok_or("no client row")?.to_string();
+        let servers = format!("#root .fa-sx-client input[data-k=\"grant:{id}:mcpServers\"]");
+        let grant = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("const b = document.querySelector({}); \
+                const d = document.getElementById(b.getAttribute('aria-describedby')); \
+                return [b.checked, b.closest('label').querySelector('.nm').textContent, d && d.textContent];",
+                json!(servers))}),
+        )?;
+        assert_eq!(grant[0], false, "off until turned on: {grant}");
+        assert_eq!(grant[1], "MCP sunucularını değiştirmegüvenlik", "{grant}");
+        assert!(
+            grant[2]
+                .as_str()
+                .is_some_and(|t| t.starts_with("Açmak bir gevşetmedir")),
+            "{grant}"
+        );
+        click(&servers)?;
+        wait("#root .fa-sx-client .fa-sx-said")?;
+        // Read again from the hub: another section, then this one.
+        click("#root .fa-sx [data-k=\"section:servers\"]")?;
+        wait("#root .fa-sx .fa-sx-servers")?;
+        click("#root .fa-sx [data-k=\"section:mcp\"]")?;
+        wait(&format!("{servers}:checked"))?;
+
+        // "Kaldır", asked once more: gone, and the token opens nothing.
         click(&format!("#root .fa-sx-client [data-k=\"remove:{id}\"]"))?;
         wait(&format!("#root .fa-sx-client [data-k=\"remove-yes:{id}\"]"))?;
         click(&format!("#root .fa-sx-client [data-k=\"remove-yes:{id}\"]"))?;
@@ -21229,6 +21984,279 @@ fn the_settings_connect_an_mcp_client_whose_token_works_until_it_is_removed() {
             gone["isError"], true,
             "a removed client's token opens nothing"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The owner layer's card (98k3ly), as `island.wait_for` finds it: its first card in `state`.
+const OWNER_CARD: &str = "body > .st-scrim.fa-owner .fa-owner-d[role=alertdialog] .fa-oc";
+
+/// What the owner layer shows: its title, each card's state, who asks, what it wants, its rows
+/// and buttons (with whether each is off), and where the focus is.
+const OWNER_JS: &str = "const d = document.querySelector('body > .fa-owner .fa-owner-d'); \
+    if (!d) return null; \
+    const a = document.activeElement; \
+    return { title: d.querySelector('h2').textContent, \
+      cards: [...d.querySelectorAll('.fa-oc')].map(c => ({ card: c.dataset.card, state: c.dataset.state, \
+        op: c.querySelector('.fa-oc-op').textContent, by: c.querySelector('.fa-oc-by b').textContent, \
+        rows: [...c.querySelectorAll('dt')].map(t => [t.textContent, t.nextElementSibling.textContent]), \
+        buttons: [...c.querySelectorAll('.fa-oc-acts button')].map(b => [b.firstChild.textContent, b.getAttribute('aria-disabled') === 'true']) })), \
+      focus: a && d.contains(a) ? a.dataset.k : null };";
+
+/// Where the two chats in panes are drawn now: each island's place, or none when it is not
+/// drawn (the driver says it is hidden).
+fn pane_places(r: &Run, dir: &std::path::Path, step: &str) -> Result<Vec<Option<Value>>, String> {
+    ["chat", "side"]
+        .iter()
+        .map(|island| {
+            match r.call(
+                "island.snapshot",
+                json!({"island": island, "path": dir.join(format!("owner-{step}-{island}.png")),
+                    "timeout_ms": 20000}),
+            ) {
+                Err(e) if e.contains(": hidden: ") => Ok(None),
+                got => Ok(Some(got?["place"].clone())),
+            }
+        })
+        .collect()
+}
+
+/// The owner card in the window (98k3ly box 5b, design/app/screens/sahip-karti.js): the user's
+/// terminal asks to add an MCP server and the hub asks the owner; the card comes in a layer of
+/// its own over the page, saying who asks ("Terminal"), what (the server, masked: the key's
+/// value is never there, its variable by name) and with "Reddet" focused. "Onayla" is off until
+/// the hub says the card is armed (the page drew it off first, on) — a click before does
+/// nothing. While the layer is open the two chats in panes are not drawn over it; once it closes
+/// both are drawn where they were. "Reddet": the terminal is refused `owner_card_rejected` and
+/// nothing is added; asked again, "Onayla": it is added, and the terminal gets the hub's answer.
+#[test]
+fn the_users_terminal_asks_the_owner_on_a_card_in_the_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let steps = (|| {
+        opening_size(&r)?;
+        let first = chat(&r, "birinci")?;
+        chat(&r, "ikinci")?;
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Yan yana böl"}))?;
+        assert_eq!(r.event("chat_side", after)?["chat"], first.as_str());
+        r.call(
+            "island.wait_for",
+            json!({"island": "side", "selector": "#log", "text": "echo: birinci",
+                "timeout_ms": 20000}),
+        )?;
+        let live = pane_places(&r, &look, "before")?;
+        assert!(live.iter().all(Option::is_some), "{live:?}");
+        let add = json!({"name": "notlar", "command": "notlar-mcp",
+            "args": ["--key", "sk-secret-value-123456"],
+            "env": [{"name": "NOTLAR_ANAHTARI", "value": "not-a-shown-value"}]});
+
+        // Asked: the card, "Onayla" off until armed.
+        let asked = r.seq()?;
+        let got = s.terminal_asks("mcpServers.add", add.clone());
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{OWNER_CARD}[data-state=\"armed\"]"),
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no armed owner card: {e}"))?;
+        let drawn = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return window.faustianOwner.drawn();"}),
+        )?;
+        let states: Vec<(Value, Value)> = drawn
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|d| (d["state"].clone(), d["approve"].clone()))
+            .collect();
+        assert_eq!(
+            states.first(),
+            Some(&(json!("open"), json!(false))),
+            "drawn off before armed: {drawn}"
+        );
+        assert_eq!(
+            states.last(),
+            Some(&(json!("armed"), json!(true))),
+            "{drawn}"
+        );
+        assert!(
+            states.iter().all(|(s, on)| (s == "armed") == (on == true)),
+            "Onayla on only when armed: {drawn}"
+        );
+        let shown = r.call("island.eval", json!({"island": "shell", "js": OWNER_JS}))?;
+        let text = shown.to_string();
+        assert!(
+            !text.contains("sk-secret") && !text.contains("not-a-shown-value"),
+            "a value shown: {shown}"
+        );
+        let card = &shown["cards"][0];
+        assert_eq!(
+            (&shown["title"], &card["op"], &card["by"]),
+            (
+                &json!("Onayın gerekiyor"),
+                &json!("MCP sunucusu eklemek istiyor"),
+                &json!("Terminal")
+            ),
+            "{shown}"
+        );
+        assert_eq!(
+            card["rows"],
+            json!([
+                ["Ad", "notlar"],
+                ["Nasıl ulaşılır", "Komut"],
+                ["Komut", "notlar-mcp --key ••••"],
+                ["Ortam değişkenleri", "NOTLAR_ANAHTARI (yalnız adı)"],
+                ["Nerede", "Her yerde"]
+            ]),
+            "{shown}"
+        );
+        assert_eq!(
+            card["buttons"],
+            json!([["Reddet", false], ["Onayla", false]]),
+            "{shown}"
+        );
+        let id = card["card"].as_str().unwrap_or_default().to_string();
+        assert_eq!(shown["focus"], format!("owner-reject:{id}"), "{shown}");
+        // The chats are not drawn over the layer.
+        let hidden = r.call(
+            "wait_for",
+            json!({"cond": {"event": "chat_slot", "after": asked}, "timeout_ms": 20000}),
+        )?;
+        assert_eq!(hidden["event"]["data"]["slot"], Value::Null, "{hidden}");
+        assert_eq!(pane_places(&r, &look, "open")?, [None, None]);
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("owner-open-shell.png"), "timeout_ms": 20000}),
+        )?;
+
+        // "Reddet": refused, nothing added; the layer goes and both chats are drawn again.
+        let back = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("[data-k=\"owner-reject:{id}\"]")}),
+        )?;
+        assert_eq!(
+            common::terminal_got(&got)?,
+            Err("owner_card_rejected".to_string())
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-owner') ? null : true;"}),
+        )?;
+        slot_back(&r, back)?;
+        let again = pane_places(&r, &look, "closed")?;
+        assert_eq!(again, live, "both drawn where they were");
+        let list = rt
+            .block_on(s.client(&rt).call_raw("mcpServers.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        assert!(!list.to_string().contains("notlar"), "{list}");
+
+        // Asked again, "Onayla": added; the terminal has the hub's answer.
+        let back = r.seq()?;
+        let got = s.terminal_asks("mcpServers.add", add);
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{OWNER_CARD}[data-state=\"armed\"]"),
+                "timeout_ms": 20000}),
+        )?;
+        let id = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("return document.querySelector('{OWNER_CARD}').dataset.card;")}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("[data-k=\"owner-approve:{}\"]", id.as_str().unwrap_or_default())}),
+        )?;
+        let added = common::terminal_got(&got)?.map_err(|e| format!("not added: {e}"))?;
+        assert!(added.to_string().contains("notlar"), "{added}");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-owner') ? null : true;"}),
+        )?;
+        slot_back(&r, back)?;
+        assert_eq!(pane_places(&r, &look, "after")?, live);
+        let list = rt
+            .block_on(s.client(&rt).call_raw("mcpServers.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        assert!(list.to_string().contains("notlar"), "{list}");
+        assert!(!list.to_string().contains("not-a-shown-value"), "{list}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// An owner card left unanswered (its time, `FAUSTIAN_REACH_ASK_SECONDS`, is short here): the
+/// terminal is refused `owner_card_expired` and the card stays in the layer saying so, with no
+/// "Onayla", until "Kapat"; then the layer goes and the chat is drawn again. A window that did
+/// not listen to the hub's cards would show nothing and the terminal would be refused all the
+/// same: this test fails there.
+#[test]
+fn an_owner_card_left_unanswered_is_refused_and_says_so_until_closed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "2")]);
+    let steps = (|| {
+        open_chat(&r)?;
+        // The window hears the hub's events once its chat is in the shell's list (the list
+        // comes by the same subscription): a card that opened and expired before that is not
+        // the window's to show (stress, Linux under load, run 53137241933: the chat was ready
+        // at 8.9 s, the shell's hub at 14.5 s).
+        list_until(&r, "shows the chat", "rows.length === 1")?;
+        let got = s.terminal_asks(
+            "mcpServers.add",
+            json!({"name": "notlar", "command": "notlar-mcp"}),
+        );
+        assert_eq!(
+            common::terminal_got(&got)?,
+            Err("owner_card_expired".to_string())
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{OWNER_CARD}[data-state=\"expired\"]"),
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no expired card in the window: {e}"))?;
+        let shown = r.call("island.eval", json!({"island": "shell", "js": OWNER_JS}))?;
+        let card = &shown["cards"][0];
+        assert_eq!(card["buttons"], json!([["Kapat", false]]), "{shown}");
+        let id = card["card"].as_str().unwrap_or_default().to_string();
+        assert_eq!(shown["focus"], format!("owner-close:{id}"), "{shown}");
+        let said = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const c = document.querySelector('body > .fa-owner .fa-oc'); \
+                return [c.querySelector('.fa-oc-st').textContent, c.querySelector('.fa-oc-ended').textContent];"}),
+        )?;
+        assert_eq!(
+            said,
+            json!([
+                "Süresi doldu",
+                "2 saniye içinde cevap gelmedi; istek reddedildi, hiçbir şey değişmedi."
+            ])
+        );
+        let back = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("[data-k=\"owner-close:{id}\"]")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-owner') ? null : true;"}),
+        )?;
+        slot_back(&r, back)?;
         Ok(())
     })();
     r.end(steps, "quit");

@@ -81,6 +81,9 @@ pub fn asset(path: &str) -> Option<Asset> {
         "/shell/worktree.css" => (CSS, include_bytes!("../assets/shell/worktree.css")),
         // A chat's team ("Ekip"): its header says it is on, and turns it off or stops it.
         "/shell/team.js" => (JS, include_bytes!("../assets/shell/team.js")),
+        // The chat's MCP servers (98k3ly): its head's "MCP N" chip and the panel under it.
+        "/shell/mcp.js" => (JS, include_bytes!("../assets/shell/mcp.js")),
+        "/shell/mcp.css" => (CSS, include_bytes!("../assets/shell/mcp.css")),
         // The projects and their work items beside the rail.
         "/shell/projects.js" => (JS, include_bytes!("../assets/shell/projects.js")),
         "/shell/projects.css" => (CSS, include_bytes!("../assets/shell/projects.css")),
@@ -108,6 +111,10 @@ pub fn asset(path: &str) -> Option<Asset> {
         // The first screen while no account is signed in: how to sign in, not "+ Yeni ajan".
         "/shell/firstrun.js" => (JS, include_bytes!("../assets/shell/firstrun.js")),
         "/shell/made.js" => (JS, include_bytes!("../assets/shell/made.js")),
+        // The owner's cards (98k3ly): a change to the MCP servers asked from outside the
+        // window, answered only here, in a layer of their own over any page.
+        "/shell/owner.js" => (JS, include_bytes!("../assets/shell/owner.js")),
+        "/shell/owner.css" => (CSS, include_bytes!("../assets/shell/owner.css")),
         // The app's rules over v2's (what is hidden until the app can do it).
         "/shell/app.css" => (CSS, include_bytes!("../assets/shell/app.css")),
         // The focus handover (crate::focus): the page's parts and its list's keys; Escape

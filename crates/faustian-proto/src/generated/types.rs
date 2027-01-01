@@ -1385,6 +1385,87 @@ pub struct ChatMcpChanged {
     pub chat: String,
 }
 
+/// Event `owner.card`.
+/// event owner.card (events.subscribe): an owner card opened, may be allowed now (armed, a second after it opened), or ended (98k3ly, plan/19 §3 "Sahip kartı"). The card as owner.cards gives it, and its state; never a key's value. Sent to the proven window only: no agent, no CLI and no other client learns of a card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerCard {
+    pub card: String,
+    /// gone: its asker went, or the proven window did.
+    pub state: OwnerCardState,
+    pub op: String,
+    pub by: OwnerCardBy,
+    pub what: serde_json::Map<String, serde_json::Value>,
+    #[serde(rename = "openedMs")]
+    pub opened_ms: f64,
+    #[serde(rename = "expiresMs")]
+    pub expires_ms: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OwnerCardState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "armed")]
+    Armed,
+    #[serde(rename = "allowed")]
+    Allowed,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "expired")]
+    Expired,
+    #[serde(rename = "gone")]
+    Gone,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl OwnerCardState {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            OwnerCardState::Open => "open",
+            OwnerCardState::Armed => "armed",
+            OwnerCardState::Allowed => "allowed",
+            OwnerCardState::Rejected => "rejected",
+            OwnerCardState::Expired => "expired",
+            OwnerCardState::Gone => "gone",
+            OwnerCardState::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OwnerCardByKind {
+    #[serde(rename = "terminal")]
+    Terminal,
+    #[serde(rename = "client")]
+    Client,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl OwnerCardByKind {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            OwnerCardByKind::Terminal => "terminal",
+            OwnerCardByKind::Client => "client",
+            OwnerCardByKind::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerCardBy {
+    pub kind: OwnerCardByKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// Event `term.list`.
 /// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename, to a name it did not have), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1429,6 +1510,12 @@ pub struct TermExit {
 pub struct UiKey {
     /// 64 lower-case hex characters.
     pub key: String,
+}
+
+/// Event `ui.free`.
+/// event ui.free (ehv13x): the proven window's place is free again, the moment its connection stopped reading. To windows (role ui) only, proven or not; no data. A window let in unproven while the place was taken may connect again, once for each ui.free. Hearing it seats no one: the window that connects next is seated only by a right auth.ui or the hub's verifier (ui.key), and only while the place is still free (plan/19-pencere-kaniti-tr.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiFree {
 }
 
 // ---- schema/review-ledger.json
@@ -2439,20 +2526,25 @@ pub struct ChangesUpdated {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TermInfo {
     pub term: String,
+    /// Its tab's name. An agent terminal's is the chat's name and the command that began last ("<chat> · <command>") unless term.rename gave it one.
     pub title: String,
+    /// user, signin (an account's sign-in card, accounts.signIn), or agent: a chat's agent's commands (m8yolw). The agent runs them itself (ACP terminal false); its adapter says what they printed in its tool calls' _meta (terminal_info, terminal_output_delta, terminal_exit), and the hub shows that here, one terminal per chat, each command under a "$ <command>" line and its end on a line when it did not end well ([exit <code>], [ended]). It is read-only (term.input and term.rerun are refused agent_term_read_only); it has no pid; it ends when the chat's agent does, and a later agent of the chat shows in it again, anew.
     pub purpose: TermInfoPurpose,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u64>,
     /// The account a sign-in terminal (purpose signin, accounts.signIn) signs in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
-    /// Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not; on Windows, which has no foreground: whether a process it started still runs). Not given once the program has ended.
+    /// The chat whose agent's commands an agent terminal (purpose agent) shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not; on Windows, which has no foreground: whether a process it started still runs). Not given once the program has ended. An agent terminal (purpose agent): whether one of its commands runs now, by what the agent said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy: Option<bool>,
-    /// With busy true: that program's name, when the system gives it.
+    /// With busy true: that program's name, when the system gives it. An agent terminal's: the program the command that began last runs, from its command line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
-    /// The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it.
+    /// The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it. An agent terminal's: as program, empty until its first command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     /// The terminals that share a tab side by side have the same group (term.open beside): the id of the first of them; a terminal opened on its own is its own group. It stays when another of the group is closed, and lasts as long as the hub.
@@ -2472,6 +2564,8 @@ pub enum TermInfoPurpose {
     User,
     #[serde(rename = "signin")]
     Signin,
+    #[serde(rename = "agent")]
+    Agent,
     /// A value this build does not know (a newer peer's). Writing it is an error, so it is
     /// never sent on as the word `Unknown`.
     #[serde(other, skip_serializing)]
@@ -2484,6 +2578,7 @@ impl TermInfoPurpose {
         match self {
             TermInfoPurpose::User => "user",
             TermInfoPurpose::Signin => "signin",
+            TermInfoPurpose::Agent => "agent",
             TermInfoPurpose::Unknown => "",
         }
     }
@@ -2527,10 +2622,12 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("reach.changed", "ReachChanged"),
     ("mcpServers.changed", "McpServersChanged"),
     ("chat.mcpChanged", "ChatMcpChanged"),
+    ("owner.card", "OwnerCard"),
     ("term.list", "TermList"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),
     ("term.exit", "TermExit"),
     ("ui.key", "UiKey"),
+    ("ui.free", "UiFree"),
     ("changes.updated", "ChangesUpdated"),
 ];

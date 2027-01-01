@@ -48,6 +48,8 @@ pub mod projects;
 pub mod reach;
 pub mod reach_file;
 pub mod search;
+#[cfg(windows)]
+pub mod session_end;
 pub mod signins;
 pub mod sleep;
 pub mod store;
@@ -55,5 +57,6 @@ pub mod subagents;
 pub mod team;
 pub mod term;
 pub mod tools;
+pub mod tree;
 pub mod usage;
 pub mod worktree;

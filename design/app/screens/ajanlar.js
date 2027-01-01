@@ -4,6 +4,28 @@
   const { t, ic, k, btn, ib, st, av, D, pct } = F;
   const A = id => D.chat(id);
 
+  // MCP paneli (98k3ly): başlıktaki "MCP n" çipinin açtığı pencere.
+  const css = `
+  .chip .dot { width: 6px; height: 6px; margin-left: 2px; }
+  .mcpop { position: absolute; top: 6px; right: 8px; width: 452px; max-width: calc(100% - 16px); z-index: 21; display: flex; flex-direction: column; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: var(--shadow-3); overflow: hidden; }
+  .mcpop-h { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line-1); min-width: 0; }
+  .mcpop-h h3 { margin: 0; font-size: var(--t-ui); font-weight: var(--w-semi); white-space: nowrap; }
+  .mcpop-h .ell { min-width: 0; }
+  .mcpop .banner { border-bottom: 1px solid var(--line-1); }
+  .mcpop-l { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .mcpop-r { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 10px; align-items: start; padding: 8px 12px; }
+  .mcpop-r + .mcpop-r { border-top: 1px solid var(--line-1); }
+  .mcpop-r > .dot { margin-top: 6px; }
+  .mcpop-r > .toggle { margin-top: 1px; }
+  .mcpop-r .l1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .mcpop-r .nm { font-weight: var(--w-medium); }
+  .mcpop-r.off .nm { color: var(--tx-2); font-weight: var(--w-regular); }
+  .mcpop-r .meta { font-size: var(--t-meta); color: var(--tx-2); }
+  .mcpop-r .act { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .mcpop-f { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line-1); flex-wrap: wrap; }
+  .mcpop .toggle:disabled { opacity: .45; }
+  `;
+
   /* ---- sohbet gövdeleri (başka ekranlar da kullanır: F.body.*) ---- */
   const body = {};
   body.odeme = (o = {}) => `<div class="chat tight to-bottom fade-top ${o.read ? 'read' : ''}">
@@ -17,11 +39,11 @@
         <div class="step">${ic('pencil', 'xs')}<span class="v">${t('Düzenledi', 'Edited')}</span><span class="f">para/yuvarla.ts</span><span class="plus">+18</span><span class="minus">−2</span><span class="t">4 ${t('sn', 's')}</span></div>
         <div class="step live">${ic('pencil', 'xs')}<span class="v">${t('Düzenliyor', 'Editing')}</span><span class="f">sepet/sepet.ts</span><span class="plus">+6</span><span class="minus">−9</span></div>
       </div>
-      <div class="mini-diff"><div class="hd">${ic('file', 'xs')}<b class="mono" style="font-size:11.5px">sepet/sepet.ts</b><span class="tx-3">${t('satır 41', 'line 41')}</span><span class="acts">${btn(t('Kodda aç', 'Open in Code'), { sm: true, kind: 'ghost' })}</span></div>
+      ${o.diff === false ? '' : `<div class="mini-diff"><div class="hd">${ic('file', 'xs')}<b class="mono" style="font-size:11.5px">sepet/sepet.ts</b><span class="tx-3">${t('satır 41', 'line 41')}</span><span class="acts">${btn(t('Kodda aç', 'Open in Code'), { sm: true, kind: 'ghost' })}</span></div>
         <div class="l del"><span class="n">41</span><span class="s">−</span><span>  <span class="k">const</span> toplam = Math.<span class="fn">round</span>(ara * (<span class="nu">1</span> − oran) * <span class="nu">100</span>) / <span class="nu">100</span>;</span></div>
         <div class="l add"><span class="n">41</span><span class="s">+</span><span>  <span class="k">const</span> toplam = <span class="fn">paraYuvarla</span>(ara * (<span class="nu">1</span> − oran));</span></div>
         <div class="l add"><span class="n">42</span><span class="s">+</span><span>  <span class="k">if</span> (kod) olay.<span class="fn">yay</span>(<span class="s">'indirim'</span>, { kod, toplam });<span class="caret"></span></span></div>
-      </div>
+      </div>`}
     </div>${F.composer(A('odeme'), { focus: o.focus })}`;
 
   body.test = (o = {}) => `<div class="chat tight to-bottom fade-top">
@@ -95,7 +117,55 @@
     ctx: n => ({ text: `${t('Bağlam', 'Context')} <b>${n}%</b>` }),
     talks: n => ({ text: `${t('Konuşabilir:', 'Talks with:')} <b>${n} ${t('ajan', n === 1 ? 'agent' : 'agents')}</b>`, title: [A('test').name, A('harita').name].slice(0, n).map(F.stripTags).join('\n'), button: true, popup: 'menu' }),
     by: id => ({ text: t(`↳ ${F.stripTags(A(id).name)} başlattı`, `↳ started by ${F.stripTags(A(id).name)}`), title: t(`${F.stripTags(A(id).name)} sohbetine git`, `Go to ${F.stripTags(A(id).name)}`), button: true }),
+    // Bağlam'dan sonra; hiç kısalmaz (whole), sığmazsa öteki çiplerle "+N"e katlanır. Uyarı noktası bir sunucu başlamadığında
+    // ya da giriş beklediğinde; söylediği ekran okuyucu için yazılı.
+    mcp: (n, o = {}) => ({ text: `MCP <b>${n}</b>${o.warn ? `<span class="dot err" aria-hidden="true"></span><span class="sr-only">, ${t('bir sunucu başlamadı, biri giriş bekliyor', 'one server did not start, one waits for a sign-in')}</span>` : ''}`, title: t('Bu sohbetin MCP sunucuları', 'This chat\'s MCP servers'), button: true, popup: 'dialog', expanded: !!o.open, cls: 'whole' }),
   };
+
+  // Uygulamada Bağlam çipi hiç kısalmaz (fa-hc-whole); MCP durumlarında da öyle çizilir.
+  const whole = c => ({ ...c, cls: 'whole' });
+
+  /* ---- MCP paneli (98k3ly) ---- */
+  // Sohbetin sunucuları, chat.mcp'nin söylediği gibi: adı, türü, nereden geldiği ve durumu; değer hiç görünmez. Anahtar bu
+  // sohbette verir ya da kapatır (chat.mcpSet). Ajan boştaysa oturumunu kaldığı yerden yeniden açarak hemen geçer; çalışırken
+  // tur bitince (bekliyor). Aracın kendi okuduğu sunucu burada kapatılmaz; Ayarlar'da kapalı olan buradan açılmaz.
+  // Giriş kartla: panelde giriş düğmesi yok (hub'da giriş başlatan bir işlem yok); satır giriş durumunu söyler, giriş
+  // sohbetteki kartla yapılır.
+  const kind = x => F.tag(x === 'stdio' ? t('Komut', 'Command') : t('Adres', 'Address'));
+  const MCP = (o = {}) => [
+    { name: 'faustian', kind: 'stdio', dot: 'done', meta: t('Faustian\'ın kendisi · çalışıyor', 'Faustian\'s own · running'), on: true },
+    { name: 'takvim', kind: 'http', dot: 'wait', meta: t('Yalnız izin verilen sohbetlere · bu sohbetten çıkarıldı', 'Only to the chats it is given to · taken from this chat'), tag: F.tag(t('Tur bitince geçerli', 'After the turn'), 'ember'), on: false, pending: true },
+    { name: 'linear', kind: 'http', dot: 'wait', meta: t('Faustian\'da eklendi · giriş gerekiyor', 'Added in Faustian · needs a sign-in'), act: `<span class="t-meta tx-2">${t('Giriş sohbetteki kartla yapılır.', 'The sign-in is done on the card in the chat.')}</span>`, on: true },
+    { name: 'veritabani', kind: 'stdio', dot: 'err', meta: t('kumbara projesinde', 'In kumbara'), tag: F.tag(t('Başlamadı', 'Did not start'), 'err'), act: `<span class="t-meta tx-2">${t('Düzeltince Araçları yenile ile yeniden dene.', 'Once fixed, try again with Refresh tools.')}</span>`, on: true },
+    { name: 'notlar', kind: 'stdio', dot: '', meta: t('Yalnız izin verilen sohbetlere · bu sohbete verilmedi', 'Only to the chats it is given to · not given to this chat'), on: false, off: true },
+    { name: 'belgeler', kind: 'http', dot: 'done', meta: t('Claude Code kendisi okuyor; onun ayarında kapatılır.', 'Claude Code reads it itself; it is turned off in its own settings.'), tag: F.tag(t('Kendisi okuyor', 'Reads it itself'), 'info'), native: true },
+    { name: 'eski', kind: 'http', dot: '', meta: t('Gemini ayarları · Ayarlar\'da kapalı, hiçbir sohbete verilmiyor', 'Gemini settings · off in the Settings, given to no chat'), act: btn(t('Ayarlar\'da aç', 'Open in Settings'), { sm: true, kind: 'ghost', icon: 'gear' }), off: true, settingsOff: true },
+  ].filter(r => !o.short || ['faustian', 'linear', 'veritabani'].includes(r.name));
+
+  function mcpRow(r, o) {
+    const ctl = r.native || r.settingsOff ? '<span></span>'
+      : `<button type="button" class="toggle" role="switch" aria-checked="${r.on}" aria-label="${F.esc(t(`${r.name} bu sohbete verilsin`, `Give ${r.name} to this chat`))}"${o.locked ? ' disabled' : ''}></button>`;
+    return `<li class="mcpop-r ${r.off ? 'off' : ''}"><span class="dot ${r.dot}" aria-hidden="true"></span>
+      <span class="col" style="min-width:0"><span class="l1"><span class="nm">${r.name}</span>${kind(r.kind)}${r.tag || ''}</span><span class="meta">${r.meta}</span>${r.act ? `<span class="act">${r.act}</span>` : ''}</span>${ctl}</li>`;
+  }
+
+  // Panelin arkasındaki sohbet kısa ve yukarıda: altında kalan yazı gölgede kalmaz. Yazılmış taslak bestecide durur.
+  const mcpBody = a => `<div class="chat tight">
+      <div class="m-user">${t('Kumbara uygulamasında sepet toplamı bazen 1 kuruş sapıyor. Önce nedenini bul.', 'In the kumbara app the cart total is sometimes off by one cent. Find out why first.')}</div>
+      <div class="m-agent"><p>${t('Nedeni buldum: indirim önce yuvarlanıyor, sonra KDV ekleniyor.', 'Found it: the discount is rounded first and VAT is added afterwards.')}</p></div>
+    </div>${F.composer(a, { focus: true })}`;
+
+  function mcpPanel(a, o = {}) {
+    const banner = o.locked
+      ? `<div class="banner halt" role="note">${ic('alert', 'sm')}<span><b>${t('Bu sohbette değiştirilemez.', 'Cannot be changed in this chat.')}</b> ${t(`${F.stripTags(a.toolName || a.tool)} oturumunu yeniden açamıyor; sunucular değişirse konuşma kaybolur. Yeni bir sohbet Ayarlar'daki gibi alır.`, `${F.stripTags(a.toolName || a.tool)} cannot take its session up again; changing the servers would lose the conversation. A new chat gets them as the Settings say.`)}</span></div>`
+      : o.pending ? `<div class="banner wait" role="status">${ic('clock', 'sm')}<span><b>${t('Tur bitince geçerli.', 'Applies after the turn.')}</b> ${t('Ajan çalışıyor; tur bitince oturumunu kaldığı yerden yeniden açar. Yazdığın taslak kalır.', 'The agent is working; when the turn ends it takes its session up again where it was. Your draft stays.')}</span></div>` : '';
+    return `<div class="mcpop" role="dialog" aria-labelledby="mcp-h-${a.id}" style="${o.style || ''}">
+      <div class="mcpop-h"><h3 class="t-ui" id="mcp-h-${a.id}">${t('MCP sunucuları', 'MCP servers')}</h3><span class="t-meta tx-2 ell">${a.name}</span><span class="grow"></span>${ib('x', t('Kapat', 'Close'), { sm: true, kbd: 'Esc' })}</div>
+      ${banner}<ul class="mcpop-l" aria-label="${t('Sunucular', 'Servers')}">${MCP(o).map(r => mcpRow(r, o)).join('')}</ul>
+      <div class="mcpop-f">${btn(t('Araçları yenile', 'Refresh tools'), { sm: true, icon: 'refresh' })}<span class="grow"></span>${btn(t('Ayarlar › MCP sunucuları', 'Settings › MCP servers'), { sm: true, kind: 'ghost', icon: 'gear' })}</div>
+    </div>`;
+  }
+
 
   /* ---- düzen çubuğu ---- */
   function bar(o = {}) {
@@ -131,11 +201,14 @@
     });
   }
 
+  // Yığın şablonunun öteki ajanları: her biri bir şerit.
+  const others = ids => ids.map(id => {
+    const c = A(id);
+    return `<li><button type="button" class="card ${c.c}" style="width:100%;padding:10px 12px;display:grid;grid-template-columns:22px 1fr;gap:2px 10px;text-align:left">${av(c, 'sm')}<span class="row"><b class="ell grow">${c.name}</b>${c.key ? k(c.key) : ''}</span><span></span><span class="t-meta ell ${c.state === 'wait' || c.state === 'q' ? 'ink-ember' : c.state === 'done' ? 'ink-ok' : c.state === 'halt' ? 'ink-halt' : c.state === 'limit' || c.state === 'sub' ? 'ink-info' : 'tx-2'}">${c.line}</span></button></li>`;
+  }).join('');
+
   function stack() {
-    const strips = ['test', 'harita', 'erisim', 'notlar', 'belge', 'bagimlilik'].map(id => {
-      const c = A(id);
-      return `<li><button type="button" class="card ${c.c}" style="width:100%;padding:10px 12px;display:grid;grid-template-columns:22px 1fr;gap:2px 10px;text-align:left">${av(c, 'sm')}<span class="row"><b class="ell grow">${c.name}</b>${c.key ? k(c.key) : ''}</span><span></span><span class="t-meta ell ${c.state === 'wait' || c.state === 'q' ? 'ink-ember' : c.state === 'done' ? 'ink-ok' : c.state === 'halt' ? 'ink-halt' : c.state === 'limit' || c.state === 'sub' ? 'ink-info' : 'tx-2'}">${c.line}</span></button></li>`;
-    }).join('');
+    const strips = others(['test', 'harita', 'erisim', 'notlar', 'belge', 'bagimlilik']);
     return F.win({
       rail: { active: 'ajanlar', current: 'odeme' }, titlebar: { bell: 2 },
       bar: bar({ tpl: 'stack' }),
@@ -239,10 +312,44 @@
     });
   }
 
+  // MCP paneli Odak düzeninde: çipler (Bağlam, MCP, …) ve "+N" katlanması uygulamada yalnız tek sohbet ve odak başlığında
+  // durur (v2 gibi; ızgara ve yığın bölmelerinin başlığında çip yok). Bir sohbet, tuvalin tamamında.
+  // Odak başlığının eylemleri (odak.js gibi): çalışan sohbette "Durdur", odaktan çık, menü.
+  const focusActs = `${btn(t('Durdur', 'Stop'), { sm: true, kind: 'ghost', icon: 'stop', kbd: '⌘.' })}${ib('collapse', t('Odaktan çık', 'Leave focus'), { sm: true, kbd: '⌘⇧↵' })}${ib('more', t('Sohbet menüsü', 'Chat menu'), { sm: true, popup: 'menu' })}`;
+  const focusOf = (a, o) => F.win({
+    rail: { active: 'ajanlar', current: a.id }, railSide: o.railSide, titlebar: { bell: 2 },
+    bar: bar({ tpl: 'focus', meta: t('4 açık · odakta 1', '4 open · 1 in focus') }),
+    body: `<div class="panes" style="grid-template-columns: ${o.cols || 'minmax(0, 1fr)'};${o.dar ? 'justify-content: start;' : ''}">
+        ${F.chatPane(a, { focused: true, showModel: !o.dar, wt: !o.dar, body: o.body, chips: o.chips, actions: focusActs })}
+      </div>`,
+  });
+
+  // Geniş: ajan çalışırken bir değişiklik tur bitince geçerli; çiplerin hepsi görünür.
+  function mcp() {
+    const a = A('odeme');
+    // Panel, açtığı çipin altında (uygulamadaki gibi).
+    return focusOf(a, { body: mcpBody(a) + mcpPanel(a, { pending: true, style: 'left: 582px; right: auto' }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true }), chips.talks(2)] });
+  }
+
+  // Dar: 640 px'lik pencerede çalışan sohbetin başlığı (uygulamada 528 px; Ayarlar'ın dar durumu gibi tuvalin kalanı boş).
+  // "Durdur" da başlıkta; Bağlam ve MCP hiç kısalmaz, sığmayınca Konuşabilir ile birlikte "+N"e katlanır; panel o düğmeden
+  // açılır ve bölmenin genişliğine iner.
+  function mcpNarrow() {
+    const a = A('odeme');
+    return focusOf(a, { dar: true, cols: '528px', body: mcpBody(a) + mcpPanel(a, { pending: true }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true }), chips.talks(2)] });
+  }
+
+  // Oturumunu yeniden açamayan ajan (session/load yok): değişiklik reddedilir (mcp_no_reload); panel nedenini söyler.
+  function mcpLocked() {
+    const a = A('harita');
+    return focusOf(a, { body: body.harita() + mcpPanel(a, { locked: true, short: true, style: 'left: 582px; right: auto' }), chips: [whole(chips.ctx(23)), chips.mcp(3, { warn: true, open: true })] });
+  }
+
   F.screen({
-    id: 'ajanlar', no: '04', title: ['Ajanlar · yan yana', 'Agents · side by side'],
-    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'yigin', 'surukle', 'ipucu'],
-    extra: { yigin: ['Yığın şablonu', 'Stack template'], surukle: ['Sürükle bırak', 'Drag and drop'], ipucu: ['İpucu kipi', 'Hint mode'] },
-    render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, cok: many, yigin: stack, surukle: drag, ipucu: hints })[s](),
+    id: 'ajanlar', no: '04', title: ['Ajanlar · yan yana', 'Agents · side by side'], css,
+    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'yigin', 'surukle', 'ipucu', 'mcp', 'mcpDar', 'mcpRet'],
+    extra: { yigin: ['Yığın şablonu', 'Stack template'], surukle: ['Sürükle bırak', 'Drag and drop'], ipucu: ['İpucu kipi', 'Hint mode'],
+      mcp: ['MCP paneli · odak', 'MCP panel · focus'], mcpDar: ['MCP paneli · dar odak başlığı', 'MCP panel · narrow focus head'], mcpRet: ['MCP paneli · oturumu yeniden açamayan ajan', 'MCP panel · an agent that cannot take its session up again'] },
+    render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, cok: many, yigin: stack, surukle: drag, ipucu: hints, mcp, mcpDar: mcpNarrow, mcpRet: mcpLocked })[s](),
   });
 })();
