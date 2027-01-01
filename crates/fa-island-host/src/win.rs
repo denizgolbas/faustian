@@ -454,6 +454,8 @@ struct Watch {
     wait: Duration,
     asked: Arc<AtomicBool>,
     gave_up: Cell<bool>,
+    /// Given up only because its island thread was left ([`Watch::left_behind`]).
+    for_thread: Cell<bool>,
 }
 
 impl Watch {
@@ -469,12 +471,19 @@ impl Watch {
         {
             "the page did not start"
         } else if left {
+            self.for_thread.set(true);
             "its island thread was left"
         } else {
             return None;
         };
         self.gave_up.set(true);
         Some(why)
+    }
+
+    /// Whether it was given up only because its island thread was left: its page started, or
+    /// its build waited behind the one that holds the thread, before its own wait was over.
+    fn left_behind(&self) -> bool {
+        self.for_thread.get()
     }
 }
 
@@ -521,6 +530,7 @@ impl Web {
             wait: START_WAIT,
             asked: asked.clone(),
             gave_up: Cell::new(false),
+            for_thread: Cell::new(false),
         };
         #[cfg(feature = "test-hooks")]
         let (watch, stalled) = if STALL.swap(false, Ordering::Relaxed) {
@@ -586,6 +596,13 @@ impl Web {
             );
         }
         self.watch.gave_up.get()
+    }
+
+    /// Whether the page was given up only because its island thread was left for another
+    /// island's page ([`Web::gave_up`]), not for its own wait: it started, or its build waited
+    /// behind the one that holds the thread.
+    pub fn left_behind(&self) -> bool {
+        self.watch.left_behind()
     }
 
     /// Whether the web view was made: None while the island thread is still at it, then
@@ -868,6 +885,7 @@ mod tests {
             wait: START_WAIT,
             asked: Arc::new(AtomicBool::new(asked)),
             gave_up: Cell::new(false),
+            for_thread: Cell::new(false),
         }
     }
 
@@ -897,11 +915,27 @@ mod tests {
     fn a_page_on_a_left_thread_is_given_up_though_it_started() {
         let started = watch(true);
         let at = started.made_at;
+        assert!(!started.left_behind(), "not given up yet");
         assert_eq!(
             started.give_up(at, true),
             Some("its island thread was left")
         );
         assert_eq!(started.give_up(at, true), None);
+        assert!(started.left_behind(), "given up for its thread alone");
+        // One that has not started yet, its build queued behind the one that holds the thread,
+        // is given up for the thread too; one whose own wait ran out is given up for itself.
+        let queued = watch(false);
+        assert_eq!(
+            queued.give_up(queued.made_at, true),
+            Some("its island thread was left")
+        );
+        assert!(queued.left_behind());
+        let silent = watch(false);
+        assert_eq!(
+            silent.give_up(silent.made_at + START_WAIT, true),
+            Some("the page did not start")
+        );
+        assert!(!silent.left_behind());
     }
 
     /// Each island thread has a user-data folder of its own: a new one never waits on the

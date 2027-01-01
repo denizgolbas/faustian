@@ -2551,7 +2551,9 @@ impl AppWindow {
     }
 
     /// The island of `kind` whose page the host gave up is made anew, once: false when it is
-    /// itself one the window made anew (or it could not be made), and the user is told.
+    /// itself one the window made anew (or it could not be made), and the user is told. A page
+    /// left behind with its island thread ([`Island::left_behind`]) is made anew whatever it
+    /// was, without using up that once.
     fn remake_page(
         &mut self,
         n: usize,
@@ -2559,14 +2561,22 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.page_of(kind).is_none_or(|p| p.remade) {
+        // A page given up only because its island thread was left for another page (Windows):
+        // not its own failure, so its one try is not used up by it.
+        let Some((remade, left_behind)) = self
+            .page_of(kind)
+            .map(|p| (p.remade, p.island.left_behind()))
+        else {
+            return false;
+        };
+        if remade && !left_behind {
             return false;
         }
         self.open_again(kind, window, cx);
         let Some(p) = self.page_of(kind) else {
             return false;
         };
-        p.remade = true;
+        p.remade = remade || !left_behind;
         self.remade[n] += 1;
         report(
             "island_remade",
