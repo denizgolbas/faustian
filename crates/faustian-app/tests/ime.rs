@@ -1112,17 +1112,108 @@ fn verdict(
     wrong
 }
 
+/// Only a sentence that lost its tail asks for the field's trace (6oc9ly): one that came whole,
+/// or with another candidate, or longer, or a cell with no sentence (Return, Escape), asks for
+/// none, so a clean run's output is as it was.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn only_a_sentence_that_lost_its_tail_asks_for_the_trace() {
+    use serde_json::json;
+    let cells = cells(Input::Japanese);
+    let sentence = cells.iter().find(|c| c.what == "sentence 1").unwrap();
+    let cancel = cells.iter().find(|c| c.what == "cancel").unwrap();
+    let whole: Result<String, String> = Ok("今日はいい天気ですね。".into());
+    assert!(lost_tail(sentence, &json!("今日はいい天気"), &whole));
+    assert!(lost_tail(sentence, &json!(""), &whole), "nothing came");
+    assert!(!lost_tail(
+        sentence,
+        &json!("今日はいい天気ですね。"),
+        &whole
+    ));
+    assert!(
+        !lost_tail(sentence, &json!("今日はいい天気です音。"), &whole),
+        "a candidate"
+    );
+    assert!(
+        !lost_tail(sentence, &json!("今日はいい天気ですね。あ"), &whole),
+        "longer"
+    );
+    assert!(!lost_tail(sentence, &json!(null), &whole), "no mark");
+    assert!(!lost_tail(
+        sentence,
+        &json!("今日は"),
+        &Err("no reference".into())
+    ));
+    assert!(
+        !lost_tail(cancel, &json!(""), &Ok("にほんご".into())),
+        "no sentence"
+    );
+}
+
+/// Whether a sentence's text is a strict start of the reference's (`entry`): its tail lost, as
+/// 6oc9ly saw GPUI's field hold "今日はいい天気" of "今日はいい天気ですね。" (52969040483).
+#[cfg(any(target_os = "linux", windows))]
+fn lost_tail(c: &Cell, text: &serde_json::Value, entry: &Result<String, String>) -> bool {
+    match (&c.corpus, text.as_str(), entry) {
+        (Some(_), Some(t), Ok(e)) => t.len() < e.len() && e.starts_with(t),
+        _ => false,
+    }
+}
+
+/// A cell of GPUI's field that lost its tail ([`lost_tail`]): the field's trace of it, written
+/// to stderr and kept in its mark (`trace`, into `FAUSTIAN_IME_OUT`), so the run that sees it
+/// can say why (6oc9ly). A clean cell asks for none.
+#[cfg(any(target_os = "linux", windows))]
+fn with_trace(
+    f: &mut field::Field,
+    c: &Cell,
+    entry: &Result<String, String>,
+    mark: &mut serde_json::Value,
+) {
+    if !lost_tail(c, &mark["text"], entry) {
+        return;
+    }
+    let trace = f
+        .trace()
+        .unwrap_or_else(|e| serde_json::json!({ "error": e }));
+    let lines = |at: &str| -> String {
+        trace[at]
+            .as_array()
+            .map(|l| {
+                l.iter()
+                    .filter_map(|l| l.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default()
+    };
+    eprintln!(
+        "GPUI's field, {} {}: its tail lost ({} of {entry:?}); the field's trace of the cell, {} \
+         older lines let go:\n{}\n-- after its mark:\n{}\n-- the trace's end",
+        c.input.name(),
+        c.what,
+        mark["text"],
+        trace["dropped"],
+        lines("before"),
+        lines("after"),
+    );
+    mark["trace"] = trace;
+}
+
 /// What GPUI's own text field ([`field`]) held after each of `cells`, typed in order, as the
 /// islands' boxes are ([`typed_into`]): its window given the focus before each cell, the keys
 /// through the OS. A cell with no mark ends the field's cells (its reading may be anywhere).
 #[cfg(target_os = "linux")]
-fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
+fn typed_into_field(
+    cells: &[Cell],
+    entry: &[Result<String, String>],
+) -> Result<Vec<serde_json::Value>, String> {
     use serde_json::json;
     let mut f = field::Field::start(&[])?;
     let mut marks = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
-    for c in cells {
+    for (c, e) in cells.iter().zip(entry) {
         if last != Some(c.input) {
             switched = switch(c.input);
             last = Some(c.input);
@@ -1136,8 +1227,9 @@ fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
         kb.focus(f.window as u32)?;
         kb.type_keys(&c.keys)?;
         match f.line() {
-            Ok(mark) => {
+            Ok(mut mark) => {
                 println!("GPUI's field, {} {}: {mark}", c.input.name(), c.what);
+                with_trace(&mut f, c, e, &mut mark);
                 marks.push(mark);
             }
             Err(e) => {
@@ -1156,7 +1248,10 @@ fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
 /// had the one before, and waited for in the field; the "at once" cell all at once, as in the
 /// pages, to see whether GPUI's field loses keys where WebView2 does.
 #[cfg(windows)]
-fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
+fn typed_into_field(
+    cells: &[Cell],
+    entry: &[Result<String, String>],
+) -> Result<Vec<serde_json::Value>, String> {
     use serde_json::json;
     let mut f = field::Field::start(&[])?;
     let os = Os::new()?;
@@ -1164,7 +1259,7 @@ fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
     let mut last = None;
     let mut switched = Ok(());
     let mut broken: Option<(Input, String)> = None;
-    for c in cells {
+    for (c, e) in cells.iter().zip(entry) {
         if let Some((input, why)) = &broken
             && *input == c.input
         {
@@ -1224,8 +1319,9 @@ fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
             break Ok(mark);
         };
         match mark {
-            Ok(m) => {
+            Ok(mut m) => {
                 println!("GPUI's field, {} {}: {m}", c.input.name(), c.what);
+                with_trace(&mut f, c, e, &mut m);
                 marks.push(m);
             }
             Err(e) => {
@@ -1524,7 +1620,7 @@ fn matrix() {
         Ok(())
     });
     // GPUI's own field, after the app is closed (y78ybh D).
-    let field = typed_into_field(&cells).unwrap_or_else(|e| panic!("GPUI's field: {e}"));
+    let field = typed_into_field(&cells, &entry).unwrap_or_else(|e| panic!("GPUI's field: {e}"));
     let places = [
         ("dialog", &dialog),
         ("composer", &composer),
@@ -1544,7 +1640,7 @@ fn matrix() {
                     && (r.cell == "*" || r.cell == c.what)
                     && (r.lang == "*" || r.lang == c.input.name())
             });
-            let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
+            let mut row = json!({"place": place, "input": c.input.name(), "cell": c.what,
                 "held": h["text"], "marked": h["marked"], "sent": h["enter"], "dialog_open": h["dialog"],
                 "got": if c.corpus.is_none() || c.ends.is_some() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
@@ -1553,6 +1649,9 @@ fn matrix() {
                 "paced": h["paced"], "switch": h["switch"],
                 "pass": wrong.is_empty(), "wrong": wrong,
                 "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
+            if !h["trace"].is_null() {
+                row["trace"] = h["trace"].clone();
+            }
             println!("{row}");
             match (wrong.is_empty(), known) {
                 (true, None) => green += 1,

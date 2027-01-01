@@ -35,11 +35,13 @@ futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 
 # The field tool on Windows: the keys seen as its window's thread takes them (Pause made F24
-# for GPUI), and a reading the Pause was taken into cancelled.
+# for GPUI), a reading the Pause was taken into cancelled, and the trace of a cell that lost its
+# tail (6oc9ly): the input method's messages, on the performance counter's clock.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Globalization",
+  "Win32_System_Performance",
   "Win32_System_Threading",
   "Win32_UI_Input_Ime",
   "Win32_UI_Input_KeyboardAndMouse",
