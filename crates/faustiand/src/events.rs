@@ -10,7 +10,11 @@
 //! `term.list {terms}` when the hub's terminals change ([`crate::term`]), to the proven window
 //! only, as the `term.*` ops are (plan/19 §3, 3d); `projects.created {project, title,
 //! folder, personal, by}` when an agent made a project (`create_project`), to the app's own
-//! connections only too, so it tells the user (none when the user made it, as in v2).
+//! connections only too, so it tells the user (none when the user made it, as in v2); `ui.free
+//! {}` the moment the proven window's place is free again (its connection stopped reading,
+//! ehv13x), to windows (`ui`) only: one let in unproven while it was taken may come again, once
+//! ([`faustian_hub_wire::Handler::seat_freed`]). Hearing it seats no one: the window that comes
+//! next is seated by its proof or the verifier, as any is.
 //!
 //! The answer is `{sub, seq, list}`: the list now and the last seq. Seqs start at the hub's epoch
 //! (ms), so a `since` from an earlier hub is older than any seq here. With a `since` whose
@@ -44,6 +48,9 @@ fn wants(kinds: Option<&[String]>, event: &str) -> bool {
 fn may_see(role: Role, proven: bool, event: &str) -> bool {
     if event.starts_with("term.") || event.starts_with("owner.") {
         return role == Role::Ui && proven;
+    }
+    if event == "ui.free" {
+        return role == Role::Ui;
     }
     event != "projects.created" || role == Role::Ui
 }
@@ -178,6 +185,11 @@ impl Events {
         self.push("chat.mcpChanged", data);
     }
 
+    /// The proven window's place is free again (ehv13x): `ui.free {}`, to windows only.
+    pub fn ui_free(&mut self) {
+        self.push("ui.free", Map::new());
+    }
+
     /// Chat `key` was deleted.
     pub fn gone(&mut self, key: &str) {
         let mut data = Map::new();
@@ -279,6 +291,24 @@ mod tests {
                 assert!(may_see(role, proven, "projects.changed"), "{role:?}");
             }
         }
+    }
+
+    /// ehv13x: that the proven window's place is free, windows alone hear; proven or not (the
+    /// one waiting is not), and no agent's CLI, client or MCP connection.
+    #[test]
+    fn only_windows_hear_that_the_proven_place_is_free() {
+        for role in [Role::Ui, Role::Cli, Role::Client, Role::Mcp, Role::Runner] {
+            for proven in [false, true] {
+                assert_eq!(
+                    may_see(role, proven, "ui.free"),
+                    role == Role::Ui,
+                    "{role:?} proven {proven}"
+                );
+            }
+        }
+        let mut e = Events::new(1);
+        e.ui_free();
+        assert_eq!(e.kept(), vec![("ui.free", Map::new())]);
     }
 
     #[test]

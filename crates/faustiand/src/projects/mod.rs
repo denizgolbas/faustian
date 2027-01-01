@@ -465,7 +465,8 @@ impl Project {
                 if let Some(chat) = c.get("chat").filter(|v| v.is_string()) {
                     m.insert("chat".into(), chat.clone());
                 }
-                // What the chat is doing now: known once the hub's chats are tied to items.
+                // What the chat is doing now: the files do not know it; the hub's answer to
+                // `project.snapshot` says it (`Hub::items_live`).
                 m.insert("live".into(), Value::Null);
                 Value::Object(m)
             })

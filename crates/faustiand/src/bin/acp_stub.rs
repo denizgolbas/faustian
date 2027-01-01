@@ -122,6 +122,11 @@
 //! one that starts a session of its own right under the stub (Unix). The hub's root is
 //! read from `hub-home` in its folder; its own pid goes in `agent.pid` there (a scratch folder
 //! only).
+//! One containing "dial-ui" (ehv13x) leaves one such process under the stub, named `ui-agent`,
+//! dialing with the `calls-ui-agent.json` of its folder (role `ui`, no key: an agent's process
+//! that read the cookie); with `"onFree": true` there it dials again once the proven window's
+//! place is free (`ui.free`), as the app does, and writes whether it is proven then in
+//! `free-ui-agent.json` (`{"proven": bool}`); `listening-ui-agent` says it hears `ui.free`.
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
@@ -939,6 +944,18 @@ fn main() {
                         }
                     }
                 }
+                if cue.contains("dial-ui")
+                    && let Ok(home) = std::fs::read_to_string(here.join("hub-home"))
+                    && let Ok(me) = std::env::current_exe()
+                    && let Ok(mut child) = std::process::Command::new(&me)
+                        .args(["--dial", home.trim(), "ui-agent", "stay"])
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                {
+                    std::thread::spawn(move || child.wait());
+                }
                 if cue.contains("leave-server")
                     && let Ok(me) = std::env::current_exe()
                 {
@@ -1547,7 +1564,10 @@ unsafe extern "C" {
 /// its folder (a scratch one) has `calls-<name>.json` (`{"role"?: "ui", "calls": [{op, args}]}`),
 /// it dials with that role (`ui` as one that only read the cookie) and makes those calls first,
 /// each one's answer in `answers-<name>.json` (`[{op, ok, data} | {op, ok, code, message}]`,
-/// written whole once all are made).
+/// written whole once all are made). With `"onFree": true` it dials again once, when the hub
+/// says the proven window's place is free (`ui.free`, ehv13x), and writes whether it is the
+/// proven window then in `free-<name>.json` (`{"proven": bool}`); `listening-<name>` once it
+/// hears `ui.free`.
 fn stay(home: &str, name: &str) {
     use faustian_link::{StreamItem, Subscription};
     let Ok(rt) = tokio::runtime::Builder::new_current_thread()
@@ -1567,7 +1587,12 @@ fn stay(home: &str, name: &str) {
             Some(r) if r == "ui" => faustian_proto::Role::Ui,
             _ => faustian_proto::Role::Cli,
         };
-        o.link.reconnect = None;
+        let on_free = asked.as_ref().is_some_and(|a| a["onFree"] == true);
+        o.link.reconnect = on_free.then(|| faustian_link::Backoff {
+            first: std::time::Duration::from_millis(100),
+            max: std::time::Duration::from_secs(1),
+            give_up_after: Some(std::time::Duration::from_secs(30)),
+        });
         let Ok(c) = faustian_hub_client::HubClient::connect(o).await else {
             return;
         };
@@ -1612,9 +1637,43 @@ fn stay(home: &str, name: &str) {
         else {
             return;
         };
+        let dir = here.to_string_lossy().into_owned();
+        if on_free {
+            write_in_scratch(&dir, &format!("listening-{name}"), "");
+        }
+        // Dialled again for a `ui.free` (its seq): once for each.
+        let mut redialled: Option<u64> = None;
+        let mut back = false;
         while let Some(item) = events.next().await {
-            if matches!(item, StreamItem::End(_)) {
-                break;
+            match item {
+                StreamItem::End(_) => break,
+                StreamItem::Event(e) if on_free && e.event == "ui.free" && redialled != e.seq => {
+                    redialled = e.seq;
+                    back = true;
+                    c.link().redial();
+                }
+                StreamItem::Resumed { .. } | StreamItem::Reset(_) if back => {
+                    back = false;
+                    let me = c.link().hub().client;
+                    let proven = c
+                        .call_raw("hub.metrics", serde_json::json!({}))
+                        .await
+                        .ok()
+                        .and_then(|m| {
+                            m["clients"]
+                                .as_array()?
+                                .iter()
+                                .find(|r| r["id"] == me.as_str())
+                                .map(|r| r["provenUi"] == true)
+                        })
+                        .unwrap_or(false);
+                    write_in_scratch(
+                        &dir,
+                        &format!("free-{name}.json"),
+                        &serde_json::json!({ "proven": proven }).to_string(),
+                    );
+                }
+                _ => {}
             }
         }
     });

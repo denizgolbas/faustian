@@ -2054,6 +2054,15 @@ fn term_ops_are_the_apps_alone_and_typed() {
         ""
     );
     assert_ne!(validate("UiKey", Some(&serde_json::json!({}))), "");
+    // ehv13x: the proven window's place is free (event ui.free): no data, and none allowed.
+    let free = serde_json::json!({});
+    same::<faustian_proto::generated::types::UiFree>(&free, "ui.free");
+    assert_eq!(validate("UiFree", Some(&free)), "");
+    assert_ne!(
+        validate("UiFree", Some(&serde_json::json!({"key": "ab"}))),
+        ""
+    );
+    assert!(faustian_proto::generated::types::EVENTS.contains(&("ui.free", "UiFree")));
     let output = serde_json::json!({"term": "t1", "at": 0, "data": "aGk="});
     same::<faustian_proto::generated::types::TermOutput>(&output, "term.output");
     // Started again: the terminal, at a size or its last; the sign-in that runs is given again.

@@ -190,6 +190,13 @@
         "key": { "type": "string", "maxLength": 64, "description": "64 lower-case hex characters." }
       },
       "required": ["key"]
+    },
+    "UiFree": {
+      "description": "event ui.free (ehv13x): the proven window's place is free again, the moment its connection stopped reading. To windows (role ui) only, proven or not; no data. A window let in unproven while the place was taken may connect again, once for each ui.free. Hearing it seats no one: the window that connects next is seated only by a right auth.ui or the hub's verifier (ui.key), and only while the place is still free (plan/19-pencere-kaniti-tr.md).",
+      "type": "object",
+      "x-event": "ui.free",
+      "properties": {},
+      "additionalProperties": false
     }
   }
 }
