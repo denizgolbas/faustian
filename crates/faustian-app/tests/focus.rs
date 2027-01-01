@@ -154,6 +154,7 @@ fn the_chat_page_keeps_the_focus_it_took_itself_when_the_keyboard_comes_back() {
 /// back as `key.chord`): ⌘. stops the turn that is running, ⌘W closes the window.
 #[test]
 fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();
@@ -297,6 +298,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
 /// comes back as `key.chord`.
 #[test]
 fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();
@@ -1474,4 +1476,89 @@ fn the_focus_ring_is_drawn_once_the_keyboard_moves_focus() {
 #[test]
 fn tab_goes_from_the_top_bar_into_a_page_and_back_out_both_ways() {
     driven(driven::tab_round);
+}
+
+/// ⌘⇧P (Ctrl+Shift+P on Windows and Linux) reaches the app as the key table's `palette.open`
+/// with the prefix ">" from every place the keyboard can be: the chat page, the top bar's title
+/// and the shell page. Each time both as GPUI dispatches a typed key (the driver's `key`) and
+/// as the page's own keydown, so no key of the system and no mouse. The shell page's v2 command
+/// bar (`FaustianShell.commandBar`: its ⌘⇧P/F1 "commands", its ⌘K plain) asks the same action,
+/// not another way (source "shell"). One press is one action: each step's next `action` line is
+/// its own. That the palette opens is gymy0f's, with the palette.
+#[test]
+fn cmd_shift_p_reaches_the_app_as_palette_open_from_every_focus_place() {
+    driven(|d| {
+        let (chord, in_page) = if cfg!(target_os = "macos") {
+            ("cmd-shift-p", "metaKey: true, shiftKey: true,")
+        } else {
+            ("ctrl-shift-p", "ctrlKey: true, shiftKey: true,")
+        };
+        let commands = json!({"prefix": ">"});
+        // The next `action` line after `after`: it is `palette.open` with `args`, from a key
+        // (a chord) or not (`source`); its seq.
+        let palette = |after: u64, how: &str, args: &Value, key: bool| -> Result<u64, String> {
+            let e = d.call(
+                "wait_for",
+                json!({"cond": {"event": "action", "after": after}, "timeout_ms": WAIT_MS}),
+            )?;
+            let data = &e["event"]["data"];
+            assert_eq!(data["id"], "palette.open", "{how}: {e}");
+            assert_eq!(&data["args"], args, "{how}: {e}");
+            if key {
+                assert!(data["chord"].is_string(), "{how}: from the key: {e}");
+            } else {
+                assert_eq!(data["source"], "shell", "{how}: {e}");
+                assert_eq!(data["chord"], Value::Null, "{how}: {e}");
+            }
+            e["event"]["seq"]
+                .as_u64()
+                .ok_or(format!("{how}: an action with no seq"))
+        };
+        let key = |t: u64, at: &str| -> Result<u64, String> {
+            d.key(chord)?;
+            palette(t, &format!("{chord} typed at {at}"), &commands, true)
+        };
+
+        d.start_chat()?;
+        let t = d.last_seq()?;
+        assert_eq!(
+            d.chat(&press("P", "KeyP", in_page))?,
+            true,
+            "the chat page gives {chord} to the app"
+        );
+        let t = palette(t, "in the chat page", &commands, true)?;
+        let t = key(t, "the chat")?;
+
+        d.call("click", json!({"test_id": "app.label.title"}))?;
+        let t = d.owner(t, "title")?;
+        let mut t = key(t, "the title")?;
+
+        // Tab along the top bar into the shell page.
+        let mut bar = Vec::new();
+        loop {
+            if bar.len() > 8 {
+                return Err(format!("Tab did not reach the shell page: {bar:?}"));
+            }
+            d.key("tab")?;
+            let (owner, seq) = driven::next_owner(d, t)?;
+            t = seq;
+            if owner.starts_with("shell") {
+                break;
+            }
+            bar.push(owner);
+        }
+        assert_eq!(
+            d.shell(&press("P", "KeyP", in_page))?,
+            true,
+            "the shell page gives {chord} to the app"
+        );
+        let t = palette(t, "in the shell page", &commands, true)?;
+        let t = key(t, "the shell page")?;
+
+        d.shell("window.FaustianShell.commandBar('commands'); return true;")?;
+        let t = palette(t, "the shell's command bar, commands", &commands, false)?;
+        d.shell("window.FaustianShell.commandBar(); return true;")?;
+        palette(t, "the shell's command bar", &Value::Null, false)?;
+        Ok(())
+    });
 }

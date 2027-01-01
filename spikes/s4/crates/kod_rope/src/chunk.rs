@@ -11,6 +11,8 @@ use crate::summary::{OffsetUtf16, Point, PointUtf16, TextSummary};
 ///
 /// 256 by default. ED-S4-03 measures other sizes by building with the environment variable
 /// `KOD_ROPE_CHUNK_MAX` set (a multiple of 64, 64..=4096); cargo rebuilds when it changes.
+// A wrong `KOD_ROPE_CHUNK_MAX` stops the build (const evaluation), never a running program.
+#[allow(clippy::panic)]
 pub const CHUNK_MAX: usize = match option_env!("KOD_ROPE_CHUNK_MAX") {
     None => 256,
     Some(text) => match usize::from_str_radix(text, 10) {
@@ -27,17 +29,25 @@ const _: () = assert!(
     "KOD_ROPE_CHUNK_MAX must be a multiple of 64 in 64..=4096"
 );
 
-/// One bit per byte of a chunk.
+/// One bit per byte of a chunk. Positions are below `CHUNK_MAX`; reads past it find no bit and
+/// writes past it are dropped, so no position can panic.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Bits([u64; WORDS]);
 
 impl Bits {
+    /// Word `w`, or no bits past the end.
+    fn word(&self, w: usize) -> u64 {
+        self.0.get(w).copied().unwrap_or(0)
+    }
+
     fn set(&mut self, i: usize) {
-        self.0[i / 64] |= 1 << (i % 64);
+        if let Some(word) = self.0.get_mut(i / 64) {
+            *word |= 1 << (i % 64);
+        }
     }
 
     fn get(&self, i: usize) -> bool {
-        (self.0[i / 64] >> (i % 64)) & 1 == 1
+        (self.word(i / 64) >> (i % 64)) & 1 == 1
     }
 
     #[cfg_attr(feature = "no-wide-bits", allow(dead_code))]
@@ -48,9 +58,9 @@ impl Bits {
     /// Number of set bits strictly below `i` (`i <= CHUNK_MAX`).
     fn rank(&self, i: usize) -> usize {
         let (w, b) = (i / 64, i % 64);
-        let mut n: u32 = self.0[..w].iter().map(|x| x.count_ones()).sum();
+        let mut n: u32 = self.0.iter().take(w).map(|x| x.count_ones()).sum();
         if b > 0 {
-            n += (self.0[w] & ((1u64 << b) - 1)).count_ones();
+            n += (self.word(w) & ((1u64 << b) - 1)).count_ones();
         }
         n as usize
     }
@@ -75,15 +85,16 @@ impl Bits {
     fn prev(&self, i: usize) -> Option<usize> {
         let (mut w, b) = (i / 64, i % 64);
         if b > 0 {
-            let m = self.0[w] & ((1u64 << b) - 1);
+            let m = self.word(w) & ((1u64 << b) - 1);
             if m != 0 {
                 return Some(w * 64 + 63 - m.leading_zeros() as usize);
             }
         }
         while w > 0 {
             w -= 1;
-            if self.0[w] != 0 {
-                return Some(w * 64 + 63 - self.0[w].leading_zeros() as usize);
+            let word = self.word(w);
+            if word != 0 {
+                return Some(w * 64 + 63 - word.leading_zeros() as usize);
             }
         }
         None
@@ -95,13 +106,13 @@ impl Bits {
             return None;
         }
         let w = i / 64;
-        let m = self.0[w] & (!0u64 << (i % 64));
+        let m = self.word(w) & (!0u64 << (i % 64));
         if m != 0 {
             return Some(w * 64 + m.trailing_zeros() as usize);
         }
         (w + 1..WORDS)
-            .find(|&k| self.0[k] != 0)
-            .map(|k| k * 64 + self.0[k].trailing_zeros() as usize)
+            .find(|&k| self.word(k) != 0)
+            .map(|k| k * 64 + self.word(k).trailing_zeros() as usize)
     }
 }
 
@@ -154,6 +165,9 @@ pub struct ChunkData {
 
 impl ChunkData {
     fn new(text: &str) -> Self {
+        // Not an input path: every caller cuts its text with `split_with_max` first. A longer text
+        // is a bug in this crate, and keeping only a prefix could cut a char, which `as_str`
+        // trusts not to happen; so it stops here.
         assert!(
             text.len() <= CHUNK_MAX,
             "chunk overflow: {} bytes",
@@ -166,7 +180,9 @@ impl ChunkData {
             newlines: Bits::default(),
             wide: Default::default(),
         };
-        chunk.bytes[..text.len()].copy_from_slice(text.as_bytes());
+        if let Some(bytes) = chunk.bytes.get_mut(..text.len()) {
+            bytes.copy_from_slice(text.as_bytes());
+        }
         for (i, &b) in text.as_bytes().iter().enumerate() {
             // UTF-8 continuation bytes are 0b10xx_xxxx; everything else starts a char.
             if (b as i8) >= -0x40 {
@@ -187,21 +203,25 @@ impl ChunkData {
         chunk
     }
 
+    /// Length in bytes, at most `CHUNK_MAX`.
     pub fn len(&self) -> usize {
         self.len as usize
     }
 
+    /// Whether the chunk holds no text (only an empty rope's edge can be empty).
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
 
+    /// The chunk's text.
     pub fn as_str(&self) -> &str {
         // SAFETY: `bytes[..len]` is copied from a `&str` in `Chunk::new` and never mutated after.
-        unsafe { std::str::from_utf8_unchecked(&self.bytes[..self.len()]) }
+        unsafe { std::str::from_utf8_unchecked(self.as_bytes()) }
     }
 
     pub(crate) fn as_bytes(&self) -> &[u8] {
-        &self.bytes[..self.len()]
+        // `len <= CHUNK_MAX` since `new`, so this is never the empty fallback.
+        self.bytes.get(..self.len()).unwrap_or_default()
     }
 
     pub(crate) fn is_char_boundary(&self, o: usize) -> bool {
@@ -235,7 +255,11 @@ impl ChunkData {
         return if self.wide == 0 {
             0
         } else {
-            self.bytes[..i].iter().filter(|&&b| b >= 0xF0).count()
+            self.as_bytes()
+                .iter()
+                .take(i)
+                .filter(|&&b| b >= 0xF0)
+                .count()
         };
     }
 
@@ -306,7 +330,7 @@ impl ChunkData {
         } else {
             let mut offset = start;
             let mut units = 0;
-            for ch in self.as_str()[start..end].chars() {
+            for ch in self.as_str().get(start..end).unwrap_or("").chars() {
                 units += ch.len_utf16();
                 if units > column {
                     break;

@@ -2379,6 +2379,10 @@ pub enum Ask {
     PaneLayout(Layout),
     /// The layout bar's "Böl" (`paneSplit`): what ⌘\\ does.
     PaneSplit,
+    /// v2's command bar (`commandBar`, from the page's own ⌘K and ⌘⇧P/F1 and the top bar's
+    /// button): the key table's `palette.open`, with `prefix` ">" for its commands
+    /// (`mode: "commands"`), as ⌘⇧P gives it there.
+    Palette(Option<String>),
     /// The history's period.
     HistoryDays(u32),
     /// What the history's search box holds now (trimmed; empty when it was cleared): the hub
@@ -2959,6 +2963,7 @@ pub fn ask(m: &Value) -> Ask {
                 _ => Ask::Nothing,
             }
         }
+        Some("commandBar") => Ask::Palette((m["mode"] == "commands").then(|| ">".to_string())),
         _ => Ask::Nothing,
     }
 }
