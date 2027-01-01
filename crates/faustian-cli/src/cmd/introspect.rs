@@ -226,7 +226,8 @@ pub fn schema(ctx: &mut Ctx, m: &ArgMatches) -> Result<i32, CliError> {
         ));
     }
     let (name, text) = match (picked.first(), command) {
-        (Some((name, text)), _) => (name.to_string(), text.to_string()),
+        // The same bytes on every platform: a Windows checkout may give the file CRLF.
+        (Some((name, text)), _) => (name.to_string(), text.replace("\r\n", "\n")),
         (None, Some(c)) => {
             // A command (`"chat list"`, `chat list`) or its document's type (`chat.list`).
             let words: Vec<String> = c
