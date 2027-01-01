@@ -464,6 +464,147 @@ async fn only_the_app_reaches_terminals() {
     stop(app, &root).await;
 }
 
+/// What the container engine's stand-in (`docker.shell`) was given, once it ran: its name, then
+/// its arguments.
+async fn engine_seen(seen: &std::path::Path) -> Vec<String> {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            if let Ok(text) = std::fs::read_to_string(seen)
+                && text.ends_with('\n')
+            {
+                return text.lines().map(str::to_string).collect();
+            }
+        }
+    })
+    .await
+    .expect("the engine's stand-in runs in time")
+}
+
+/// `docker.shell` (xxn13c, HUB-34): a shell in a container in a terminal of the hub, as v2's
+/// `terminalCommand` opens it: `docker exec -it [--user <user>] <container> sh -c '…'`, which
+/// runs bash when the container has it, else sh; with podman where there is no docker. Its
+/// `term.list` row has purpose `docker`, its container, and the container as its title. Only the
+/// app opens one; a container or user that is not a plain name is refused before any program
+/// runs (none is read as one of docker's options); with no engine, the refusal says so. The
+/// engine is the stand-in (`faustian-signin-stub` as `docker` or `podman`), which writes what it
+/// was given and ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shell_in_a_container_is_docker_exec_in_a_terminal_of_the_hub() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let programs = dir.path().join("programs");
+    std::fs::create_dir_all(&programs).unwrap();
+    let seen = dir.path().join("engine-seen.txt");
+    let key = UiKey::new().unwrap();
+    let with_programs = |role: Role| {
+        let mut o = opts(&root, role);
+        o.starter.program = o
+            .starter
+            .program
+            .take()
+            .map(|p| p.env("FAUSTIAN_TEST_PROGRAM_DIRS", &programs));
+        o
+    };
+    let shell = |container: &str| json!({"container": container, "cols": 80, "rows": 24});
+    let refusal = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub { code, detail, .. }) => (code, detail.map(|d| d["code"].clone())),
+        other => panic!("not refused: {other:?}"),
+    };
+
+    // Another connection than the app's: refused.
+    let mut first = with_programs(Role::Cli);
+    first.starter.ui_key = Some(key.clone());
+    let cli = HubClient::connect(first).await.unwrap();
+    assert_eq!(
+        refusal(cli.call_raw("docker.shell", shell("web")).await),
+        (Some(ErrorCode::Refused), Some(json!("proven_window_only")))
+    );
+    cli.close().await;
+    let app = HubClient::connect(as_app(with_programs(Role::Ui), &key))
+        .await
+        .unwrap();
+
+    // No docker, no podman.
+    assert_eq!(
+        refusal(app.call_raw("docker.shell", shell("web")).await),
+        (Some(ErrorCode::Refused), Some(json!("docker_not_found")))
+    );
+    let stub = |name: &str| {
+        let file = if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_string()
+        };
+        std::fs::copy(
+            env!("CARGO_BIN_EXE_faustian-signin-stub"),
+            programs.join(file),
+        )
+        .unwrap();
+    };
+    let inner = [
+        "sh",
+        "-c",
+        "command -v bash >/dev/null && exec bash || exec sh",
+    ];
+
+    // Podman alone.
+    stub("podman");
+    let r = app.call_raw("docker.shell", shell("web-1")).await.unwrap();
+    let term = r["term"].as_str().expect("its terminal").to_string();
+    let mut want = vec!["podman", "exec", "-it", "web-1"];
+    want.extend(inner);
+    assert_eq!(engine_seen(&seen).await, want);
+    let rows = app.call_raw("term.list", json!({})).await.unwrap()["terms"].clone();
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["term"] == term.as_str())
+        .unwrap_or_else(|| panic!("no {term}: {rows}"))
+        .clone();
+    assert_eq!(
+        (&row["purpose"], &row["container"], &row["title"]),
+        (&json!("docker"), &json!("web-1"), &json!("web-1")),
+        "{row}"
+    );
+    assert!(
+        row["command"].as_str().unwrap().starts_with("podman"),
+        "{row}"
+    );
+
+    // Docker is taken before podman; a user, with its group.
+    std::fs::remove_file(&seen).unwrap();
+    stub("docker");
+    let mut args = shell("3f2a9c");
+    args["user"] = json!("node:node");
+    app.call_raw("docker.shell", args).await.unwrap();
+    let mut want = vec!["docker", "exec", "-it", "--user", "node:node", "3f2a9c"];
+    want.extend(inner);
+    assert_eq!(engine_seen(&seen).await, want);
+
+    // Not plain names: refused, and nothing runs.
+    std::fs::remove_file(&seen).unwrap();
+    for (container, user) in [
+        ("--privileged", None),
+        ("-e", None),
+        ("web 1", None),
+        ("web;sh", None),
+        ("web", Some("-u")),
+        ("web", Some("root sh")),
+    ] {
+        let mut args = shell(container);
+        if let Some(u) = user {
+            args["user"] = json!(u);
+        }
+        let (code, _) = refusal(app.call_raw("docker.shell", args).await);
+        assert_eq!(code, Some(ErrorCode::BadArgs), "{container:?} {user:?}");
+    }
+    assert!(!seen.exists(), "no engine ran");
+    stop(app, &root).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_a_terminal_shows_never_reaches_the_hub_log() {
     let dir = scratch();

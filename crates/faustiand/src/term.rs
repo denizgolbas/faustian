@@ -26,6 +26,8 @@
 //!   own (`busy`: a shell running `vim` is, one at its prompt is not) and that program's name
 //!   (`program`), read when it is asked ([`Terminal::foreground`]: on Windows, a process the
 //!   program started that still runs); without `busy` once the program has ended.
+//! - `docker.shell` opens a shell in a container ([`Terms::open_docker`]): `docker exec -it`,
+//!   purpose `docker`, its container in `term.list`.
 //! - `term.rerun` starts a terminal whose program ended again as it was opened ([`Terms::rerun`]),
 //!   under the same id; what it was opened with is kept in memory only.
 //! - `term.rename` gives a tab another name ([`Terms::rename`]); an empty one gives back the name
@@ -186,6 +188,8 @@ struct Opening {
     title: String,
     purpose: String,
     account: Option<String>,
+    /// The container a docker terminal's shell runs in ([`Terms::open_docker`]).
+    container: Option<String>,
     /// The group it joins (`term.open` `beside`); its own when none.
     group: Option<String>,
 }
@@ -411,6 +415,7 @@ impl Terms {
             title,
             purpose,
             account: None,
+            container: None,
             group,
         })
     }
@@ -444,6 +449,48 @@ impl Terms {
             title,
             purpose: "signin".into(),
             account: Some(account.into()),
+            container: None,
+            group: None,
+        })
+    }
+
+    /// A shell in `container` (`docker.shell`): `program` (docker or podman) `exec -it`
+    /// [`--user user`] `container`, then bash when the container has it, else sh; in the home,
+    /// purpose `docker`, titled with the container.
+    pub fn open_docker(
+        &self,
+        program: String,
+        container: &str,
+        user: Option<&str>,
+        size: Size,
+    ) -> Result<Value, HubError> {
+        let mut args = vec!["exec".to_string(), "-it".to_string()];
+        if let Some(user) = user {
+            args.extend(["--user".to_string(), user.to_string()]);
+        }
+        args.extend(
+            [
+                container,
+                "sh",
+                "-c",
+                "command -v bash >/dev/null && exec bash || exec sh",
+            ]
+            .map(str::to_string),
+        );
+        let mut env = Vec::new();
+        if let Some(path) = &self.path {
+            env.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
+        }
+        self.start(Opening {
+            program: Some(program),
+            args,
+            cwd: self.home.clone().filter(|h| h.is_dir()),
+            env,
+            size,
+            title: container.to_string(),
+            purpose: "docker".into(),
+            account: None,
+            container: Some(container.to_string()),
             group: None,
         })
     }
@@ -677,6 +724,7 @@ impl Terms {
                             title,
                             purpose: AGENT.into(),
                             account: None,
+                            container: None,
                             group: None,
                         },
                         chat: Some(chat.into()),
@@ -899,6 +947,9 @@ impl Terms {
                 }
                 if let Some(chat) = &e.chat {
                     row["chat"] = json!(chat);
+                }
+                if let Some(container) = &e.opening.container {
+                    row["container"] = json!(container);
                 }
                 if e.purpose == AGENT && t.exit().is_none() {
                     // Its foreground: the command that began last of those still running.

@@ -1906,6 +1906,15 @@ pub(super) fn limit_args(
     })
 }
 
+/// Whether `s` is a plain container name or id (`docker.shell`): a letter or digit first, then
+/// letters, digits, `_`, `.` and `-` (a user may also have `:`, for its group), at most 128.
+fn docker_name(s: &str, user: bool) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && s.len() <= 128
+        && chars.all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c) || (user && c == ':'))
+}
+
 fn refused(code: ErrorCode, n: Notice) -> HubError {
     let mut e = HubError::new(code, n.text);
     e.detail = json!({"code": n.code, "args": n.args}).as_object().cloned();
@@ -6020,6 +6029,7 @@ impl Handler for Hub {
             "accounts.add" => me.add_account(&args),
             "accounts.update" => me.update_account(&args),
             "accounts.signIn" => me.sign_in_account(conn, &args),
+            "docker.shell" => me.docker_shell(conn, &args),
             "accounts.remove" => me.remove_account(&args),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
@@ -6829,6 +6839,50 @@ impl Hub {
             answer["then"] = json!(then);
         }
         Ok(answer)
+    }
+
+    /// `docker.shell {container, user?, cols, rows}` (HUB-34, xxn13c): a shell in a running
+    /// container in a terminal of the hub ([`crate::term::Terms::open_docker`]), with docker, or
+    /// podman where there is no docker (v2's `docker/service.js` `terminalCommand`). Only the
+    /// proven window opens one (`proven_window_only`); a container or user that is not a plain
+    /// name is refused before any program runs, so none is read as one of docker's options.
+    fn docker_shell(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        proven_window(conn, "docker.shell")?;
+        let container = args
+            .get("container")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("docker.shell needs container"))?;
+        if !docker_name(container, false) {
+            return Err(bad(format!(
+                "docker.shell: {container:?} is not a container's name or id"
+            )));
+        }
+        let user = match args.get("user") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(u)) if docker_name(u, true) => Some(u.as_str()),
+            Some(u) => {
+                return Err(bad(format!(
+                    "docker.shell: {u} is not a user's name or uid"
+                )));
+            }
+        };
+        let size = crate::term::size_arg(args)?;
+        let Some(program) = agent::which("docker").or_else(|| agent::which("podman")) else {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "docker_not_found",
+                    json!({}),
+                    "neither docker nor podman is installed",
+                ),
+            ));
+        };
+        self.terms.open_docker(
+            program.to_string_lossy().into_owned(),
+            container,
+            user,
+            size,
+        )
     }
 
     /// `accounts.remove {id}`: v2's Kaldır, once the app asked: its folder goes to the root's trash

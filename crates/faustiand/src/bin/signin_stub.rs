@@ -17,6 +17,10 @@
 //! system keeps is not shown there): it writes `settings.json` with an `apiKeyHelper`, which the
 //! stand-in agent (`faustian-acp-stub`) takes as an API key, and ends at once with code 0, as
 //! Claude Code left after its sign-in does.
+//!
+//! As `docker` or `podman` it stands in for the container engine's program (`docker.shell`): it
+//! writes `engine-seen.txt` in the temporary root (its name, then its arguments, one per line),
+//! says "in the container" and ends with code 0.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -34,6 +38,15 @@ fn main() {
         .and_then(Path::parent)
         .map(Path::to_path_buf)
         .expect("a folder above its own");
+    if name == "docker" || name == "podman" {
+        let seen: Vec<String> = std::iter::once(name.clone())
+            .chain(std::env::args().skip(1))
+            .collect();
+        std::fs::write(root.join("engine-seen.txt"), seen.join("\n") + "\n")
+            .expect("engine-seen.txt");
+        println!("in the container");
+        return;
+    }
     let (var, file) = match name.as_str() {
         "codex" => (Some("CODEX_HOME"), Some("auth.json")),
         "grok" => (Some("GROK_HOME"), Some("auth.json")),

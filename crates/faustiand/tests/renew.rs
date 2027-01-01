@@ -227,7 +227,11 @@ async fn a_sign_in_that_ends_well_has_the_account_read_again_at_once() {
     let root = Root::from_flag(dir.path().join("h"));
     let programs = dir.path().join("programs");
     std::fs::create_dir_all(&programs).unwrap();
-    let claude = if cfg!(windows) { "claude.exe" } else { "claude" };
+    let claude = if cfg!(windows) {
+        "claude.exe"
+    } else {
+        "claude"
+    };
     std::fs::copy(
         env!("CARGO_BIN_EXE_faustian-signin-stub"),
         programs.join(claude),

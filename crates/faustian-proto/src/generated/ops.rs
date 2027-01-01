@@ -3846,6 +3846,27 @@ pub struct DockerComposeUpArgs {
     pub build: Option<bool>,
 }
 
+/// `docker.shell` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DockerShellArgs {
+    /// The container's name or id (or the start of its id), as docker exec takes it.
+    pub container: String,
+    /// The user to run the shell as (docker exec --user): a name or uid, with :group if wanted; the container's own when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    pub cols: u64,
+    pub rows: u64,
+}
+
+/// `docker.shell` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DockerShellData {
+    /// The terminal (term.list term).
+    pub term: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u64>,
+}
+
 /// `machines.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MachinesListArgs {
@@ -6377,7 +6398,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the account card's Giriş yap only, in the app"),
-        description: "The account card's Giriş yap: opens Claude Code with the account's folder (CLAUDE_CONFIG_DIR accounts/<id> in the data root) in a terminal of the hub (term.*, purpose signin, its account in term.list; title the account's name), in the home, and answers its term, which the app shows in the card (term.subscribe, term.input). In a folder Claude Code has been run with, the sign-in is typed: then is /login; in a fresh one it opens on its sign-in by itself. The account's folder is watched: once Claude Code has signed in, accounts.changed says the account signedIn. An account of another tool (its card's: codex, gemini, grok, opencode, deepseek, antigravity) opens its tool's own sign-in command instead (codex login --device-auth, gemini, grok login, opencode auth login, opencode auth login --provider deepseek) with its tool's variable set to the account's folder (CODEX_HOME, GEMINI_CLI_HOME, GROK_HOME, XDG_DATA_HOME), and no then; Antigravity, one sign-in for the computer, has no folder: agy acp --login alone, for its card. Its accounts.changed comes once the tool's sign-in file is there (looked at, never opened); OpenCode's and DeepSeek's cannot say. The terminal is not closed by the hub (term.close does it). An account's sign-in terminal whose program still runs is given again (again true), not a second one. Only the window that started the hub (its proven window, plan/19) opens one; any other connection is refused proven_window_only. An id that is not a plain folder name is BAD_ARGS; an account with no folder (Antigravity's: no card) is NOT_FOUND. A refusal carries detail {code, args}: sign_in_no_claude {command} (REFUSED: Claude Code is not installed; command installs it); sign_in_no_program {tool, name, program, via?} (REFUSED: another tool's program is not installed; via: the tool whose program it is, when it runs on another one's, as DeepSeek on OpenCode's).",
+        description: "The account card's Giriş yap: opens Claude Code with the account's folder (CLAUDE_CONFIG_DIR accounts/<id> in the data root) in a terminal of the hub (term.*, purpose signin, its account in term.list; title the account's name), in the home, and answers its term, which the app shows in the card (term.subscribe, term.input). In a folder Claude Code has been run with, the sign-in is typed: then is /login; in a fresh one it opens on its sign-in by itself. The account's folder is watched: once Claude Code has signed in, accounts.changed says the account signedIn. An account of another tool (its card's: codex, gemini, grok, opencode, deepseek, antigravity) opens its tool's own sign-in command instead (codex login --device-auth, gemini, grok login, opencode auth login, opencode auth login --provider deepseek) with its tool's variable set to the account's folder (CODEX_HOME, GEMINI_CLI_HOME, GROK_HOME, XDG_DATA_HOME), and no then; Antigravity, one sign-in for the computer, has no folder: agy acp --login alone, for its card. Its accounts.changed comes once the tool's sign-in file is there (looked at, never opened); OpenCode's and DeepSeek's cannot say. Once its program ends by itself with code 0 (not closed), the account is read again at once (accounts.changed), and a Claude account's agent is asked who it is signed in as: a session of it opened and ended, as a background renewal's, whose word the account's row then carries (auth): the folder may not show the sign-in (an API key, a key the system keeps). The terminal is not closed by the hub (term.close does it). An account's sign-in terminal whose program still runs is given again (again true), not a second one. Only the window that started the hub (its proven window, plan/19) opens one; any other connection is refused proven_window_only. An id that is not a plain folder name is BAD_ARGS; an account with no folder (Antigravity's: no card) is NOT_FOUND. A refusal carries detail {code, args}: sign_in_no_claude {command} (REFUSED: Claude Code is not installed; command installs it); sign_in_no_program {tool, name, program, via?} (REFUSED: another tool's program is not installed; via: the tool whose program it is, when it runs on another one's, as DeepSeek on OpenCode's).",
         args: &[
             ArgInfo { name: "id", kind: "string", required: true, cli: false, description: "The account's id (accounts.list id)." },
             ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
@@ -8164,6 +8185,30 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "build", kind: "boolean", required: false, cli: false, description: "Build the images first." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "docker.shell",
+        area: "docker",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal drawer; the CLI's docker shell comes with HUB-36"),
+        description: "A shell in a running container, in a terminal of the hub (HUB-34; v2's docker/service.js terminalCommand): docker exec -it [--user user] <container> sh -c 'command -v bash >/dev/null && exec bash || exec sh' (bash when the container has it, else sh), with docker, or podman where there is no docker, found as term.open finds programs. It is a term.* terminal (purpose docker, its container in term.list, title the container), in the home; the app shows it in the terminal drawer (term.subscribe, term.input). It reaches the engine the hub's environment names (DOCKER_HOST, the current docker context). It ends when the shell does; term.rerun opens it again. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. A container or user that is not a plain name (a letter or digit first, then letters, digits, _ . -; a user may also have : for its group) is BAD_ARGS. A refusal carries detail {code, args}: docker_not_found {} (REFUSED: neither docker nor podman is installed).",
+        args: &[
+            ArgInfo { name: "container", kind: "string", required: true, cli: false, description: "The container's name or id (or the start of its id), as docker exec takes it." },
+            ArgInfo { name: "user", kind: "string", required: false, cli: false, description: "The user to run the shell as (docker exec --user): a name or uid, with :group if wanted; the container's own when absent." },
+            ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
+            ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "machines.list",

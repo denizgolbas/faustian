@@ -18,10 +18,11 @@
           "enum": [
             "user",
             "signin",
-            "agent"
+            "agent",
+            "docker"
           ],
           "x-open-enum": true,
-          "description": "user, signin (an account's sign-in card, accounts.signIn), or agent: a chat's agent's commands (m8yolw). The agent runs them itself (ACP terminal false); its adapter says what they printed in its tool calls' _meta (terminal_info, terminal_output_delta, terminal_exit), and the hub shows that here, one terminal per chat, each command under a \"$ <command>\" line and its end on a line when it did not end well ([exit <code>], [ended]). It is read-only (term.input and term.rerun are refused agent_term_read_only); it has no pid; it ends when the chat's agent does, and a later agent of the chat shows in it again, anew."
+          "description": "user, signin (an account's sign-in card, accounts.signIn), docker (a shell in a container, docker.shell), or agent: a chat's agent's commands (m8yolw). The agent runs them itself (ACP terminal false); its adapter says what they printed in its tool calls' _meta (terminal_info, terminal_output_delta, terminal_exit), and the hub shows that here, one terminal per chat, each command under a \"$ <command>\" line and its end on a line when it did not end well ([exit <code>], [ended]). It is read-only (term.input and term.rerun are refused agent_term_read_only); it has no pid; it ends when the chat's agent does, and a later agent of the chat shows in it again, anew."
         },
         "pid": {
           "type": "integer",
@@ -36,6 +37,11 @@
           "type": "string",
           "maxLength": 200,
           "description": "The chat whose agent's commands an agent terminal (purpose agent) shows."
+        },
+        "container": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The container a docker terminal (purpose docker, docker.shell) runs its shell in."
         },
         "busy": {
           "type": "boolean",

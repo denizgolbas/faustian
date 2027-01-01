@@ -347,6 +347,64 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "docker.shell",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's terminal drawer; the CLI's docker shell comes with HUB-36"
+      },
+      "description": "A shell in a running container, in a terminal of the hub (HUB-34; v2's docker/service.js terminalCommand): docker exec -it [--user user] <container> sh -c 'command -v bash >/dev/null && exec bash || exec sh' (bash when the container has it, else sh), with docker, or podman where there is no docker, found as term.open finds programs. It is a term.* terminal (purpose docker, its container in term.list, title the container), in the home; the app shows it in the terminal drawer (term.subscribe, term.input). It reaches the engine the hub's environment names (DOCKER_HOST, the current docker context). It ends when the shell does; term.rerun opens it again. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only. A container or user that is not a plain name (a letter or digit first, then letters, digits, _ . -; a user may also have : for its group) is BAD_ARGS. A refusal carries detail {code, args}: docker_not_found {} (REFUSED: neither docker nor podman is installed).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "container": {
+            "type": "string",
+            "description": "The container's name or id (or the start of its id), as docker exec takes it.",
+            "maxLength": 128
+          },
+          "user": {
+            "type": "string",
+            "description": "The user to run the shell as (docker exec --user): a name or uid, with :group if wanted; the container's own when absent.",
+            "maxLength": 64
+          },
+          "cols": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "container",
+          "cols",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "The terminal (term.list term)."
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
+      }
     }
   ]
 }
