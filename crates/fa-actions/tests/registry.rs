@@ -233,3 +233,15 @@ fn every_schema_takes_a_valid_example() {
         validate(&schema, &args).unwrap_or_else(|e| panic!("{id} {args}: {e}"));
     }
 }
+
+/// The shipped translation map names only registered actions with arguments that fit.
+#[test]
+fn the_vscode_map_reads() {
+    let t = fa_actions::layers::Translation::parse(include_str!("../keys/vscode-map.toml"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(t.len() >= 25);
+    assert_eq!(
+        t.get("workbench.action.showCommands"),
+        Some(("palette.open".into(), Some(json!({"prefix": ">"}))))
+    );
+}

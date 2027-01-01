@@ -9,7 +9,7 @@
 
 use crate::keymap::{Binding, Keymap, Layer, Os, chord_canonical, keys_from_vscode};
 use crate::when::When;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 /// Why a binding of a VS Code-form file was not taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,35 +57,74 @@ pub enum Entry {
     },
 }
 
-/// A VS Code command → our action, with fixed arguments if the command needs them.
+/// A VS Code command → our action, with fixed arguments if the command needs them: the
+/// `vscode-map.toml` file (plan/03 §3.5).
+///
+/// The file is the part of TOML it needs, read by hand (no TOML crate): `#` comments and one
+/// `"vscode.command" = "our.action"` per line; a value may carry the action's arguments as
+/// JSON after a space, in a literal string: `"…openEditorAtIndex2" = 'agent.goto {"index": 2}'`.
 #[derive(Clone, Debug, Default)]
-pub struct Translation(Map<String, Value>);
+pub struct Translation(Vec<(String, String, Option<Value>)>);
+
+fn toml_string(text: &str) -> Option<(&str, &str)> {
+    let quote = text.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+    let body = &text[1..];
+    let end = body.find(quote)?;
+    let inner = &body[..end];
+    // A basic string with an escape would need TOML's escapes; the map never needs one.
+    (quote == '\'' || !inner.contains('\\')).then_some((inner, &body[end + 1..]))
+}
 
 impl Translation {
-    /// The map file: `{ "workbench.action.splitEditor": "pane.split",
-    /// "workbench.action.openEditorAtIndex1": { "action": "agent.goto", "args": {"index": 1} } }`.
-    /// Keys starting with `//` are comments.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let v: Value = serde_json::from_str(&strip_jsonc(text)).map_err(|e| e.to_string())?;
-        let Value::Object(mut map) = v else {
-            return Err("the translation map is not an object".into());
-        };
-        map.retain(|k, _| !k.starts_with("//"));
-        for (k, v) in &map {
-            let ok = v.is_string() || v.get("action").and_then(Value::as_str).is_some();
-            if !ok {
-                return Err(format!("{k}: neither an action id nor {{action, args}}"));
+        let mut out: Vec<(String, String, Option<Value>)> = Vec::new();
+        for (n, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
             }
+            let at = || format!("vscode-map.toml:{}", n + 1);
+            let (key, rest) = toml_string(line).ok_or_else(|| format!("{}: a quoted key", at()))?;
+            let rest = rest
+                .trim_start()
+                .strip_prefix('=')
+                .ok_or_else(|| format!("{}: `=` after the key", at()))?
+                .trim_start();
+            let (value, tail) =
+                toml_string(rest).ok_or_else(|| format!("{}: a quoted value", at()))?;
+            let tail = tail.trim();
+            if !(tail.is_empty() || tail.starts_with('#')) {
+                return Err(format!("{}: text after the value", at()));
+            }
+            let (action, args) = match value.split_once(' ') {
+                Some((a, json)) => {
+                    let v: Value = serde_json::from_str(json)
+                        .map_err(|e| format!("{}: the arguments: {e}", at()))?;
+                    (a, Some(v))
+                }
+                None => (value, None),
+            };
+            if out.iter().any(|(k, _, _)| k == key) {
+                return Err(format!("{}: {key} is in the map twice", at()));
+            }
+            crate::check(action, args.as_ref(), crate::Surfaces::KEYMAP)
+                .map_err(|e| format!("{}: {key} → {action}: {e:?}", at()))?;
+            out.push((key.to_string(), action.to_string(), args));
         }
-        Ok(Self(map))
+        Ok(Self(out))
     }
 
     /// Our action and arguments for a VS Code command, if the map has it.
     pub fn get(&self, command: &str) -> Option<(String, Option<Value>)> {
-        match self.0.get(command)? {
-            Value::String(a) => Some((a.clone(), None)),
-            v => Some((v["action"].as_str()?.to_string(), v.get("args").cloned())),
-        }
+        self.0
+            .iter()
+            .find(|(k, _, _)| k == command)
+            .map(|(_, a, args)| (a.clone(), args.clone()))
+    }
+
+    /// The VS Code commands the map has, in its order.
+    pub fn commands(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|(k, _, _)| k.as_str())
     }
 
     pub fn len(&self) -> usize {
@@ -345,12 +384,37 @@ mod tests {
     use super::*;
     use crate::when::Context;
 
-    const MAP: &str = r#"{
-        // VS Code → ours
-        "workbench.action.splitEditor": "pane.split",
-        "workbench.action.quickOpen": "file.quickOpen",
-        "workbench.action.openEditorAtIndex2": { "action": "agent.goto", "args": { "index": 2 } },
-    }"#;
+    const MAP: &str = r#"
+        # VS Code → ours
+        "workbench.action.splitEditor" = "pane.split"
+        "workbench.action.quickOpen" = "file.quickOpen"   # ⌘P
+        "workbench.action.openEditorAtIndex2" = 'agent.goto {"index": 2}'
+    "#;
+
+    #[test]
+    fn the_map_file_and_its_refusals() {
+        let t = Translation::parse(MAP).unwrap();
+        assert_eq!(
+            t.get("workbench.action.quickOpen").unwrap().0,
+            "file.quickOpen"
+        );
+        assert_eq!(
+            t.get("workbench.action.openEditorAtIndex2").unwrap().1,
+            Some(json!({"index": 2}))
+        );
+        for (bad, why) in [
+            ("a = \"pane.split\"", "a quoted key"),
+            ("\"a\" \"pane.split\"", "`=` after the key"),
+            ("\"a\" = pane.split", "a quoted value"),
+            ("\"a\" = \"pane.split\" x", "text after the value"),
+            ("\"a\" = \"pane.nothing\"", "Unknown"),
+            ("\"a\" = 'agent.goto {\"index\": 0}'", "BadArgs"),
+            ("\"a\" = \"pane.split\"\n\"a\" = \"pane.close\"", "twice"),
+        ] {
+            let e = Translation::parse(bad).unwrap_err();
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+    }
 
     #[test]
     fn jsonc_comments_and_trailing_commas() {
