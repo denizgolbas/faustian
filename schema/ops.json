@@ -1255,7 +1255,7 @@
           "events"
         ]
       },
-      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change, and to the app's own connection (role ui) only, term.list {terms} (term.list's answer) when a terminal is opened, renamed, started again or closed, or its program ends, and projects.created {project, title, folder, personal, by: {chat, nickname}} when an agent made a project (create_project; none when the user did). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change, and to the app's own connection (role ui) only, term.list {terms} (term.list's answer) when a terminal is opened, renamed, started again or closed, or its program ends, and projects.created {project, title, folder, personal, by: {chat, nickname}} when an agent made a project (create_project; none when the user did), and ui.free {} to windows (role ui) the moment the proven window's place is free again (ehv13x; hearing it seats no one). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
       "args": {
         "type": "object",
         "properties": {
@@ -1306,7 +1306,8 @@
         "chat.list",
         "chat.gone",
         "accounts.changed",
-        "term.list"
+        "term.list",
+        "ui.free"
       ]
     },
     {

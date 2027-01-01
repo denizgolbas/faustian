@@ -179,6 +179,73 @@ async fn proves_on(
     (c, proven, given)
 }
 
+/// ehv13x: the handler hears that the proven window's place is free (`Handler::seat_freed`),
+/// once, when the proven window's connection goes; not when a window let in unproven goes, nor
+/// a cli. After it, the next window with the key is seated.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_handler_hears_once_when_the_proven_windows_place_is_free() {
+    use faustian_link::auth::{UiKey, ui_mac};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Counting(Arc<AtomicUsize>);
+    impl faustian_hub_wire::Handler for Counting {
+        fn call(&self, conn: &faustian_hub_wire::Conn, call: faustian_proto::Call) {
+            faustian_hub_wire::Handler::call(&TestOps, conn, call);
+        }
+        fn seat_freed(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let cookie = vec![7u8; 32];
+    let key = UiKey::new().unwrap();
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    o.ui_key = Some(key.clone());
+    let freed = Arc::new(AtomicUsize::new(0));
+    let hub = TestHub::start_at(root.address(), o, Arc::new(Counting(freed.clone()))).await;
+    let right = |nonce: &str| Some(ui_mac(&key, nonce, "faustian-app"));
+
+    let (first, p, _) = proves(&hub, Role::Ui, &cookie, right).await;
+    assert!(p, "the first window with the key is the proven one");
+    let first_id = hub
+        .server
+        .conns()
+        .into_iter()
+        .find(|c| c.proven_ui())
+        .unwrap()
+        .id();
+    let (second, p, _) = proves(&hub, Role::Ui, &cookie, right).await;
+    assert!(!p, "a second one while it is open");
+    let (cli, _, _) = proves(&hub, Role::Cli, &cookie, |_| None).await;
+    let seen = hub.server.closed().len();
+    drop(second);
+    drop(cli);
+    wait_some("the two others closed", Duration::from_secs(10), || {
+        (hub.server.closed().len() >= seen + 2).then_some(())
+    })
+    .await;
+    assert_eq!(freed.load(Ordering::SeqCst), 0, "the place is still taken");
+
+    drop(first);
+    wait_some("the place freed", Duration::from_secs(10), || {
+        (freed.load(Ordering::SeqCst) > 0).then_some(())
+    })
+    .await;
+    wait_some("the proven window closed", Duration::from_secs(10), || {
+        hub.server
+            .closed()
+            .into_iter()
+            .find(|c| c.id == format!("c{first_id}"))
+    })
+    .await;
+    assert_eq!(freed.load(Ordering::SeqCst), 1, "once");
+    let (_next, p, _) = proves(&hub, Role::Ui, &cookie, right).await;
+    assert!(p, "the next window with the key is seated");
+    hub.stop();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_one_window_with_the_hubs_key_is_the_proven_one() {
     use faustian_link::auth::{UiKey, ui_mac};

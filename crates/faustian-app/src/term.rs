@@ -156,6 +156,13 @@ pub enum PageIn {
     /// Files dropped on the drawer, by their paths: typed into the shown terminal
     /// ([`typed_paths`]).
     Dropped(Vec<String>),
+    /// Not the page's: the window dials again for the proven window's place (ehv13x). With no
+    /// terminal shown (it was refused one), the drawer is opening, not refused, until
+    /// [`PageIn::Back`].
+    Rejoining,
+    /// Not the page's: the window is back after [`PageIn::Rejoining`]. With no terminal shown,
+    /// the drawer asks for one again (refused again, it says so again).
+    Back,
 }
 
 /// How a terminal's program reads a quoted word.
@@ -812,6 +819,23 @@ pub async fn run(
                 Some(PageIn::Gone) => {
                     events = None;
                     side_events = None;
+                }
+                Some(PageIn::Rejoining) => {
+                    if ready && term.is_none() {
+                        let clear = Envelope::event(
+                            "term.reset",
+                            Some(json!({ "data": "", "cols": size.0, "rows": size.1 })),
+                        );
+                        let opening = Envelope::event("term.state", Some(json!({ "state": "opening" })));
+                        if !send(vec![clear, opening]) {
+                            break;
+                        }
+                    }
+                }
+                Some(PageIn::Back) => {
+                    if ready && term.is_none() {
+                        show = Some(Show::Again);
+                    }
                 }
                 Some(PageIn::Dropped(paths)) => {
                     if let Some((t, _)) = &term

@@ -27,7 +27,9 @@
 //!   unless no proven window is open and the hub's verifier ([`ServeOpts::verifier`],
 //!   [`crate::verify`]) takes its process as the app: it is then given a fresh key on its own
 //!   connection (event `ui.key`, before any other message after the welcome) and is the proven
-//!   window. A role other than `ui` is never given a key.
+//!   window. A role other than `ui` is never given a key. The place freed, the handler hears it
+//!   ([`Handler::seat_freed`], ehv13x), so that a window let in unproven while it was taken can
+//!   come again; hearing it seats no one.
 //! - Where the connection's process is in the hub's process tree ([`Conn::origin`], o29j8t): the
 //!   user's, an agent's (and which chat's), or not known. The handler says it once, in
 //!   [`Handler::opened`] ([`Conn::set_origin`]), from the process the system named at accept,
@@ -138,6 +140,11 @@ pub trait Handler: Send + Sync + 'static {
     fn opened(&self, _conn: &Conn) {}
     /// The connection ended.
     fn closed(&self, _conn: &Conn) {}
+    /// The proven window's place is free again (ehv13x): its connection stopped reading. Said
+    /// once, at that moment, before its writer's last wait and [`Handler::closed`]. Hearing it
+    /// is not being seated: a window that comes next is seated as any is (its proof, or the
+    /// verifier), and only while the place is still free.
+    fn seat_freed(&self) {}
 }
 
 /// A handler that knows no op: every call is `UNKNOWN_OP`.
@@ -781,11 +788,16 @@ impl Server {
         }
 
         // It reads no more: the proven window's place is free, before its writer's last wait.
-        {
+        let freed = {
             let mut seat = self.0.ui_seat.lock().unwrap();
-            if *seat == Some(conn.id()) {
+            let mine = *seat == Some(conn.id());
+            if mine {
                 *seat = None;
             }
+            mine
+        };
+        if freed {
+            self.0.handler.seat_freed();
         }
         // Let a bye that is queued go out, but never wait long for a client that does not read.
         let mut writer = writer;
