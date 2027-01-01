@@ -15,7 +15,7 @@
 //!
 //! | hub op | when | comes back as |
 //! |---|---|---|
-//! | `events.subscribe {kinds: ["chat.list", "chat.gone", "projects.changed", "reach.changed"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left; [`HubIn::ProjectChanged`]: the project shown in the projects view is read again, and on the review one of the projects it reads; [`HubIn::ReachChanged`]: the settings, when shown, read `reach.get` again |
+//! | `events.subscribe {kinds: ["chat.list", "chat.gone", "projects.changed", "reach.changed", …, "owner.card"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left; [`HubIn::ProjectChanged`]: the project shown in the projects view is read again, and on the review one of the projects it reads; [`HubIn::ReachChanged`]: the settings, when shown, read `reach.get` again |
 //! | `accounts.list` | [`ShellPane::start`] | [`HubIn::Reply`] |
 //! | `agent.start {account, folder, prompt?, nickname?, attachments?, team?}` | the new agent dialog (`attachments`: the images pasted or dropped there, `newStart {files}`; `team`: its "Ekip" on, `newStart {team}`), [`ShellPane::start_agent`] | [`HubIn::Reply`]: [`App::Started`] and the chat shown |
 //! | `chat.close {chat, stop?}` | a row's `close`, [`ShellPane::close`] | when it was shown, the open chat that did something last is shown ([`App::Show`]), or [`App::Hide`] when none is left; [`App::Called`] with its error (`NEEDS_CONFIRM` for one at work without `stop`) |
@@ -44,6 +44,9 @@
 //! | `chat.mcp {chat}` | [`ShellPane::background`]: the shown chat, again when its state changes, on `chat.mcpChanged {chat}` ([`HubIn::McpChanged`]) and `mcpServers.changed` | the head's "MCP N" chip and its panel (98k3ly, `assets/shell/mcp.js`): `areaData.mcp` (`{chat, servers, agent, reloads, pending, waitsFor, busy, note, error}`) |
 //! | `chat.mcpSet {chat, key, on}` | the panel's switch (`mcpSet {chat, key, on}`) | `areaData.mcp.note`: `{key, on, applies}`, or `{key, error}` (`mcp_no_reload` in the user's words, [`state::chat_mcp_refusal`]); `busy` while it is out; read again |
 //! | `chat.mcpRefresh {chat}` | the panel's "Araçları yenile" (`mcpRefresh {chat}`) | `areaData.mcp.note`: `{refresh, queued}` or `{refresh, error}` |
+//! | `owner.cards` | the event stream open, anew or after a reset ([`HubIn::Subscribed`]) | the owner's open cards (98k3ly), to the page's owner layer: `shell.pageMsg {page: "owner", msg: {op: "cards", cards}}` (`assets/shell/owner.js`); none when this is not the proven window |
+//! | (`owner.card` events) | each card opened, armed or ended ([`HubIn::OwnerCard`]) | `shell.pageMsg {page: "owner", msg: {op: "card", card}}`; the open ones kept for a page made again |
+//! | `owner.answer {card, allow}` | the layer's "Onayla" or "Reddet" (`ownerAnswer {card, allow}`) | `{op: "answered", card, allowed}`, or `{op: "answered", card, error}` in the user's words ([`state::owner_refusal`]); the card's own event closes it |
 
 pub mod pane;
 pub mod plans;

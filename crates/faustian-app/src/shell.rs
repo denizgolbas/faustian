@@ -111,6 +111,10 @@ pub fn asset(path: &str) -> Option<Asset> {
         // The first screen while no account is signed in: how to sign in, not "+ Yeni ajan".
         "/shell/firstrun.js" => (JS, include_bytes!("../assets/shell/firstrun.js")),
         "/shell/made.js" => (JS, include_bytes!("../assets/shell/made.js")),
+        // The owner's cards (98k3ly): a change to the MCP servers asked from outside the
+        // window, answered only here, in a layer of their own over any page.
+        "/shell/owner.js" => (JS, include_bytes!("../assets/shell/owner.js")),
+        "/shell/owner.css" => (CSS, include_bytes!("../assets/shell/owner.css")),
         // The app's rules over v2's (what is hidden until the app can do it).
         "/shell/app.css" => (CSS, include_bytes!("../assets/shell/app.css")),
         // The focus handover (crate::focus): the page's parts and its list's keys; Escape
