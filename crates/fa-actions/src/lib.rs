@@ -11,6 +11,7 @@
 //! `cargo run -p fa-actions --example dump` writes it again after a deliberate change.
 
 pub mod keymap;
+pub mod layers;
 mod schema;
 mod table;
 pub mod when;
