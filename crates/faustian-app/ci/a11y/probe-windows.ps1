@@ -67,18 +67,23 @@ try {
     $type = $e.Current.ControlType.ProgrammaticName; $name = $e.Current.Name
     Check "node $($x[0])" (($type -eq $x[1]) -and ($x[2] -contains $name)) "($type, $name) want ($($x[1]), one of $($x[2] -join ' | '))"
   }
-  # UIA_LiveSettingPropertyId (30135): .NET's managed client has no field for it; it is looked
-  # up by its id, which the running UIA core knows (Windows 10 1709 and later).
-  $prop = [System.Windows.Automation.AutomationProperty]::LookupById(30135)
-  if ($null -eq $prop) {
-    Check 'live setting readable' $false 'AutomationProperty.LookupById(30135) gave nothing'
-  } else {
-    foreach ($x in $live) {
-      $e = $byId[$x[0]]
-      if ($null -eq $e) { Check "live $($x[0])" $false 'not in the tree'; continue }
-      $v = [int]$e.GetCurrentPropertyValue($prop)
-      Check "live $($x[0])" ($v -eq $x[1]) "LiveSetting $v want $($x[1])"
-    }
+  # UIA_LiveSettingPropertyId (30135): .NET's managed client does not support it (its
+  # GetCurrentPropertyValue answers "Unsupported Property"), so the probe's own binary reads it
+  # in a second process with the COM client, as NVDA does (`--uia-live HWND`).
+  # Its stderr stays on the console: 2>&1 would make each line an error under 'Stop' (5.1).
+  $uia = @(& $Exe --uia-live ([int64]$p.MainWindowHandle))
+  $read = $LASTEXITCODE
+  [IO.File]::WriteAllLines((Join-Path $Out 'uia-live.jsonl'), [string[]]$uia, $utf8)
+  $liveOf = @{}
+  foreach ($l in $uia) {
+    try { $j = "$l" | ConvertFrom-Json } catch { continue }
+    if ($j.event -eq 'uia_live') { $liveOf[$j.id] = $j.live }
+  }
+  Check 'live setting readable' ($read -eq 0) "--uia-live exit $read"
+  foreach ($x in $live) {
+    if (-not $liveOf.ContainsKey($x[0])) { Check "live $($x[0])" $false 'not in the tree'; continue }
+    $v = $liveOf[$x[0]]
+    Check "live $($x[0])" ($v -eq $x[1]) "LiveSetting $v want $($x[1])"
   }
 } finally {
   if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }

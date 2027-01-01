@@ -10,8 +10,13 @@
 //! `--break live` draws the band with no live region, `--break band` without the band: each
 //! probe must fail on it (the `a11y` job of `.github/workflows/faustian-app.yml`).
 //!
+//! On Windows, `--uia-live HWND` draws nothing: it reads another window's nodes with the COM
+//! UI Automation client, as NVDA does, and prints each one's AutomationId and LiveSetting
+//! (.NET's managed client, which the PowerShell probe reads the rest with, has no LiveSetting).
+//!
 //! usage: skeleton_probe [--exit-after-ms N] [--hidden] [--self-probe] [--dump-tree FILE]
 //!                       [--break live|band]
+//!        skeleton_probe --uia-live HWND   (Windows)
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -132,6 +137,15 @@ fn args() -> Args {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(hwnd) = std::env::args().skip_while(|a| a != "--uia-live").nth(1) {
+        let hwnd = hwnd.parse().expect("--uia-live HWND");
+        if let Err(e) = uia::live(hwnd) {
+            eprintln!("skeleton_probe: UI Automation: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let a = args();
     let app = gpui_platform::application();
     #[cfg(target_os = "macos")]
@@ -320,5 +334,44 @@ mod mac {
             unsafe { walk(content, 0, &mut out) };
             out
         })
+    }
+}
+
+/// Windows: the COM UI Automation client, from another process than the window's.
+#[cfg(windows)]
+mod uia {
+    use serde_json::json;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    };
+    use windows::Win32::System::Variant::VT_I4;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_LiveSettingPropertyId,
+    };
+
+    /// Every node under the window `hwnd` that has an AutomationId, with its LiveSetting
+    /// (UIAutomationCore.h: 0 off, 1 polite, 2 assertive; null when it is no VT_I4).
+    pub fn live(hwnd: isize) -> windows::core::Result<()> {
+        // SAFETY: COM is started on this thread before any call, and every pointer comes from
+        // UI Automation's own results; the VARIANT's union is read only when its tag is VT_I4.
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+            let window = uia.ElementFromHandle(HWND(hwnd as *mut core::ffi::c_void))?;
+            let all = window.FindAll(TreeScope_Descendants, &uia.CreateTrueCondition()?)?;
+            for i in 0..all.Length()? {
+                let e = all.GetElement(i)?;
+                let id = e.CurrentAutomationId()?.to_string();
+                if id.is_empty() {
+                    continue;
+                }
+                let v = e.GetCurrentPropertyValue(UIA_LiveSettingPropertyId)?;
+                let inner = &v.Anonymous.Anonymous;
+                let live = (inner.vt == VT_I4).then(|| inner.Anonymous.lVal);
+                println!("{}", json!({"event": "uia_live", "id": id, "live": live}));
+            }
+        }
+        Ok(())
     }
 }
