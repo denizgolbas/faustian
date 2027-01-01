@@ -17,11 +17,16 @@
 //!   anything that converts **to** chars or UTF-16 first moves a mid-char offset to the start of its
 //!   char, and a UTF-16 position inside a surrogate pair maps to the start of that char.
 //!
-//! Edits, slices and iterators never panic either. A byte range they take is first made safe by
-//! [`Rope::clip_range`]: a bound past the end means the end, a reversed range is empty at its
-//! start, and a bound inside a char moves out of it (the start to the start of its char, the end
-//! to the end of its char), so a range that cuts a char covers that char whole.
-//! [`Rope::bytes_in_range`] reads bytes, not chars, and keeps mid-char bounds as they are.
+//! Edits refuse a wrong range instead of guessing: [`Rope::replace`] returns a [`RangeError`]
+//! when its range is reversed, goes past the end or cuts a char, and then leaves the rope as it
+//! was. An edit from an agent or a language server with a wrong range must not land somewhere
+//! else in the text.
+//!
+//! Reads clip: [`Rope::slice`], [`Rope::chunks_in_range`] and [`Rope::reversed_chunks_in_range`]
+//! first pass their range through [`Rope::clip_range`]: a bound past the end means the end, a
+//! reversed range is empty at its start, and a bound inside a char moves out of it (the start to
+//! the start of its char, the end to the end of its char), so a range that cuts a char covers
+//! that char whole. [`Rope::bytes_in_range`] reads bytes, not chars, and keeps mid-char bounds.
 //!
 //! The crate is checked for this: outside its tests, `unwrap`, `expect`, `panic!`,
 //! `unreachable!` and indexing that may panic are lint errors (ED-M1-01).
@@ -145,13 +150,21 @@ impl Rope {
         self.chunks.iter()
     }
 
-    /// Replaces the bytes in `range` with `text`. The range is first clipped
-    /// ([`Rope::clip_range`]).
+    /// Replaces the bytes in `range` with `text`.
+    ///
+    /// The range must be in order, within the text and on char boundaries
+    /// ([`Rope::check_range`]); otherwise the rope is left as it was and the error says why.
     ///
     /// The chunk holding `range.start` and the chunk after `range.end` are rebuilt together with
     /// `text`, so typing merges into its neighbour instead of leaving tiny chunks behind.
-    pub fn replace(&mut self, range: Range<usize>, text: &str) {
-        let range = self.clip_range(range);
+    pub fn replace(&mut self, range: Range<usize>, text: &str) -> Result<(), RangeError> {
+        self.check_range(range.clone())?;
+        self.replace_checked(range, text);
+        Ok(())
+    }
+
+    /// [`Rope::replace`] with a range already checked.
+    fn replace_checked(&mut self, range: Range<usize>, text: &str) {
         if range.is_empty() && text.is_empty() {
             return;
         }
@@ -191,7 +204,8 @@ impl Rope {
     /// Adds `text` at the end, merged into the last chunk as [`Rope::replace`] does.
     pub fn push(&mut self, text: &str) {
         let len = self.len();
-        self.replace(len..len, text);
+        // `len..len` is always a valid range.
+        self.replace_checked(len..len, text);
     }
 
     /// Appends `other` by linking trees (O(log n)); the two edge chunks are not merged.
@@ -407,11 +421,35 @@ impl Rope {
         }
     }
 
-    /// `range` made safe for the rope's `str` views and edits: both bounds within the text,
+    /// Whether `range` may be edited: in order, within the text, both bounds on char boundaries.
+    pub fn check_range(&self, range: Range<usize>) -> Result<(), RangeError> {
+        let len = self.len();
+        if range.start > range.end {
+            return Err(RangeError::Reversed {
+                start: range.start,
+                end: range.end,
+            });
+        }
+        if range.end > len {
+            return Err(RangeError::PastEnd {
+                end: range.end,
+                len,
+            });
+        }
+        for offset in [range.start, range.end] {
+            if !self.is_char_boundary(offset) {
+                return Err(RangeError::InsideChar { offset });
+            }
+        }
+        Ok(())
+    }
+
+    /// `range` made safe for the rope's reads (`str` views and slices): both bounds within the text,
     /// `start <= end`, and both on char boundaries. A bound past the end means the end; a reversed
     /// range is empty at its (clipped) start; a start inside a char moves to the start of its
     /// char and an end inside a char to the end of its char, so a range that cuts a char covers
-    /// it whole. Every method that takes a byte range of chars uses this first.
+    /// it whole. Every read that takes a byte range of chars uses this first; edits do not
+    /// ([`Rope::replace`] refuses such a range).
     pub fn clip_range(&self, range: Range<usize>) -> Range<usize> {
         let start = self.clip_offset(range.start, Bias::Left);
         if range.end <= range.start {
@@ -447,6 +485,51 @@ impl Rope {
         found
     }
 }
+
+/// Why [`Rope::replace`] refused a range. The rope is unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeError {
+    /// `start > end`.
+    Reversed {
+        /// The range's start.
+        start: usize,
+        /// The range's end, before its start.
+        end: usize,
+    },
+    /// The range ends past the end of the text.
+    PastEnd {
+        /// The range's end.
+        end: usize,
+        /// The text's length in bytes.
+        len: usize,
+    },
+    /// A bound falls inside a char.
+    InsideChar {
+        /// The bound, a byte offset.
+        offset: usize,
+    },
+}
+
+impl fmt::Display for RangeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RangeError::Reversed { start, end } => {
+                write!(f, "the range {start}..{end} ends before it starts")
+            }
+            RangeError::PastEnd { end, len } => {
+                write!(
+                    f,
+                    "the range ends at {end}, past the end of the text ({len} bytes)"
+                )
+            }
+            RangeError::InsideChar { offset } => {
+                write!(f, "the range's bound {offset} falls inside a char")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RangeError {}
 
 impl From<&str> for Rope {
     fn from(text: &str) -> Self {

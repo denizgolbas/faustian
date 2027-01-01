@@ -124,7 +124,7 @@ impl Rope {
     pub fn len(&self) -> usize;
     pub fn summary(&self) -> TextSummary;
     pub fn max_point(&self) -> Point;
-    pub fn replace(&mut self, range: std::ops::Range<usize>, text: &str);
+    pub fn replace(&mut self, range: std::ops::Range<usize>, text: &str) -> Result<(), RangeError>;
     pub fn slice(&self, range: std::ops::Range<usize>) -> Rope;
     pub fn chunks_in_range(&self, range: std::ops::Range<usize>) -> Chunks<'_>;
     pub fn reversed_chunks_in_range(&self, range: std::ops::Range<usize>) -> Chunks<'_>;
@@ -140,7 +140,11 @@ impl Rope {
     pub fn clip_offset(&self, offset: usize, bias: Bias) -> usize;     // to a char boundary
     pub fn clip_point(&self, p: Point, bias: Bias) -> Point;
     pub fn clip_range(&self, range: std::ops::Range<usize>) -> std::ops::Range<usize>;
+    pub fn check_range(&self, range: std::ops::Range<usize>) -> Result<(), RangeError>;
 }
+
+/// Why `replace` refused a range; the rope is unchanged.
+pub enum RangeError { Reversed { start: usize, end: usize }, PastEnd { end: usize, len: usize }, InsideChar { offset: usize } }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Bias { #[default] Left, Right }
@@ -150,12 +154,17 @@ pub struct CancelFlag(std::sync::Arc<std::sync::atomic::AtomicBool>);
 impl CancelFlag { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
 ```
 
-No `kod_rope` call panics on its input (ED-M1-01, cbw89k). Conversions clamp: past the end means the end, and a column past its row means the row's end. Every method that takes a byte range of chars (`replace`, `slice`, `chunks_in_range`, `reversed_chunks_in_range`) first clips it with `clip_range`:
-- a bound past the end means the end;
-- a reversed range is empty at its start;
-- a start inside a char moves to that char's start and an end inside a char to its end, so a range that cuts a char covers it whole.
+No `kod_rope` call panics on its input (ED-M1-01, cbw89k).
+- **Conversions clamp.** Past the end means the end, and a column past its row means the row's end.
+- **Writes refuse.** `replace` returns a `RangeError` and leaves the rope as it was when the range is reversed, goes past the end or has a bound inside a char. An edit from an agent or a language server with a wrong range must not land elsewhere in the text.
+- **Reads clip.** `slice`, `chunks_in_range` and `reversed_chunks_in_range` first clip the range with `clip_range`:
+  - a bound past the end means the end;
+  - a reversed range is empty at its start;
+  - a start inside a char moves to that char's start and an end inside a char to its end, so the char is covered whole.
 
-`bytes_in_range` keeps mid-char bounds. Outside its tests the crate denies `unwrap`, `expect`, `panic!`, `unreachable!` and indexing that may panic (clippy), and `missing_docs`.
+  `bytes_in_range` keeps mid-char bounds.
+
+Outside its tests the crate denies `unwrap`, `expect`, `panic!`, `unreachable!` and indexing that may panic (clippy), and `missing_docs`.
 
 Text is always UTF-8 in memory and line endings are `\n`. File encoding, BOM and line-ending style live in `kod_fs::FileMeta`. They are written back unchanged on save (round 1 §3.1).
 
