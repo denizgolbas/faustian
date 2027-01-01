@@ -71,7 +71,7 @@ fn binding_json(b: &Binding) -> Value {
 }
 
 impl Report {
-    /// The report as JSON. `ok` is false while a layer has duplicates in itself; shadowing
+    /// The report as JSON. `clean` is false while a layer has duplicates in itself; shadowing
     /// across layers is how the layers are meant to work and does not make it false.
     pub fn to_json(&self) -> Value {
         let list = |v: &[Conflict]| -> Vec<Value> {
@@ -86,7 +86,7 @@ impl Report {
                 .collect()
         };
         json!({
-            "ok": self.duplicates.is_empty(),
+            "clean": self.duplicates.is_empty(),
             "duplicates": list(&self.duplicates),
             "shadowed": list(&self.shadowed),
         })
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(r.duplicates[0].loser.action, "file.quickOpen");
         assert_eq!(r.duplicates[0].winner.action, "review.open");
         let j = r.to_json();
-        assert_eq!(j["ok"], false);
+        assert_eq!(j["clean"], false);
         assert_eq!(j["duplicates"][0]["keys"], "cmd-e");
         assert_eq!(j["shadowed"][0]["loser"]["layer"], "base");
         assert_eq!(r.shadowed_in(Layer::Base).count(), 1);
@@ -158,7 +158,7 @@ mod tests {
         m.push(bind("cmd+k", "palette.open", None, Layer::Faustian));
         m.push(bind("cmd+k cmd+s", "keymap.open", None, Layer::Base));
         let j = check(&m).to_json();
-        assert_eq!(j["ok"], true);
+        assert_eq!(j["clean"], true);
         assert_eq!(j["duplicates"].as_array().unwrap().len(), 0);
         assert_eq!(j["shadowed"].as_array().unwrap().len(), 0);
     }
