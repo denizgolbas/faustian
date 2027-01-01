@@ -8,6 +8,7 @@
 //! - the work item it waits for.
 //!
 //! [`CHECKS`] is the list, in the v2 file's order, with v2's check names.
+mod guard;
 mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -88,8 +89,9 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         "the notice reads \"<Agent> created the project <title> in <folder>.\"",
         Test(DRIVE, "a_project_an_agent_made_is_told_with_open_and_close"),
     ),
-    // See vcr45a: the agent's own ways (team tools, ITEM: lines) never accept; the hub's
-    // item.accept, item.reopen, item.setStatus and item.drop are not the proven window's only.
+    // See vcr45a: the agent's own ways (team tools, ITEM: lines) never accept, and the hub's
+    // item.accept, item.reopen, item.drop and a setStatus to an owner's decision are the proven
+    // window's only.
     (
         10,
         "the agent still never accepts, not even in its own project",
@@ -254,7 +256,7 @@ fn check_all(checks: &[(u32, &str, Counterpart)], here: &str) {
     }
 }
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -263,6 +265,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 fn opts(root: &Root, home: &Path, role: Role) -> HubOpts {
