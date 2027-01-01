@@ -122,6 +122,19 @@ fn the_exit_table_is_plan_11s() {
     }
 }
 
+/// gsf3xb: v2's ops v3 left out (schema/tools/ops-parity.test.js V3_DROPS) are not in the
+/// table, and their neighbours that stay are: `review.submit` (a reviewer's `ITEM:` lines) and
+/// the jobs ops waiting for ffpya0.
+#[test]
+fn the_ops_v3_dropped_are_not_in_the_table() {
+    for gone in ["item.claim", "item.attach"] {
+        assert!(op(gone).is_none(), "{gone} is in the table");
+    }
+    for kept in ["review.submit", "jobs.get", "runs.wait", "item.setStatus"] {
+        assert!(op(kept).is_some(), "{kept} left the table");
+    }
+}
+
 #[test]
 fn the_op_table_is_complete() {
     assert!(OPS.len() >= 128, "{}", OPS.len());

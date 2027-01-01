@@ -1,7 +1,8 @@
 // CLI-0.2: v2's Link op table (extension/link/ops.js with its sub-tables) and the v3 schema
 // (schema/hub/ops/*.json, generated into schema/ops.json and schema/gen/proto.js) have the same
 // ops, grants and arguments, but for what v3 adds on purpose, each named in V3_ADDS below: a v2
-// caller is still served as v2 served it. Also: every op name the v2 CLI calls has a `cli` path.
+// caller is still served as v2 served it (V3_CHANGES and V3_DROPS: what v3 decided otherwise, each
+// with why). Also: every op name the v2 CLI calls has a `cli` path.
 //
 //   FAUSTIAN_V2=<v2 extension dir> node --test schema/tools/ops-parity.test.js
 'use strict';
@@ -61,6 +62,19 @@ const V3_CHANGES = {
   'item.setStatus': 'v3 decided (coordinator, 30 Dec, vcr45a): accepted, reopened and dropped are the user\'s decisions, so only the Faustian window that started the hub sets them (plan/19 §3), where v2 let the user\'s terminal too; another connection, the CLI too, is refused proven_window_only. The other statuses are the state of the agent\'s own work, not a decision, and stay open to the CLI.',
   'chat.close': 'v3 decided (coordinator, 26 Dec): a closed chat leaves the open list and comes back with chat.resume, and closing one at work needs stop: true (the window asks the same), else NEEDS_CONFIRM.',
 };
+// v2 ops v3 does not have, on purpose, each with why (a decision, not drift): a v2 caller gets
+// UNKNOWN_OP for them. Everything below compares the rest of v2's table (v2Ops).
+const V3_DROPS = {
+  'item.claim': 'v3 decided (coordinator, 1 Jan, gsf3xb): v2 gave it no caller (no CLI command, no MCP tool, not the phone, not the window; its claim_item tool was only planned), and an agent could not reach it on v3\'s hub socket anyway, so v3 leaves it out.',
+  'item.attach': 'v3 decided (coordinator, 1 Jan, gsf3xb): v2 gave it no caller (no CLI command, no MCP tool, not the phone, not the window; its attach_result tool was only planned); v3 writes an item\'s result with the agent\'s ITEM: done line and its pull request link with item.edit.',
+};
+for (const [name, why] of Object.entries(V3_DROPS)) {
+  assert.ok(typeof why === 'string' && why.trim().split(/\s+/).length >= 8, `${name}: V3_DROPS needs a sentence saying why`);
+  assert.ok(v2.byName[name], `${name}: V3_DROPS names an op v2 does not have`);
+  assert.ok(!table.ops.some((o) => o.name === name), `${name}: V3_DROPS names an op v3's table still has`);
+  assert.ok(!V3_ADDS[name] && !V3_CHANGES[name], `${name}: a dropped op is neither added to nor changed`);
+}
+const v2Ops = v2.OPS.filter((o) => !V3_DROPS[o.name]);
 // Arguments v2 requires that a V3_CHANGES op lets be left out (its description saying when): each
 // must be there, not required, and its op's change says why.
 const V3_OPTIONAL = {
@@ -141,9 +155,9 @@ function jsonArg(name, s, required) {
 const clean = (o) => JSON.parse(JSON.stringify(o));
 
 test('the same ops, in the same order', () => {
-  assert.deepEqual(fromV2.map((o) => o.name).sort(), v2.OPS.map((o) => o.name).sort());
+  assert.deepEqual(fromV2.map((o) => o.name).sort(), v2Ops.map((o) => o.name).sort());
   // Order within an area follows v2's (the order MCP tools and help list them in).
-  const v2Order = v2.OPS.map((o) => o.name);
+  const v2Order = v2Ops.map((o) => o.name);
   for (const area of new Set(fromV2.map((o) => o.area))) {
     const names = fromV2.filter((o) => o.area === area).map((o) => o.name);
     assert.deepEqual(names, v2Order.filter((n) => names.includes(n)), area);
@@ -151,7 +165,7 @@ test('the same ops, in the same order', () => {
 });
 
 test('every op: the same grant, tool, agents, agentsIf, agentGrant, flags and description', () => {
-  for (const op of v2.OPS) {
+  for (const op of v2Ops) {
     const j = table.ops.find((o) => o.name === op.name);
     const pick = (o) => clean({
       grant: o.grant, tool: o.tool, agents: o.agents !== false, agentsIf: o.agentsIf, agentGrant: o.agentGrant,
@@ -168,7 +182,7 @@ test('every op: the same grant, tool, agents, agentsIf, agentGrant, flags and de
 
 test('every op: the same arguments, in the same order, with the same types and limits', () => {
   let args = 0;
-  for (const op of v2.OPS) {
+  for (const op of v2Ops) {
     const j = table.ops.find((o) => o.name === op.name);
     const v2Args = Object.entries(op.args).map(([n, s]) => [n, clean(v2Arg(s))]);
     const theirs = Object.fromEntries(v2Args);
@@ -183,7 +197,7 @@ test('every op: the same arguments, in the same order, with the same types and l
 });
 
 test('the generated JS table (schema/gen/proto.js) is the same table', () => {
-  for (const op of v2.OPS) {
+  for (const op of v2Ops) {
     const g = gen.byName[op.name];
     assert.ok(g, op.name);
     assert.equal(g.grant, op.grant, op.name);
@@ -207,7 +221,7 @@ test('ops_coverage: every op has a cli block, and every op the v2 CLI calls has 
   // (`device.${sub}`, `jobs.${sub}`, `item.${sub}`).
   const files = ['cli/faustian.js', 'cli/items.js', 'cli/devices.js', 'cli/machines.js', 'jobs/cli.js'];
   const text = files.map((f) => fs.readFileSync(path.join(V2, f), 'utf8')).join('\n');
-  const called = v2.OPS.map((o) => o.name).filter((n) => new RegExp(`['"\`]${n.replace(/\./g, '\\.')}['"\`]`).test(text));
+  const called = v2Ops.map((o) => o.name).filter((n) => new RegExp(`['"\`]${n.replace(/\./g, '\\.')}['"\`]`).test(text));
   called.push('device.shutdown', 'jobs.pause', 'jobs.resume', 'item.accept', 'item.reopen', 'item.drop');
   const missing = called.filter((n) => !(table.ops.find((o) => o.name === n).cli || {}).path);
   assert.deepEqual(missing, []);
@@ -226,7 +240,7 @@ test('grants: what an agent holds by default is v2\'s AGENT_GRANTS, and refusal(
   // v2 has no grant an agent can be given later: every other v2 grant is never an agent's.
   assert.deepEqual(fromV2Grants.filter((g) => g.agents === 'byUser'), []);
   // Every grant a v2 op names is in the table, as a v2 grant.
-  const named = new Set(v2.OPS.flatMap((o) => [o.grant, o.agentGrant]).filter(Boolean));
+  const named = new Set(v2Ops.flatMap((o) => [o.grant, o.agentGrant]).filter(Boolean));
   assert.deepEqual(fromV2Grants.map((g) => g.name).sort(), [...named].sort());
 
   // v2's own refusal(), for every v2 op and several callers.
@@ -238,7 +252,7 @@ test('grants: what an agent holds by default is v2\'s AGENT_GRANTS, and refusal(
     ['terminal', terminal], ['client', ['read', 'message']], ['client', []], ['local', ['read']],
   ];
   let compared = 0;
-  for (const op of v2.OPS) {
+  for (const op of v2Ops) {
     for (const [kind, grants] of callers) {
       const theirs = hub.refusal({ kind, grants: new Set(grants) }, op);
       assert.equal(gen.refusal(gen.byName[op.name], grants, kind === 'chat'), theirs, `${op.name} for ${kind} with ${grants}`);

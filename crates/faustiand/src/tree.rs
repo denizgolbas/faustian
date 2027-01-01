@@ -1233,6 +1233,27 @@ mod tests {
         assert!(team_refuses > 0 && own_way > 0);
     }
 
+    /// gsf3xb: the ops the table lets agents call with no way of theirs are only those
+    /// waiting for their item, each named with it. `review.submit` is a reviewer's
+    /// `ITEM: finding:` and `ITEM: verdict:` lines; v3 has no `item.claim` nor `item.attach`
+    /// (v2 gave them no caller).
+    #[test]
+    fn the_ops_an_agent_has_no_way_to_are_those_waiting_for_their_item() {
+        let waiting = [("jobs.get", "ffpya0"), ("runs.wait", "ffpya0")];
+        let mut none: Vec<&str> = faustian_proto::OPS
+            .iter()
+            .filter(|o| agents_with_no_way(o))
+            .map(|o| o.name)
+            .collect();
+        none.sort_unstable();
+        let mut known: Vec<&str> = waiting.iter().map(|(n, _)| *n).collect();
+        known.sort_unstable();
+        assert_eq!(
+            none, known,
+            "an op with no way of the agent's: give it one, or name the item it waits for"
+        );
+    }
+
     /// 98k3ly: what the user's terminal asks the owner for on an owner card is no proven-window
     /// op, so an agent's process, or one not told, gets the agent's refusal and opens no card;
     /// the user's goes on (to the card), the gate unchecked too.
