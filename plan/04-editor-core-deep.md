@@ -139,6 +139,7 @@ impl Rope {
     pub fn offset_to_offset_utf16(&self, offset: usize) -> OffsetUtf16;
     pub fn clip_offset(&self, offset: usize, bias: Bias) -> usize;     // to a char boundary
     pub fn clip_point(&self, p: Point, bias: Bias) -> Point;
+    pub fn clip_range(&self, range: std::ops::Range<usize>) -> std::ops::Range<usize>;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -148,6 +149,13 @@ pub enum Bias { #[default] Left, Right }
 pub struct CancelFlag(std::sync::Arc<std::sync::atomic::AtomicBool>);
 impl CancelFlag { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
 ```
+
+No `kod_rope` call panics on its input (ED-M1-01, cbw89k). Conversions clamp: past the end means the end, and a column past its row means the row's end. Every method that takes a byte range of chars (`replace`, `slice`, `chunks_in_range`, `reversed_chunks_in_range`) first clips it with `clip_range`:
+- a bound past the end means the end;
+- a reversed range is empty at its start;
+- a start inside a char moves to that char's start and an end inside a char to its end, so a range that cuts a char covers it whole.
+
+`bytes_in_range` keeps mid-char bounds. Outside its tests the crate denies `unwrap`, `expect`, `panic!`, `unreachable!` and indexing that may panic (clippy), and `missing_docs`.
 
 Text is always UTF-8 in memory and line endings are `\n`. File encoding, BOM and line-ending style live in `kod_fs::FileMeta`. They are written back unchanged on save (round 1 §3.1).
 

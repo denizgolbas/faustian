@@ -150,6 +150,35 @@ fn check_rope(rope: &Rope, text: &str, probe: usize) {
     );
 }
 
+/// ED-M1-01: the rope takes any byte range without panicking and does what
+/// [`Rope::clip_range`] says; the clipped range is checked against `str` here.
+fn raw_range(input: &mut Input, rope: &mut Rope, twin: &mut String) {
+    // Bounds up to about twice the text's length, so past-the-end ranges are common.
+    let reach = 2 * twin.len() + 8;
+    let (a, b) = (input.u32() as usize % reach, input.u32() as usize % reach);
+    let clipped = rope.clip_range(a..b);
+    let (start, end) = (clipped.start, clipped.end);
+    assert!(start <= end && end <= twin.len());
+    assert!(twin.is_char_boundary(start) && twin.is_char_boundary(end));
+    if b <= a {
+        assert_eq!(start, end);
+    } else {
+        // Nothing of the asked range inside the text is left out.
+        assert!(start <= a.min(twin.len()) && end >= b.min(twin.len()));
+    }
+    let piece = &twin[start..end];
+    assert_eq!(rope.slice(a..b).to_string(), piece);
+    assert!(rope.chunks_in_range(a..b).eq_by_text(piece));
+    let byte_end = b.min(twin.len());
+    assert!(
+        rope.bytes_in_range(a..b)
+            .eq(twin.as_bytes()[a.min(byte_end)..byte_end].iter().copied())
+    );
+    let text = input.text(5);
+    rope.replace(a..b, &text);
+    twin.replace_range(start..end, &text);
+}
+
 trait EqByText {
     fn eq_by_text(self, text: &str) -> bool;
 }
@@ -403,6 +432,8 @@ pub fn run(data: &[u8]) {
                 joined.append(rope.slice(at..rope.len()));
                 assert_eq!(joined, rope);
                 rope = joined;
+                // A range as a caller might get it wrong: past the end, reversed, inside a char.
+                raw_range(&mut input, &mut rope, &mut twin);
                 check_rope(&rope, &twin, input.number());
             }
         }

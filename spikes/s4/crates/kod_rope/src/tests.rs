@@ -415,6 +415,44 @@ proptest! {
         }
     }
 
+    /// ED-M1-01: ranges as a caller might get them wrong (past the end, far past it, reversed,
+    /// inside a char) never panic. `clip_range` follows the rule in the crate docs, checked on the
+    /// model, and every method that takes a range does what the clipped range says.
+    #[test]
+    fn raw_ranges_never_panic_and_are_clipped(
+        text in text_strategy(80),
+        chunk_max in chunk_max_strategy(),
+        ranges in prop::collection::vec((any::<usize>(), any::<usize>(), text_strategy(4)), 1..6),
+    ) {
+        let mut rope = build(&text, chunk_max);
+        let mut model_text = text;
+        for (a, b, insert) in ranges {
+            let m = Model::new(&model_text);
+            let len = m.len();
+            // Mostly near the text; one in eight ends anywhere up to `usize::MAX`.
+            let (a, b) = (a % (len + 8), if b % 8 == 0 { b } else { b % (len + 8) });
+            let start = m.clip_offset(a, Bias::Left);
+            let want = if b <= a { start..start } else { start..m.clip_offset(b, Bias::Right) };
+            prop_assert_eq!(rope.clip_range(a..b), want.clone());
+            let piece = &model_text[want.clone()];
+            prop_assert_eq!(rope.slice(a..b).to_string(), piece);
+            prop_assert_eq!(rope.chunks_in_range(a..b).collect::<String>(), piece);
+            let mut back: Vec<&str> = rope.reversed_chunks_in_range(a..b).collect();
+            back.reverse();
+            prop_assert_eq!(back.concat(), piece);
+            // Bytes keep mid-char bounds; only the end of the text and the order are enforced.
+            let byte_end = b.min(len);
+            let bytes = &model_text.as_bytes()[a.min(byte_end)..byte_end];
+            prop_assert!(rope.bytes_in_range(a..b).eq(bytes.iter().copied()));
+            prop_assert!(rope.chars_at(a).eq(model_text[start..].chars()));
+            prop_assert!(rope.reversed_chars_at(a).eq(model_text[..start].chars().rev()));
+            rope.replace(a..b, &insert);
+            model_text.replace_range(want, &insert);
+            prop_assert_eq!(rope.to_string(), model_text.clone());
+        }
+        check_structure(&rope, &Model::new(&model_text));
+    }
+
     /// `TextSummary` += is associative: summing the pieces of any split gives the summary of the whole.
     #[test]
     fn summary_of_pieces_sums_to_whole(

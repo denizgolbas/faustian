@@ -17,8 +17,28 @@
 //!   anything that converts **to** chars or UTF-16 first moves a mid-char offset to the start of its
 //!   char, and a UTF-16 position inside a surrogate pair maps to the start of that char.
 //!
-//! Edits and slices ([`Rope::replace`], [`Rope::slice`], [`Rope::chunks_in_range`], …) take byte
-//! ranges and panic, like `str`, when a bound is past the end or not on a char boundary.
+//! Edits, slices and iterators never panic either. A byte range they take is first made safe by
+//! [`Rope::clip_range`]: a bound past the end means the end, a reversed range is empty at its
+//! start, and a bound inside a char moves out of it (the start to the start of its char, the end
+//! to the end of its char), so a range that cuts a char covers that char whole.
+//! [`Rope::bytes_in_range`] reads bytes, not chars, and keeps mid-char bounds as they are.
+//!
+//! The crate is checked for this: outside its tests, `unwrap`, `expect`, `panic!`,
+//! `unreachable!` and indexing that may panic are lint errors (ED-M1-01).
+
+#![deny(missing_docs, clippy::missing_panics_doc)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::indexing_slicing
+    )
+)]
 
 mod chunk;
 mod iter;
@@ -54,20 +74,25 @@ pub struct Rope {
 pub struct CancelFlag(Arc<AtomicBool>);
 
 impl CancelFlag {
+    /// Asks the work that polls this flag to stop. It stays set.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);
     }
 
+    /// Whether [`CancelFlag::cancel`] was called on this flag or a clone of it.
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
 }
 
 impl Rope {
+    /// An empty rope.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// A rope holding `text`, cut into chunks of `CHUNK_MIN..=CHUNK_MAX` bytes (a short text makes
+    /// one shorter chunk).
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(text: &str) -> Self {
         Rope {
@@ -75,32 +100,37 @@ impl Rope {
         }
     }
 
-    /// Builds a rope whose chunks hold at most `max` bytes (4..=`CHUNK_MAX`). Small chunks make
-    /// deep trees from short texts; tests use this to reach every tree shape cheaply.
-    #[doc(hidden)]
-    pub fn from_str_with_chunk_max(text: &str, max: usize) -> Self {
-        assert!((4..=CHUNK_MAX).contains(&max));
+    /// Builds a rope whose chunks hold at most `max` bytes (clamped to 4..=`CHUNK_MAX`). Small
+    /// chunks make deep trees from short texts; tests use this to reach every tree shape cheaply.
+    #[cfg(test)]
+    pub(crate) fn from_str_with_chunk_max(text: &str, max: usize) -> Self {
+        let max = max.clamp(4, CHUNK_MAX);
         Rope {
             chunks: SumTree::from_iter(chunk::split_with_max(text, max).map(Chunk::new), ()),
         }
     }
 
+    /// Length in bytes (UTF-8).
     pub fn len(&self) -> usize {
         self.chunks.summary().len
     }
 
+    /// Whether the rope holds no text.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
+    /// The [`TextSummary`] of the whole text, kept at the root: O(1).
     pub fn summary(&self) -> TextSummary {
         *self.chunks.summary()
     }
 
+    /// The [`Point`] at the end of the text: the last row and its byte length.
     pub fn max_point(&self) -> Point {
         self.chunks.summary().lines
     }
 
+    /// The [`PointUtf16`] at the end of the text: the last row and its UTF-16 length.
     pub fn max_point_utf16(&self) -> PointUtf16 {
         self.chunks.summary().lines_utf16()
     }
@@ -115,23 +145,13 @@ impl Rope {
         self.chunks.iter()
     }
 
-    /// Replaces the bytes in `range` with `text`.
+    /// Replaces the bytes in `range` with `text`. The range is first clipped
+    /// ([`Rope::clip_range`]).
     ///
     /// The chunk holding `range.start` and the chunk after `range.end` are rebuilt together with
     /// `text`, so typing merges into its neighbour instead of leaving tiny chunks behind.
-    ///
-    /// # Panics
-    /// If `range.start > range.end`, `range.end > len`, or a bound is not on a char boundary.
     pub fn replace(&mut self, range: Range<usize>, text: &str) {
-        assert!(
-            range.start <= range.end && range.end <= self.len(),
-            "replace range {range:?} out of bounds (len {})",
-            self.len()
-        );
-        assert!(
-            self.is_char_boundary(range.start) && self.is_char_boundary(range.end),
-            "replace range {range:?} is not on char boundaries"
-        );
+        let range = self.clip_range(range);
         if range.is_empty() && text.is_empty() {
             return;
         }
@@ -142,13 +162,23 @@ impl Rope {
             // Bias::Left: when `start` sits on a chunk boundary, take the chunk that ends there.
             let prefix = cursor.slice(&range.start, Bias::Left);
             if let Some(chunk) = cursor.item() {
-                middle.push_str(&chunk.as_str()[..range.start - *cursor.start()]);
+                middle.push_str(
+                    chunk
+                        .as_str()
+                        .get(..range.start - *cursor.start())
+                        .unwrap_or(""),
+                );
             }
             middle.push_str(text);
             // Bias::Right: when `end` sits on a chunk boundary, take the chunk that starts there.
             cursor.seek_forward(&range.end, Bias::Right);
             if let Some(chunk) = cursor.item() {
-                middle.push_str(&chunk.as_str()[range.end - *cursor.start()..]);
+                middle.push_str(
+                    chunk
+                        .as_str()
+                        .get(range.end - *cursor.start()..)
+                        .unwrap_or(""),
+                );
                 cursor.next();
             }
             (prefix, cursor.suffix())
@@ -158,6 +188,7 @@ impl Rope {
         self.chunks = new;
     }
 
+    /// Adds `text` at the end, merged into the last chunk as [`Rope::replace`] does.
     pub fn push(&mut self, text: &str) {
         let len = self.len();
         self.replace(len..len, text);
@@ -168,16 +199,18 @@ impl Rope {
         self.chunks.append(other.chunks, ());
     }
 
-    /// # Panics
-    /// If a bound is past the end or not on a char boundary.
+    /// The text of `range` as a new rope. The range is first clipped ([`Rope::clip_range`]).
     pub fn slice(&self, range: Range<usize>) -> Rope {
-        assert!(range.start <= range.end && range.end <= self.len());
+        let range = self.clip_range(range);
         let mut chunks = SumTree::new(());
         let mut cursor = self.chunks.cursor::<usize>(());
         cursor.seek(&range.start, Bias::Right);
         if let Some(chunk) = cursor.item() {
             let start = *cursor.start();
-            let piece = &chunk.as_str()[range.start - start..(range.end - start).min(chunk.len())];
+            let piece = chunk
+                .as_str()
+                .get(range.start - start..(range.end - start).min(chunk.len()))
+                .unwrap_or("");
             if !piece.is_empty() {
                 chunks.push(Chunk::new(piece), ());
             }
@@ -185,7 +218,10 @@ impl Rope {
                 cursor.next();
                 chunks.append(cursor.slice(&range.end, Bias::Right), ());
                 if let Some(chunk) = cursor.item() {
-                    let piece = &chunk.as_str()[..range.end - *cursor.start()];
+                    let piece = chunk
+                        .as_str()
+                        .get(..range.end - *cursor.start())
+                        .unwrap_or("");
                     if !piece.is_empty() {
                         chunks.push(Chunk::new(piece), ());
                     }
@@ -195,32 +231,39 @@ impl Rope {
         Rope { chunks }
     }
 
+    /// The text of `range` as `&str` pieces, in order, none empty. The range is first clipped
+    /// ([`Rope::clip_range`]).
     pub fn chunks_in_range(&self, range: Range<usize>) -> Chunks<'_> {
-        Chunks::new(&self.chunks, range, false)
+        Chunks::new(&self.chunks, self.clip_range(range), false)
     }
 
-    /// The chunks of `range`, last first.
+    /// The pieces of [`Rope::chunks_in_range`], last first.
     pub fn reversed_chunks_in_range(&self, range: Range<usize>) -> Chunks<'_> {
-        Chunks::new(&self.chunks, range, true)
+        Chunks::new(&self.chunks, self.clip_range(range), true)
     }
 
+    /// The whole text as `&str` pieces, in order.
     pub fn chunks(&self) -> Chunks<'_> {
         self.chunks_in_range(0..self.len())
     }
 
-    /// Bytes of `range`; unlike the `str` views, the bounds may fall inside a char.
+    /// Bytes of `range`; unlike the `str` views, the bounds may fall inside a char. A bound past
+    /// the end means the end, and a reversed range is empty.
     pub fn bytes_in_range(&self, range: Range<usize>) -> Bytes<'_> {
-        Bytes::new(&self.chunks, range)
+        let end = range.end.min(self.len());
+        Bytes::new(&self.chunks, range.start.min(end)..end)
     }
 
-    /// Chars from `offset` (a char boundary) to the end.
+    /// Chars from `offset` to the end; a mid-char offset counts as the start of its char.
     pub fn chars_at(&self, offset: usize) -> impl Iterator<Item = char> + '_ {
+        let offset = self.clip_offset(offset, Bias::Left);
         self.chunks_in_range(offset..self.len())
             .flat_map(str::chars)
     }
 
-    /// Chars before `offset` (a char boundary), nearest first.
+    /// Chars before `offset`, nearest first; a mid-char offset counts as the start of its char.
     pub fn reversed_chars_at(&self, offset: usize) -> impl Iterator<Item = char> + '_ {
+        let offset = self.clip_offset(offset, Bias::Left);
         self.reversed_chunks_in_range(0..offset)
             .flat_map(|chunk| chunk.chars().rev())
     }
@@ -229,7 +272,7 @@ impl Rope {
     pub fn line_len(&self, row: u32) -> u32 {
         let start = self.point_to_offset(Point::new(row, 0));
         let end = self.point_to_offset(Point::new(row, u32::MAX));
-        (end - start) as u32
+        u32::try_from(end.saturating_sub(start)).unwrap_or(u32::MAX)
     }
 
     /// UTF-16 length of `row` without its `\n`; 0 past the last row.
@@ -241,12 +284,15 @@ impl Rope {
         self.offset_to_point_utf16(end).column
     }
 
+    /// Whether `offset` is within the text and not inside a char (`len` is a boundary).
     pub fn is_char_boundary(&self, offset: usize) -> bool {
         offset <= self.len() && self.clip_offset(offset, Bias::Left) == offset
     }
 
     // ---- conversions: each is one seek on the summary, O(log n) ----
 
+    /// The [`Point`] of a byte offset; past the end gives [`Rope::max_point`]. A mid-char offset
+    /// keeps its byte column.
     pub fn offset_to_point(&self, offset: usize) -> Point {
         let mut cursor = self.chunks.cursor::<Dimensions<usize, Point>>(());
         cursor.seek(&offset, Bias::Right);
@@ -257,6 +303,8 @@ impl Rope {
         }
     }
 
+    /// The byte offset of a [`Point`]. A column past its row's end means the row's end (before
+    /// its `\n`); a row past the last means the end of the text.
     pub fn point_to_offset(&self, point: Point) -> usize {
         let mut cursor = self.chunks.cursor::<Dimensions<Point, usize>>(());
         cursor.seek(&point, Bias::Right);
@@ -267,6 +315,7 @@ impl Rope {
         }
     }
 
+    /// The [`PointUtf16`] of a byte offset; a mid-char offset counts as the start of its char.
     pub fn offset_to_point_utf16(&self, offset: usize) -> PointUtf16 {
         let mut cursor = self.chunks.cursor::<Dimensions<usize, PointUtf16>>(());
         cursor.seek(&offset, Bias::Right);
@@ -277,7 +326,8 @@ impl Rope {
         }
     }
 
-    /// A column inside a surrogate pair maps to the start of that char (clips left).
+    /// The byte offset of a [`PointUtf16`], clamped as [`Rope::point_to_offset`] clamps. A column
+    /// inside a surrogate pair maps to the start of that char (clips left).
     pub fn point_utf16_to_offset(&self, point: PointUtf16) -> usize {
         let mut cursor = self.chunks.cursor::<Dimensions<PointUtf16, usize>>(());
         cursor.seek(&point, Bias::Right);
@@ -288,6 +338,7 @@ impl Rope {
         }
     }
 
+    /// UTF-16 code units before a byte offset; a mid-char offset counts as the start of its char.
     pub fn offset_to_offset_utf16(&self, offset: usize) -> OffsetUtf16 {
         let mut cursor = self.chunks.cursor::<Dimensions<usize, OffsetUtf16>>(());
         cursor.seek(&offset, Bias::Right);
@@ -298,7 +349,8 @@ impl Rope {
         }
     }
 
-    /// A target inside a surrogate pair maps to the start of that char.
+    /// The byte offset after `target` UTF-16 code units (the end if there are fewer). A target
+    /// inside a surrogate pair maps to the start of that char.
     pub fn offset_utf16_to_offset(&self, target: OffsetUtf16) -> usize {
         let mut cursor = self.chunks.cursor::<Dimensions<OffsetUtf16, usize>>(());
         cursor.seek(&target, Bias::Right);
@@ -309,7 +361,7 @@ impl Rope {
         }
     }
 
-    /// Number of chars before `offset`.
+    /// Number of chars before `offset`; a mid-char offset counts as the start of its char.
     pub fn offset_to_chars(&self, offset: usize) -> usize {
         let mut cursor = self.chunks.cursor::<Dimensions<usize, CharCount>>(());
         cursor.seek(&offset, Bias::Right);
@@ -331,15 +383,18 @@ impl Rope {
         }
     }
 
+    /// [`Rope::point_to_offset`], then [`Rope::offset_to_point_utf16`].
     pub fn point_to_point_utf16(&self, point: Point) -> PointUtf16 {
         self.offset_to_point_utf16(self.point_to_offset(point))
     }
 
+    /// [`Rope::point_utf16_to_offset`], then [`Rope::offset_to_point`].
     pub fn point_utf16_to_point(&self, point: PointUtf16) -> Point {
         self.offset_to_point(self.point_utf16_to_offset(point))
     }
 
-    /// Moves `offset` to a char boundary (and to `len` if past the end).
+    /// Moves `offset` to a char boundary: the start of its char (`Left`) or the end (`Right`); past
+    /// the end gives `len`.
     pub fn clip_offset(&self, offset: usize, bias: Bias) -> usize {
         let mut cursor = self.chunks.cursor::<usize>(());
         cursor.seek(&offset, Bias::Right);
@@ -350,6 +405,20 @@ impl Rope {
             }
             None => self.len(),
         }
+    }
+
+    /// `range` made safe for the rope's `str` views and edits: both bounds within the text,
+    /// `start <= end`, and both on char boundaries. A bound past the end means the end; a reversed
+    /// range is empty at its (clipped) start; a start inside a char moves to the start of its
+    /// char and an end inside a char to the end of its char, so a range that cuts a char covers
+    /// it whole. Every method that takes a byte range of chars uses this first.
+    pub fn clip_range(&self, range: Range<usize>) -> Range<usize> {
+        let start = self.clip_offset(range.start, Bias::Left);
+        if range.end <= range.start {
+            return start..start;
+        }
+        // `end > range.start >= start`, so the range stays in order.
+        start..self.clip_offset(range.end, Bias::Right)
     }
 
     /// Clamps to the text and to the row, then moves the column to a char boundary.
