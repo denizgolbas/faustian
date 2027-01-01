@@ -12542,6 +12542,123 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
     r.end(steps, "quit");
 }
 
+/// Düzen's items (Tümünü seç, Kopyala, Kes, Yapıştır) do their work in the chat's composer with
+/// no key and no mouse (orm6oj): each is sent as the menu bar sends it, down the hidden window's
+/// responder chain, whose first responder is the composer's web view once the chat has the
+/// keyboard. Each waits for what it does (the page's selection, the pasteboard's change count),
+/// never a time. Kopyala, Kes and Yapıştır write and read the system pasteboard: they run on CI
+/// or with `FAUSTIAN_TEST_CLIPBOARD=1` only, and say by name that they were left out elsewhere,
+/// since what a person copies meanwhile would be lost (nothing is kept and put back).
+#[cfg(target_os = "macos")]
+#[test]
+fn the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_mouse() {
+    const TEXT: &str = "Merhaba dünya, İstanbul'da hava çok güzel.";
+    const PASTED: &str = "Yapıştırılan satır: Iğdır";
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let may_write_pasteboard = std::env::var("CI").is_ok_and(|v| v == "true")
+        || std::env::var("FAUSTIAN_TEST_CLIPBOARD").is_ok_and(|v| v == "1");
+    let steps = (|| {
+        open_chat(&r)?;
+        focus_owner(&r, 0, |o| o == "chat")?;
+        r.call(
+            "island.eval",
+            json!({"js": format!("const i = document.getElementById('input'); i.focus(); \
+                i.value = {}; i.setSelectionRange(0, 0); \
+                i.dispatchEvent(new Event('input', {{bubbles: true}})); return true;", json!(TEXT))}),
+        )?;
+        // AppKit's first responder follows GPUI's focus at the window's next frame: until the
+        // web view is it, the item reaches GPUI's view, which does not take it (nothing
+        // happens), and is run again.
+        let edit = |name: &str| -> Result<(), String> {
+            let until = Instant::now() + Duration::from_secs(20);
+            loop {
+                let ran = r.call("menu.run", json!({"name": name}))?;
+                let on_page = ran["first_responder"]
+                    .as_str()
+                    .is_some_and(|c| c.contains("WebView"));
+                if on_page {
+                    assert_eq!(ran["taken"], true, "{name}: {ran}");
+                    return Ok(());
+                }
+                assert_eq!(ran["taken"], false, "{name}: taken off the page: {ran}");
+                if Instant::now() > until {
+                    return Err(format!(
+                        "{name}: the composer's web view did not get the keyboard in 20 s: {ran}"
+                    ));
+                }
+            }
+        };
+        // The box once `until` (a function body over `i`, the box) holds.
+        let the_box = |until: &str| -> Result<Value, String> {
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#input", "timeout_ms": 20000, "until": format!(
+                    "const i = document.getElementById('input'); \
+                     return ({until}) ? {{ value: i.value, start: i.selectionStart, end: i.selectionEnd }} : null;")}),
+            )
+        };
+        // The pasteboard's text once its change count is past `change`.
+        let pasteboard_after = |change: i64| -> Result<Value, String> {
+            let until = Instant::now() + Duration::from_secs(20);
+            loop {
+                let read = r.call("clipboard.read", json!({}))?;
+                if read["change"].as_i64().is_some_and(|c| c > change) {
+                    return Ok(read["text"].clone());
+                }
+                if Instant::now() > until {
+                    return Err(format!(
+                        "the pasteboard did not change past {change} in 20 s: {read}"
+                    ));
+                }
+            }
+        };
+
+        edit("Tümünü seç")?;
+        the_box(
+            "i.selectionStart === 0 && i.selectionEnd === i.value.length && i.value.length > 0",
+        )?;
+
+        if !may_write_pasteboard {
+            eprintln!(
+                "the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_mouse: \
+                 Kopyala, Kes and Yapıştır left out (they write the system pasteboard); \
+                 they run on CI or with FAUSTIAN_TEST_CLIPBOARD=1"
+            );
+            return Ok(());
+        }
+        let change = r.call("clipboard.read", json!({}))?["change"]
+            .as_i64()
+            .unwrap_or(0);
+        edit("Kopyala")?;
+        assert_eq!(pasteboard_after(change)?, TEXT, "Kopyala");
+        assert_eq!(
+            the_box("true")?["value"],
+            TEXT,
+            "a copy leaves the box as it was"
+        );
+
+        let change = r.call("clipboard.read", json!({}))?["change"]
+            .as_i64()
+            .unwrap_or(0);
+        edit("Kes")?;
+        the_box("i.value === ''")?;
+        assert_eq!(pasteboard_after(change)?, TEXT, "Kes");
+
+        let written = r.call("clipboard.write", json!({"text": PASTED}))?;
+        assert_eq!(written["written"], true, "{written}");
+        edit("Yapıştır")?;
+        let pasted = the_box(&format!("i.value === {}", json!(PASTED)))?;
+        assert_eq!(
+            pasted["start"], pasted["end"],
+            "the caret after the pasted text: {pasted}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The native menu bar: Faustian, Dosya, Düzen, Pencere. The app's items have the key table's
 /// chords (`app.quit`, `agent.new`, `pane.close`) and do what those do ("Yeni ajan" opens the
 /// new agent dialog); Düzen's send the system's cut/copy/paste/select-all to the page being
