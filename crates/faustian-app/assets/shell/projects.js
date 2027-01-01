@@ -686,7 +686,7 @@
       const words = el('div', 'col');
       const closed = chatClosed(it);
       const meta = el('span', 'meta', who.live ? 'Bu maddede çalışıyor' : w && !w.closed ? 'Maddenin sahibi' : 'Bu maddede çalıştı');
-      if (closed) { meta.append(closedMark(true)); }
+      if (closed) { meta.append(document.createTextNode(' '), closedMark(true)); }
       words.append(el('span', 'nm', who.name), meta);
       r.append(icon('user', 15), words);
       // The chat that worked on it last, whatever became of it: the hub opens it, opens it

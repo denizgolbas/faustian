@@ -19022,7 +19022,7 @@ fn an_items_chat_closed_when_it_was_done_is_marked_until_surdur_opens_it() {
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": format!("{row} .fa-pj-closed"),
-                "text": "sohbet kapandı", "timeout_ms": 30000}),
+                "text": "sohbet kapandı", "timeout_ms": 25000}),
         )
         .map_err(|e| {
             let sub = shell(&said_js(&format!("{row} .fa-pj-sub"))).unwrap_or_default();
