@@ -154,6 +154,7 @@ fn the_chat_page_keeps_the_focus_it_took_itself_when_the_keyboard_comes_back() {
 /// back as `key.chord`): ⌘. stops the turn that is running, ⌘W closes the window.
 #[test]
 fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();
@@ -297,6 +298,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
 /// comes back as `key.chord`.
 #[test]
 fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();

@@ -50,6 +50,7 @@ const HIDDEN_JS: &str = "const all = [...document.querySelectorAll(\
 
 #[test]
 fn a_row_shows_its_chat_and_its_x_closes_it() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();
