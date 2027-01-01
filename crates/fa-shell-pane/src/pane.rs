@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 /// What the dialog says when an agent is already starting.
 /// How many picked folders the dialog lists (v2 kept a short list of recent ones).
 const PICKED_MAX: usize = 8;
+/// How many ended owner cards the pane remembers ([`ShellPane`]'s `owner_ended`).
+const OWNER_ENDED: usize = 32;
 
 /// The limit registry's key of "Biten maddenin sohbeti kapansın" (v2's
 /// `faustian.projects.closeFinishedChats`).
@@ -427,6 +429,9 @@ pub struct ShellPane {
     /// The owner's open cards (98k3ly), each as `owner.card` says it (`state` "open" or
     /// "armed"): a page made again gets them.
     owner: Vec<Value>,
+    /// The cards that ended lately (their ids, the last [`OWNER_ENDED`]): an `owner.cards`
+    /// answer read before one ended may come after its event, and does not open it again.
+    owner_ended: Vec<Value>,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -472,6 +477,7 @@ impl ShellPane {
             dialog_open: false,
             places_due: true,
             owner: Vec::new(),
+            owner_ended: Vec::new(),
         }
     }
 
@@ -2802,6 +2808,11 @@ impl ShellPane {
                 self.owner.retain(|c| c["card"] != id);
                 if matches!(card["state"].as_str(), Some("open" | "armed")) {
                     self.owner.push(card.clone());
+                } else if !self.owner_ended.contains(&id) {
+                    if self.owner_ended.len() == OWNER_ENDED {
+                        self.owner_ended.remove(0);
+                    }
+                    self.owner_ended.push(id);
                 }
                 self.to_owner(json!({ "op": "card", "card": card }))
                     .into_iter()
@@ -3495,10 +3506,11 @@ impl ShellPane {
                     // Not the proven window (or an older hub): no cards. Said only when there
                     // are some, or were.
                     (Waiting::OwnerCards, result) => {
-                        let rows = result
+                        let mut rows = result
                             .ok()
                             .and_then(|v| v["cards"].as_array().cloned())
                             .unwrap_or_default();
+                        rows.retain(|r| !self.owner_ended.contains(&r["card"]));
                         if rows.is_empty() && self.owner.is_empty() {
                             return vec![];
                         }

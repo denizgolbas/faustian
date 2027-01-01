@@ -4,7 +4,7 @@
 //! dialog, starts an agent with a first message, and reads the `shell.state`s the island would
 //! get: the chat shows up in the list, shown, and its turn ends there. Then the list's calls on
 //! it: renamed and starred (each several times one right after another: the hub keeps the last),
-//! closed at work (refused, then with stop), found in the history, opened again, deleted. Then the settings, which follow the hub's reach setting and its MCP servers.
+//! closed at work (refused, then with stop), found in the history, opened again, deleted. Then the settings, which follow the hub's reach setting and its MCP servers, and an owner card a terminal opened, answered from the page (98k3ly).
 //!
 //! One binary, three parts (no harness): run by cargo it is the test; with
 //! `FA_SHELL_LIVE_ROLE=hub` (the hub client starts it so) it is the hub, `faustiand::daemon`;
@@ -583,6 +583,71 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
             servers.contains("Authorization") && !servers.contains("value-of-the-live-test"),
             "{servers}"
         );
+
+        // The user's terminal asks for a server (98k3ly): the hub opens an owner card, which
+        // reaches the page's owner layer (`shell.pageMsg {page: "owner"}`); once armed, the
+        // page's "Onayla" (`ownerAnswer`) answers it and the terminal's call is done.
+        let cli_home = home.clone();
+        let terminal = tokio::spawn(async move {
+            let mut o = HubOpts::new(Root::from_flag(&cli_home), "faustian-cli");
+            o.link.role = faustian_proto::Role::Cli;
+            let cli = HubClient::connect(o).await.expect("the terminal connects");
+            let got = cli
+                .call_raw(
+                    "mcpServers.add",
+                    json!({"name": "notlar", "command": "notlar-mcp"}),
+                )
+                .await
+                .map_err(|e| e.to_string());
+            cli.close().await;
+            got
+        });
+        let owner = |to: &ToWindow| match to {
+            ToWindow::Post(env) if env.t == "shell.pageMsg" => env
+                .b
+                .as_ref()
+                .filter(|b| b["page"] == "owner")
+                .map(|b| b["msg"].clone()),
+            _ => None,
+        };
+        let card = loop {
+            let to = next(&mut out_rx).await;
+            match owner(&to) {
+                Some(m) if m["op"] == "card" && m["card"]["state"] == "armed" => {
+                    break m["card"].clone();
+                }
+                Some(m) => assert_eq!(m["op"], "card", "{m}"),
+                None => seen.push(to),
+            }
+        };
+        assert_eq!(card["op"], "mcpServers.add", "{card}");
+        assert_eq!(card["by"]["kind"], "terminal", "{card}");
+        assert_eq!(card["what"]["name"], "notlar", "{card}");
+        let id = card["card"].as_str().unwrap().to_string();
+        to_shell
+            .send(area(json!({"op": "ownerAnswer", "card": id, "allow": true})))
+            .unwrap();
+        let (mut answered, mut ended) = (false, false);
+        while !(answered && ended) {
+            let to = next(&mut out_rx).await;
+            match owner(&to) {
+                Some(m) if m["op"] == "answered" => {
+                    assert_eq!(m, json!({"op": "answered", "card": id, "allowed": true}));
+                    answered = true;
+                }
+                Some(m) if m["op"] == "card" && m["card"]["card"] == id.as_str() => {
+                    ended = m["card"]["state"] == "allowed";
+                }
+                Some(m) => panic!("the owner layer got {m}"),
+                None => seen.push(to),
+            }
+        }
+        let got = timeout(Duration::from_secs(30), terminal)
+            .await
+            .expect("the terminal is answered")
+            .unwrap();
+        assert!(got.is_ok(), "{got:?}");
+        state_until(&mut out_rx, &mut seen, |s| has(s, "notlar")).await;
 
         drop(to_shell);
         let _ = timeout(Duration::from_secs(10), pane).await;

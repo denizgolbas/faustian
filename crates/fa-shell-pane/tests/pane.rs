@@ -8676,7 +8676,8 @@ fn the_chats_mcp_panel_reads_its_servers_and_sends_a_choice() {
 /// layer; each `owner.card` event goes to it too, and the open ones are kept for a page made
 /// again (an ended one is not). "Onayla" and "Reddet" send `owner.answer`; the hub's answer goes
 /// back to the card, a refusal in the user's words. Not the proven window (`owner.cards`
-/// refused): no cards, nothing posted.
+/// refused): no cards, nothing posted. An `owner.cards` answer that comes after a card it lists
+/// ended does not open that card again.
 #[test]
 fn the_owners_cards_reach_the_pages_layer_and_its_answer_reaches_the_hub() {
     use fa_shell_pane::state::{Lang, owner_refusal_in};
@@ -8805,4 +8806,21 @@ fn the_owners_cards_reach_the_pages_layer_and_its_answer_reaches_the_hub() {
         owner(&out),
         [json!({"op": "cards", "cards": [card("k2", "armed")]})]
     );
+    // Subscribed again (the hub's stream came back): `owner.cards` read while k2 was open,
+    // answered after its `expired` event. The late answer does not open it again.
+    let read = calls(&p.on_hub(HubIn::Subscribed))[0].clone();
+    let out = p.on_hub(HubIn::OwnerCard(card("k2", "expired")));
+    assert_eq!(
+        owner(&out),
+        [json!({"op": "card", "card": card("k2", "expired")})]
+    );
+    let mut row = card("k2", "open");
+    row.as_object_mut().unwrap().remove("state");
+    row["armed"] = json!(true);
+    let out = p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"cards": [row]})),
+    });
+    assert!(owner(&out).is_empty(), "{out:?}");
+    assert!(owner(&p.on_page_ready()).is_empty(), "no card is open");
 }

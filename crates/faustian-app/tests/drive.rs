@@ -21846,6 +21846,11 @@ fn an_owner_card_left_unanswered_is_refused_and_says_so_until_closed() {
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "2")]);
     let steps = (|| {
         open_chat(&r)?;
+        // The window hears the hub's events once its chat is in the shell's list (the list
+        // comes by the same subscription): a card that opened and expired before that is not
+        // the window's to show (stress, Linux under load, run 53137241933: the chat was ready
+        // at 8.9 s, the shell's hub at 14.5 s).
+        list_until(&r, "shows the chat", "rows.length === 1")?;
         let got = s.terminal_asks(
             "mcpServers.add",
             json!({"name": "notlar", "command": "notlar-mcp"}),
