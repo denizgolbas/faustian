@@ -156,6 +156,23 @@ fn check_refuses_unknown_denied_and_bad_arguments() {
         ActionError::Denied
     );
     check("theme.set", Some(&json!({"name": "dark"})), Surfaces::CLI).unwrap();
+    // palette.open as the shell page's command bar asks it (#1309, `focus_action_from`): the
+    // prefix ">" for "commands", none for the plain bar. An unknown prefix is refused.
+    check(
+        "palette.open",
+        Some(&json!({"prefix": ">"})),
+        Surfaces::NONE,
+    )
+    .unwrap();
+    check("palette.open", None, Surfaces::NONE).unwrap();
+    assert!(matches!(
+        check(
+            "palette.open",
+            Some(&json!({"prefix": "?"})),
+            Surfaces::NONE
+        ),
+        Err(ActionError::BadArgs(_))
+    ));
     // An agent does not stop an agent; the CLI and a key do.
     assert_eq!(
         check("agent.stop", None, Surfaces::MCP).unwrap_err(),
