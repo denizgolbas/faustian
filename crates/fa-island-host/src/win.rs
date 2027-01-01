@@ -336,6 +336,10 @@ fn build(
     Ok(())
 }
 
+// The windows crate's value, where it has one.
+const _: () =
+    assert!(crate::imc::SET_OPEN == windows::Win32::UI::Input::Ime::IMC_SETOPENSTATUS as usize);
+
 /// What a page posts when Escape's key goes up in an input method's reading ([`cancel_reading`]).
 const READING_ESCAPED: &str = "faustian:reading-escaped";
 
@@ -369,11 +373,6 @@ fn cancel_reading() {
             },
         },
     };
-    // imm.h's `IMC_*`, not in the windows crate but the last.
-    const GET_MODE: usize = 0x0001;
-    const SET_MODE: usize = 0x0002;
-    const GET_OPEN: usize = 0x0005;
-    const SET_OPEN: usize = windows::Win32::UI::Input::Ime::IMC_SETOPENSTATUS as usize;
     let control = |ime: HWND, what: usize, value: isize| {
         let mut got = 0usize;
         // SAFETY: a message with no pointer in it, to a window that may be of another process;
@@ -407,18 +406,7 @@ fn cancel_reading() {
         errln!("fa-island-host: no input method window to cancel the reading with");
         return;
     }
-    if control(ime, GET_OPEN, 0).is_none_or(|open| open == 0) {
-        return;
-    }
-    let mode = control(ime, GET_MODE, 0);
-    let closed = control(ime, SET_OPEN, 0).is_some();
-    let opened = control(ime, SET_OPEN, 1).is_some();
-    if let Some(mode) = mode
-        && control(ime, GET_MODE, 0) != Some(mode)
-    {
-        let _ = control(ime, SET_MODE, mode as isize);
-    }
-    if !(closed && opened) {
+    if crate::cancel_reading_with(&mut |what, value| control(ime, what, value)) == Some(false) {
         errln!("fa-island-host: the input method did not take the cancel of its reading");
     }
 }

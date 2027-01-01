@@ -443,12 +443,129 @@ impl PasteKey {
     }
 }
 
+/// imm.h's `IMC_*` for `WM_IME_CONTROL`, not in the windows crate but `IMC_SETOPENSTATUS`.
+#[cfg(any(windows, test))]
+mod imc {
+    pub const GET_MODE: usize = 0x0001;
+    pub const SET_MODE: usize = 0x0002;
+    pub const GET_OPEN: usize = 0x0005;
+    pub const SET_OPEN: usize = 0x0006;
+}
+
+/// An input method's open reading cancelled through `control` (`WM_IME_CONTROL` to its default
+/// window, `win.rs`'s `cancel_reading`, jncu5t: `control(what, value)` is its answer, none when
+/// it did not answer): closed and opened again, its conversion mode put back if that changed.
+/// Nothing but the question of its open status when it is not open, or does not say (`None`);
+/// else whether it took both the close and the open.
+#[cfg(any(windows, test))]
+pub(crate) fn cancel_reading_with(
+    control: &mut dyn FnMut(usize, isize) -> Option<usize>,
+) -> Option<bool> {
+    if control(imc::GET_OPEN, 0).is_none_or(|open| open == 0) {
+        return None;
+    }
+    let mode = control(imc::GET_MODE, 0);
+    let closed = control(imc::SET_OPEN, 0).is_some();
+    let opened = control(imc::SET_OPEN, 1).is_some();
+    if let Some(mode) = mode
+        && control(imc::GET_MODE, 0) != Some(mode)
+    {
+        let _ = control(imc::SET_MODE, mode as isize);
+    }
+    Some(closed && opened)
+}
+
 #[cfg(test)]
 mod tests {
     use http::StatusCode;
     use s1_bridge::origin::Platform;
 
     use super::*;
+
+    /// An input method as `cancel_reading_with` sees it: its open status and conversion mode,
+    /// the messages it was sent, and a mode its opening sets (as an input method may).
+    struct Ime {
+        open: usize,
+        mode: usize,
+        mode_on_open: Option<usize>,
+        sent: Vec<(usize, isize)>,
+    }
+
+    impl Ime {
+        fn control(&mut self, what: usize, value: isize) -> Option<usize> {
+            self.sent.push((what, value));
+            match what {
+                imc::GET_OPEN => Some(self.open),
+                imc::GET_MODE => Some(self.mode),
+                imc::SET_OPEN => {
+                    self.open = value as usize;
+                    if value == 1 {
+                        self.mode = self.mode_on_open.unwrap_or(self.mode);
+                    }
+                    Some(0)
+                }
+                imc::SET_MODE => {
+                    self.mode = value as usize;
+                    Some(0)
+                }
+                _ => None,
+            }
+        }
+    }
+
+    /// jncu5t: an input method that is not open is asked whether it is and sent nothing; its
+    /// open status and mode stay as they were.
+    #[test]
+    fn a_reading_cancel_sends_nothing_to_an_input_method_that_is_not_open() {
+        let mut ime = Ime {
+            open: 0,
+            mode: 0x19,
+            mode_on_open: None,
+            sent: Vec::new(),
+        };
+        assert_eq!(cancel_reading_with(&mut |w, v| ime.control(w, v)), None);
+        assert_eq!(ime.sent, [(imc::GET_OPEN, 0)]);
+        assert_eq!((ime.open, ime.mode), (0, 0x19));
+    }
+
+    /// jncu5t: one that does not answer is sent nothing either.
+    #[test]
+    fn a_reading_cancel_sends_nothing_to_an_input_method_that_does_not_answer() {
+        let mut sent = Vec::new();
+        let got = cancel_reading_with(&mut |w, v| {
+            sent.push((w, v));
+            None
+        });
+        assert_eq!(got, None);
+        assert_eq!(sent, [(imc::GET_OPEN, 0)]);
+    }
+
+    /// jncu5t: an open one is closed and opened, and left as it was: open, its mode the same,
+    /// put back when its opening changed it.
+    #[test]
+    fn a_reading_cancel_closes_and_opens_the_input_method_and_keeps_its_mode() {
+        for mode_on_open in [None, Some(0x09)] {
+            let mut ime = Ime {
+                open: 1,
+                mode: 0x19,
+                mode_on_open,
+                sent: Vec::new(),
+            };
+            assert_eq!(
+                cancel_reading_with(&mut |w, v| ime.control(w, v)),
+                Some(true)
+            );
+            assert_eq!((ime.open, ime.mode), (1, 0x19), "{mode_on_open:?}");
+            let opens: Vec<_> = ime
+                .sent
+                .iter()
+                .filter(|(w, _)| *w == imc::SET_OPEN)
+                .collect();
+            assert_eq!(opens, [&(imc::SET_OPEN, 0), &(imc::SET_OPEN, 1)]);
+            let put_back = ime.sent.contains(&(imc::SET_MODE, 0x19));
+            assert_eq!(put_back, mode_on_open.is_some());
+        }
+    }
 
     /// Each report and each file drop an island adds runs what [`on_report`] was given (a window
     /// wakes its tick with it), after the list has it.

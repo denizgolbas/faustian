@@ -821,6 +821,28 @@ fn typed_into(
                      box: b && 'value' in b ? b.value : null }};"
                 ))?;
                 ime["plain_escape"] = json!({"page": page, "ime": winkeys::ime_state()});
+                // The input method off, as its user may have it, and Escape: the page's own key,
+                // the input method left off (the host sends it nothing then); on again after.
+                winkeys::ime_set_open(false)?;
+                let off = winkeys::ime_state();
+                let ups = eval("return window.__escUps;")?.as_u64().unwrap_or(0);
+                let inputs = eval("return window.__inputs;")?.as_u64().unwrap_or(0);
+                os.type_keys(&[Key::Escape])?;
+                d.call(
+                    "island.wait_for",
+                    json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+                        "until": format!("return window.__escUps > {ups} || null;")}),
+                )
+                .map_err(|e| format!("no key up of Escape with the input method off: {e}"))?;
+                let page = eval(&format!(
+                    "const b = document.activeElement; return {{ got: window.__got.splice(0), \
+                     inputs: window.__inputs - {inputs}, composing: window.__composing, \
+                     box: b && 'value' in b ? b.value : null }};"
+                ))?;
+                let after = winkeys::ime_state();
+                winkeys::ime_set_open(true)?;
+                ime["off_escape"] = json!({"before": off, "page": page, "after": after,
+                    "on_again": winkeys::ime_state()});
             }
             println!("{island}: ja cancel, the input method: {ime}");
             imes.push((marks.len(), ime));
@@ -1033,6 +1055,24 @@ fn verdict(
             let ime = &held["ime"];
             if !ime.is_null() && ime["after"] != ime["before"] {
                 wrong.push(format!("the cancel left the input method otherwise: {ime}"));
+            }
+            let off = &ime["off_escape"];
+            if !off.is_null() {
+                let own = off["page"]["got"]
+                    .as_array()
+                    .is_some_and(|g| g.iter().any(|e| e == "down Escape Escape 27"));
+                if off["before"]["open"] != 0
+                    || off["after"] != off["before"]
+                    || !own
+                    || off["page"]["inputs"] != 0
+                    || off["page"]["box"] != ""
+                    || off["on_again"] != ime["before"]
+                {
+                    wrong.push(format!(
+                        "Escape with the input method off changed something, or it did not \
+                         come back as it was: {off}"
+                    ));
+                }
             }
             let plain = &ime["plain_escape"];
             if !plain.is_null() {
