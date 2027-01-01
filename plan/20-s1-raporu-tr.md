@@ -65,13 +65,13 @@ Karar sahibin.
 
 ## Sahibin yapacakları
 
-1. **macOS insan oturumu.**
-   - **IME ve pano:** adımlar `spikes/y78ybh/RAPOR.md`'nin Kabul bölümünde.
-     - Giriş yöntemleri: Türkçe Q ve F, Japonca, Pinyin, Korece 2-Set.
-     - Hücreler: her biriyle beş cümle, "return" ve "cancel"; iletişim kutusunda, yazma kutusunda ve GPUI alanında.
-     - Pano: yapıştır, kopyala, kes, geri al ve menü.
-     - Sonuçlar `spikes/y78ybh/macos.md` dosyasına yazılır.
-   - **Ekranda görülen gecikme:** `spikes/esk68f/RAPOR.md`'nin "Ekranda görülen gecikme nasıl ölçülür" bölümündeki yolla ölçülür: pencereyi boyutlandırırken ekran kaydı alınır, makine sakinken.
+1. **macOS insan oturumu (yaklaşık 15 dakika).** Tek sayfalık adım listesi: `spikes/y78ybh/SAHIP-OTURUMU.md`. Orada şunlar var:
+   - Derleme ve açma komutları, kopyalanabilir. Uygulama geçici bir klasörle açılır; gerçek `~/.faustian`'a dokunulmaz.
+   - Beş giriş kaynağıyla iletişim kutusu, yazma kutusu ve GPUI alanı.
+   - Yazma kutusunda pano.
+   - Pencereyi boyutlandırırken gözle bakılacak gecikme.
+
+   Sonuçlar aynı dosyanın sonundaki tabloya evet / hayır ve bir cümleyle yazılır. Tam matris `spikes/y78ybh/RAPOR.md`'nin Kabul bölümünde. Ekranda görülen gecikmenin kareyle ölçümü `spikes/esk68f/RAPOR.md`'de.
 2. **G0'da S1 için "evet" demek şu anlama gelir:**
    - Adalar derinlik 0'da ve bölme başına birer web görünümü olarak yapılır.
    - Linux 3.0'da X11 ve XWayland ile çıkar; WPE 3.0'dan sonraya kalır.
