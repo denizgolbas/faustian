@@ -409,3 +409,38 @@ fn a_test_without_its_own_root_fails() {
     let v: Value = serde_json::from_str(o.text().trim()).unwrap();
     assert_eq!(v["root"], dir.path().join("R").display().to_string());
 }
+
+/// Usage and help name `faustian`, whatever argv[0] is (`faustian.exe` on Windows, a path).
+#[test]
+fn usage_names_faustian_whatever_argv0_is() {
+    faustian_cli::ctx::forbid_default_root();
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("R").display().to_string();
+    for argv0 in [
+        r"C:\Program Files\Faustian\faustian.exe",
+        "/opt/x/renamed-copy",
+    ] {
+        for (args, want) in [
+            (vec!["status", "--nope"], "Usage: faustian status [OPTIONS]"),
+            (vec!["help"], "Usage: faustian [OPTIONS] [COMMAND]"),
+        ] {
+            let mut argv = vec![argv0.to_string(), "--home".into(), home.clone()];
+            argv.extend(args.iter().map(|s| s.to_string()));
+            let (o, e) = (Buf::default(), Buf::default());
+            let lookup = |_: &str| None;
+            run_io(
+                argv,
+                &lookup,
+                false,
+                Box::new(o.clone()),
+                Box::new(e.clone()),
+            );
+            let all = o.text() + &e.text();
+            assert!(all.contains(want), "{argv0} {args:?}: {all}");
+            assert!(
+                !all.contains(".exe") && !all.contains("renamed-copy"),
+                "{argv0}: {all}"
+            );
+        }
+    }
+}
