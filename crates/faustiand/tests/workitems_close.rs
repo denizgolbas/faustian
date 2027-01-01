@@ -4,8 +4,7 @@
 //! window's `item.chatClosed`), which v3's hub does not serve: it keeps the chats, and closes a
 //! finished item's chat itself. So each of its 32 checks is here as one of these:
 //! - a v3 test that checks the same thing (its file and name, both checked to exist);
-//! - "not in v3": why;
-//! - the work item it waits for.
+//! - "not in v3": why.
 //!
 //! [`CHECKS`] is the list, in the v2 file's order, with v2's check names.
 
@@ -17,8 +16,6 @@ enum Counterpart {
     Test(&'static str, &'static str),
     /// Not in v3, and why.
     NotInV3(&'static str),
-    /// Waits for this work item (its id), and what is missing.
-    Waits(&'static str, &'static str),
 }
 use Counterpart::*;
 
@@ -28,8 +25,11 @@ const CLOSES: &str = "a_finished_items_chat_closes_after_its_last_words_and_open
 /// Checks 21–32.
 const WAITS: &str = "a_finished_items_chat_waits_for_its_turn_and_stays_open_while_it_is_the_users";
 const CLOSED_AS_V2: &str = "a_finished_items_chat_is_closed_as_v2s_window_closes_it";
-const MARK: &str = "the Projects view has no \"chat closed\" mark: Sürdür shows for any \
-                    finished item with a worker chat (design first)";
+/// Checks 13 and 17: the app's Projects view (3ihw46).
+const DRIVE: &str = "crates/faustian-app/tests/drive.rs";
+const MARK: &str = "an_items_chat_closed_when_it_was_done_is_marked_until_surdur_opens_it";
+/// Check 20: finished again after Sürdür, the chat closes again (3ihw46's hub part, #1289).
+const AGAIN: &str = "an_items_chat_row_says_whether_its_chat_is_open_and_continuing_opens_it_again";
 
 /// workitems-close's checks, numbered as they run.
 const CHECKS: &[(u32, &str, Counterpart)] = &[
@@ -101,7 +101,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         13,
         "the Projects view shows the chat closed and offers Open Chat",
-        Waits("3ihw46", MARK),
+        Test(DRIVE, MARK),
     ),
     (
         14,
@@ -124,7 +124,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         17,
         "the item no longer shows the chat closed",
-        Waits("3ihw46", MARK),
+        Test(DRIVE, MARK),
     ),
     (
         18,
@@ -139,12 +139,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         20,
         "done again: to review, and the chat closes again",
-        Waits(
-            "3ihw46",
-            "no test finishes an item again after Sürdür (item.continue): its row keeps \
-             \"closed\", and a closed row is no chat to close (close.rs); the closing test \
-             reopens with item.reopen only",
-        ),
+        Test(PROJECTS, AGAIN),
     ),
     (
         21,
@@ -222,15 +217,6 @@ fn every_check_of_workitems_close_has_its_v3_counterpart_or_a_reason() {
                 );
             }
             NotInV3(why) => assert!(!why.trim().is_empty(), "check {n}: no reason"),
-            Waits(item, what) => {
-                assert!(!what.trim().is_empty(), "check {n}: nothing said");
-                assert!(
-                    repo.join(".faustian/project/items")
-                        .join(format!("{item}.md"))
-                        .is_file(),
-                    "check {n}: no item {item}"
-                );
-            }
         }
     }
 }
