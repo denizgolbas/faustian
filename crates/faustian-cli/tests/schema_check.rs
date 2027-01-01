@@ -4,10 +4,109 @@
 mod support;
 
 use serde_json::{Value, json};
-use support::schema::{Validator, compat};
+use support::schema::{KEYWORDS, Validator, compat};
 
+/// The checked-in file (tree.rs checks it is what this build generates): a `required` taken
+/// out of it lets a document without that field through, and the refusals below go red.
 fn schema() -> Value {
-    serde_json::from_str(&faustian_cli::docs::cli_output_schema_text()).unwrap()
+    serde_json::from_str(&std::fs::read_to_string("../../schema/cli-output.v1.json").unwrap())
+        .unwrap()
+}
+
+/// Each keyword the validator checks, in a schema of its own: a value that fits and one that
+/// does not.
+#[test]
+fn each_keyword_passes_a_good_value_and_refuses_a_bad_one() {
+    let cases = [
+        ("type", json!({"type": "integer"}), json!(3), json!("3")),
+        (
+            "properties",
+            json!({"type": "object", "properties": {"a": {"type": "string"}}}),
+            json!({"a": "x", "b": 1}),
+            json!({"a": 1}),
+        ),
+        (
+            "required",
+            json!({"type": "object", "required": ["a"]}),
+            json!({"a": 1}),
+            json!({"b": 1}),
+        ),
+        (
+            "additionalProperties",
+            json!({"type": "object", "properties": {"a": true}, "additionalProperties": false}),
+            json!({"a": 1}),
+            json!({"a": 1, "b": 2}),
+        ),
+        (
+            "items",
+            json!({"type": "array", "items": {"type": "integer"}}),
+            json!([1, 2]),
+            json!([1, "x"]),
+        ),
+        (
+            "$ref",
+            json!({"$defs": {"N": {"type": "integer"}}, "$ref": "#/$defs/N"}),
+            json!(1),
+            json!("x"),
+        ),
+        (
+            "allOf",
+            json!({"allOf": [{"type": "integer"}, {"minimum": 0}]}),
+            json!(1),
+            json!(-1),
+        ),
+        // Exactly one: -1 fits only the first; 1 fits both.
+        (
+            "oneOf",
+            json!({"oneOf": [{"type": "integer"}, {"minimum": 0}]}),
+            json!(-1),
+            json!(1),
+        ),
+        (
+            "anyOf",
+            json!({"anyOf": [{"type": "integer"}, {"type": "null"}]}),
+            json!(null),
+            json!("x"),
+        ),
+        ("const", json!({"const": 1}), json!(1), json!(2)),
+        ("enum", json!({"enum": ["a", "b"]}), json!("a"), json!("c")),
+        ("minimum", json!({"minimum": 0}), json!(0), json!(-1)),
+        ("maximum", json!({"maximum": 9}), json!(9), json!(10)),
+        (
+            "minLength",
+            json!({"minLength": 2}),
+            json!("ab"),
+            json!("a"),
+        ),
+        (
+            "maxLength",
+            json!({"maxLength": 2}),
+            json!("ab"),
+            json!("abc"),
+        ),
+        (
+            "format",
+            json!({"type": "integer", "format": "uint8"}),
+            json!(255),
+            json!(256),
+        ),
+    ];
+    for (word, schema, good, bad) in &cases {
+        let v = Validator::new(schema);
+        assert_eq!(
+            v.errors(good),
+            Vec::<String>::new(),
+            "{word}: {good} fits {schema}"
+        );
+        assert!(
+            !v.errors(bad).is_empty(),
+            "{word}: {bad} does not fit {schema}"
+        );
+    }
+    let covered: Vec<&str> = cases.iter().map(|c| c.0).collect();
+    for word in KEYWORDS {
+        assert!(covered.contains(word), "{word}: no good and bad case");
+    }
 }
 
 #[test]

@@ -22,7 +22,7 @@ const ANNOTATIONS: &[&str] = &[
 ];
 
 /// The keywords this validator checks.
-const KEYWORDS: &[&str] = &[
+pub const KEYWORDS: &[&str] = &[
     "type",
     "properties",
     "required",
