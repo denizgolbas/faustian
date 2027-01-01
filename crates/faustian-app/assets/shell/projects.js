@@ -43,6 +43,8 @@
     pencil: [['path', { d: 'M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z' }], ['path', { d: 'm15 5 4 4' }]],
     alert: [['path', { d: 'M12 3l10 18H2z' }], ['line', { x1: 12, y1: 10, x2: 12, y2: 14 }], ['line', { x1: 12, y1: 17.5, x2: 12, y2: 17.6 }]],
     pr: [['circle', { cx: 6, cy: 6, r: 2.5 }], ['circle', { cx: 6, cy: 18, r: 2.5 }], ['circle', { cx: 18, cy: 18, r: 2.5 }], ['line', { x1: 6, y1: 8.5, x2: 6, y2: 15.5 }], ['path', { d: 'M18 15.5V9a3 3 0 0 0-3-3h-4' }], ['polyline', { points: '13 3.5 10.5 6 13 8.5' }]],
+    // Lucide's message-square (ISC): a chat.
+    chat: [['path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }]],
     // Lucide's trash-2 (ISC).
     trash: [['path', { d: 'M3 6h18' }], ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6' }], ['path', { d: 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }], ['line', { x1: 10, y1: 11, x2: 10, y2: 17 }], ['line', { x1: 14, y1: 11, x2: 14, y2: 17 }]],
     branch: [['line', { x1: 6, y1: 3, x2: 6, y2: 15 }], ['circle', { cx: 18, cy: 6, r: 3 }], ['circle', { cx: 6, cy: 18, r: 3 }], ['path', { d: 'M18 9a9 9 0 0 1-9 9' }]],
@@ -143,11 +145,15 @@
     return { byId, phases, loose, bad, rootId, need: snap.config && snap.config.depsNeed === 'done' ? 'done' : 'accepted' };
   }
 
-  /** The chat at work on the item (its worker, not ended), else the owner the item names. */
+  /** A worker row whose chat was closed when its item was done and is not open again (v2's
+   * `chatClosed`: `closed` written, no `live` from the hub). */
+  const shut = (c) => !!(c && c.closed && !c.live);
+  /** The chat at work on the item (its worker, not ended), else the owner the item names. A
+   * chat closed when its item was done is named, but not at work (`closed`). */
   const worker = (it) => {
     const chats = (it.runtime && Array.isArray(it.runtime.chats)) ? it.runtime.chats : [];
     const c = chats.filter((x) => x && x.role === 'worker' && !x.ended).pop();
-    return c ? { name: c.nickname || c.account || '', live: true, chat: typeof c.chat === 'string' ? c.chat : '' } : it.owner ? { name: it.owner, live: false } : null;
+    return c ? { name: c.nickname || c.account || '', live: !shut(c), closed: shut(c), chat: typeof c.chat === 'string' ? c.chat : '' } : it.owner ? { name: it.owner, live: false } : null;
   };
   /** The chat that worked on the item last (its worker row started last, ended or not), as
    * `item.continue` picks it: one to continue. */
@@ -159,6 +165,34 @@
   };
   const waitsFor = (it, sh) => (it.blockedBy || []).filter((id) => { const d = sh.byId.get(id); return !d || !(d.status === 'accepted' || (sh.need === 'done' && d.status === 'done')); });
   const criteria = (it) => { const c = Array.isArray(it.criteria) ? it.criteria : []; return [c.filter((x) => x && x.done).length, c.length]; };
+  /** The item's chat closed when it was done, and not open again: "sohbet kapandı" (v2's mark,
+   * on the chat that worked on it last, the one Sürdür opens). */
+  const chatClosed = (it) => shut(lastWorker(it));
+  /** How many of the item's sub-items are done (the hub's `progress`: the complete ones of those
+   * not dropped nor drafts), as [done, total]; null with none. */
+  const subItems = (it) => {
+    const p = it && it.progress;
+    const n = p && Number.isInteger(p.total) ? p.total : 0;
+    return n > 0 ? [Number.isInteger(p.done) ? p.done : 0, n] : null;
+  };
+  /** design/'s sub-item progress: five blocks (as the hub's "3/5 ▰▰▰▱▱") and the words, never
+   * the criteria's thin bar; green when all are done. */
+  function progress(d, n) {
+    const out = el('span', 'fa-pj-prog');
+    const segs = el('span', `fa-pj-segs${d === n ? ' ok' : ''}`);
+    segs.setAttribute('aria-hidden', 'true');
+    const on = Math.round((d / n) * 5);
+    for (let i = 0; i < 5; i++) { segs.append(el('i', i < on ? 'on' : '')); }
+    out.append(segs, el('span', 'num', `${d}/${n}`), el('span', null, 'alt madde'));
+    return out;
+  }
+  /** design/'s mark of a chat closed when its item was done. */
+  function closedMark(lead) {
+    const m = el('span', 'fa-pj-closed');
+    if (lead) { m.append(document.createTextNode('· ')); }
+    m.append(icon('chat', 11), document.createTextNode('sohbet kapandı'));
+    return m;
+  }
   // An unreadable item's file, from the project's folder on (the hub gives its whole path).
   const shortFile = (f) => { const s = String(f || '').replace(/\\/g, '/'); const i = s.lastIndexOf('/.faustian/project/'); return i >= 0 ? s.slice(i + '/.faustian/project/'.length) : s; };
   /** Where an item that could not be read went wrong: its file from the project's folder on (the
@@ -232,6 +266,9 @@
     else {
       const w = worker(it);
       sub.append(el('span', 'ell', w ? w.name : 'Atanmadı'));
+      if (chatClosed(it)) { sub.append(closedMark(true)); }
+      const kids = subItems(it);
+      if (kids) { sub.append(progress(kids[0], kids[1])); }
       const waits = waitsFor(it, sh).length;
       if (waits) { const n = el('span', 'nowrap'); n.append(document.createTextNode('·'), icon('link', 11), document.createTextNode(` ${waits} maddeyi bekliyor`)); sub.append(n); }
       if (it.draft) {
@@ -273,7 +310,16 @@
     head.append(hr);
     const body = el('tbody');
     for (const g of groups) {
-      if (g.title) { const gr = el('tr', 'fa-pj-grp'); const td = el('td', null, g.title); td.colSpan = 4; gr.append(td); body.append(gr); }
+      if (g.title) {
+        const gr = el('tr', 'fa-pj-grp');
+        const td = el('td');
+        td.colSpan = 4;
+        // A phase says how many of its sub-items are done beside its name.
+        const kids = subItems(g.item);
+        if (kids) { const w = el('span', 'fa-pj-grp-in'); w.append(el('span', 'ell', g.title), progress(kids[0], kids[1])); td.append(w); } else { td.textContent = g.title; }
+        gr.append(td);
+        body.append(gr);
+      }
       for (const it of g.rows) { body.append(itemRow(it, sh, it.id === selId)); }
     }
     t.append(cg, head, body);
@@ -638,7 +684,10 @@
       const who = w || { name: had.nickname || had.account || '', live: false };
       const r = el('div', 'row fa-pj-who');
       const words = el('div', 'col');
-      words.append(el('span', 'nm', who.name), el('span', 'meta', who.live ? 'Bu maddede çalışıyor' : w ? 'Maddenin sahibi' : 'Bu maddede çalıştı'));
+      const closed = chatClosed(it);
+      const meta = el('span', 'meta', who.live ? 'Bu maddede çalışıyor' : w && !w.closed ? 'Maddenin sahibi' : 'Bu maddede çalıştı');
+      if (closed) { meta.append(closedMark(true)); }
+      words.append(el('span', 'nm', who.name), meta);
       r.append(icon('user', 15), words);
       // The chat that worked on it last, whatever became of it: the hub opens it, opens it
       // again, or takes its session up in a new one.
@@ -649,6 +698,8 @@
           post({ op: 'itemContinue', item: it.id });
         });
         go.disabled = !!pj.writing;
+        // v2's words for it on a chat closed when its item was done.
+        if (closed) { go.title = 'İşi bitince kapanan sohbeti kaldığı yerden aç'; }
         r.append(el('span', 'grow'), go);
       }
       inner.append(r);
@@ -1515,7 +1566,7 @@
     let groups;
     if (phase) { groups = [{ title: '', rows: phase.rows }]; }
     else if (test) { groups = [{ title: '', rows: all.filter((it) => !it.error && test(it)) }]; }
-    else { groups = [{ title: '', rows: sh.loose }].concat(sh.phases.map((p) => ({ title: p.item.title || p.item.id, rows: p.rows })), [{ title: sh.bad.length ? 'Okunamayanlar' : '', rows: sh.bad }]); }
+    else { groups = [{ title: '', rows: sh.loose }].concat(sh.phases.map((p) => ({ title: p.item.title || p.item.id, item: p.item, rows: p.rows })), [{ title: sh.bad.length ? 'Okunamayanlar' : '', rows: sh.bad }]); }
     groups = groups.filter((g) => g.rows.length);
     const rows = groups.flatMap((g) => g.rows);
     const sel = rows.find((it) => it.id === picked) || rows[0] || null;

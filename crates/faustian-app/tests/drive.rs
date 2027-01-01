@@ -18801,6 +18801,290 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
     r.end(steps, "quit");
 }
 
+/// The hub's projects fixture (`crates/faustiand/tests/fixtures/projects`) in the test's work
+/// folder and home, its runtime file naming that folder: the folder, as the hub names it.
+fn projects_fixture(s: &Scratch) -> std::path::PathBuf {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    work
+}
+
+/// What a screen reader is given of the element `sel` of the shell page, as the a11y test's
+/// tree reads it (the words of what is not `aria-hidden`, a space between elements), or null.
+fn said_js(sel: &str) -> String {
+    format!(
+        "const said = (e) => [...e.childNodes].map((n) => n.nodeType === 3 ? n.nodeValue \
+           : n.nodeType === 1 && n.getAttribute('aria-hidden') !== 'true' && !n.hidden ? ` ${{said(n)}} ` : '') \
+           .join('').replace(/\\s+/g, ' ').trim(); \
+         const e = document.querySelector({}); return e ? said(e) : null;",
+        json!(sel)
+    )
+}
+
+/// seocgl: a phase of the projects view says how many of its sub-items are done beside its
+/// name, as the hub counts them (`project.snapshot`'s `progress`: the accepted ones of those
+/// not dropped): design/'s five blocks (hidden from a screen reader) and "n/m alt madde". It
+/// follows "Kabul et" and "Yeniden aç" in the detail: the fixture's "Hub: projects service" has
+/// three, none accepted; one accepted is 1/3, a second 2/3, and that one reopened 1/3 again.
+#[test]
+fn a_phase_says_how_many_of_its_sub_items_are_done_as_they_are_accepted_or_reopened() {
+    let s = Scratch::new();
+    projects_fixture(&s);
+    // h7j8k9 is a draft in the fixture, which the hub does not count: here it is one of three.
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, item.replace("draft: true\n", "")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let click = |sel: &str| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        go_to(&r, "projects")?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let det = format!("{pj} .fa-pj-det");
+        let phase = format!("{pj} .fa-pj-grp td");
+        // The phase's cell as a reader is given it, once it says `n`, and its blocks then.
+        let says = |n: &str| -> Result<Value, String> {
+            let want = format!("Hub: projects service {n} alt madde");
+            let until = format!(
+                "const s = (() => {{ {} }})(); return s === {} ? s : null;",
+                said_js(&phase),
+                json!(want)
+            );
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": phase, "until": until, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let now = shell(&said_js(&phase)).unwrap_or_default();
+                format!("the phase does not say {want:?}: {e}; it says {now}")
+            })?;
+            shell(&format!(
+                "const g = document.querySelector('{phase} .fa-pj-segs'); \
+                 return [g.getAttribute('aria-hidden'), g.querySelectorAll('i').length, g.querySelectorAll('i.on').length, g.classList.contains('ok')];"
+            ))
+        };
+        // A row picked, its detail drawn, and its status moved to `to`.
+        let set = |item: &str, title: &str, to: &str| -> Result<(), String> {
+            let row = format!("{pj} tbody tr[data-item=\"{item}\"]");
+            click(&format!("{row} .nm"))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{det} h2"), "text": title,
+                    "timeout_ms": 20000}),
+            )?;
+            click(&format!("{det} .fa-pj-acts .fa-pj-btn[data-to=\"{to}\"]")).map(drop)
+        };
+        // None accepted: no block on; the criteria's bar is a thing of its own, in its column.
+        assert_eq!(says("0/3")?, json!(["true", 5, 0, false]));
+        set("m0n1p2", "Write the status", "accepted")?;
+        assert_eq!(says("1/3")?, json!(["true", 5, 2, false]));
+        set("t6v7w8", "Windows line endings", "accepted")?;
+        assert_eq!(says("2/3")?, json!(["true", 5, 3, false]));
+        // "Yeniden aç" asks what must change.
+        set("t6v7w8", "Windows line endings", "reopened")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#fa-pj-reason", "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-reason", "text": "Testler eksik"}),
+        )?;
+        click(&format!("{det} .fa-pj-ask .fa-pj-go"))?;
+        assert_eq!(says("1/3")?, json!(["true", 5, 2, false]));
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("projects-sub-items.png")}),
+            )?;
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// 3ihw46: an item's chat the hub closed by itself when the item was done (v2's workitems-close:
+/// "the Projects view shows the chat closed and offers Open Chat") says "sohbet kapandı" in the
+/// item's row and beside "Sürdür" in its detail (the button's tip in v2's words). "Sürdür" opens
+/// it again and shows it; back in the projects view the mark is gone ("the item no longer shows
+/// the chat closed"): the hub says the chat is open (`live`), though its row keeps `closed`.
+#[test]
+fn an_items_chat_closed_when_it_was_done_is_marked_until_surdur_opens_it() {
+    let s = Scratch::new();
+    let work = projects_fixture(&s);
+    // h7j8k9 is to do and waits for nothing; in the fixture it is a draft, which is not started.
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, item.replace("draft: true\n", "")).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&work)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "start"]);
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let row = format!("{pj} tbody tr[data-item=\"h7j8k9\"]");
+        let det = format!("{pj} .fa-pj-det");
+        let who = format!("{det} .fa-pj-who");
+        let pick = || -> Result<(), String> {
+            go_to(&r, "projects")?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": row, "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{row} .nm")}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{det} h2"),
+                    "text": "Read only", "timeout_ms": 20000}),
+            )
+            .map(drop)
+        };
+        // The chats' view shown (the projects view gone).
+        let shown = |what: &str| -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": "return document.querySelector('#root .fa-pjpage') ? null : true;"}),
+            )
+            .map(drop)
+            .map_err(|e| format!("{what} did not show the chat: {e}"))
+        };
+        let marks = || {
+            shell(&format!(
+                "return document.querySelectorAll('{pj} .fa-pj-closed').length;"
+            ))
+        };
+
+        // Started, and its agent answered: at work, no mark.
+        pick()?;
+        let go = format!("{det} .fa-pj-start .fa-pj-go-agent");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": go, "text": "Ajan başlat", "timeout_ms": 20000}),
+        )?;
+        let t = r.seq()?;
+        r.call("island.click", json!({"island": "shell", "selector": go}))?;
+        shown("\"Ajan başlat\"")?;
+        r.event("chat_ready", t)?;
+        drawn(&r, "echo: You are working on item")?;
+        pick()?;
+        assert_eq!(marks()?, json!(0), "a chat at work is not marked");
+
+        // Sent to review: the hub closes its chat, and the row and the detail say so.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-acts button[data-to=\"toReview\"]")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{row} .fa-pj-closed"),
+                "text": "sohbet kapandı", "timeout_ms": 30000}),
+        )
+        .map_err(|e| {
+            let sub = shell(&said_js(&format!("{row} .fa-pj-sub"))).unwrap_or_default();
+            format!("the row says no \"sohbet kapandı\": {e}; it says {sub}")
+        })?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{who} .meta .fa-pj-closed"),
+                "timeout_ms": 20000}),
+        )?;
+        let seen = shell(&format!(
+            "const b = document.querySelector('{who} .fa-pj-chat'); \
+             return [(() => {{ {} }})(), (() => {{ {} }})(), b.textContent, b.title];",
+            said_js(&format!("{row} .fa-pj-closed")),
+            said_js(&format!("{who} .meta"))
+        ))?;
+        assert_eq!(
+            seen,
+            json!([
+                "· sohbet kapandı",
+                "Bu maddede çalıştı · sohbet kapandı",
+                "Sürdür",
+                "İşi bitince kapanan sohbeti kaldığı yerden aç"
+            ])
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("projects-chat-closed.png")}),
+            )?;
+        }
+
+        // "Sürdür": the same chat, open again; back in the projects view the mark is gone.
+        let t = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{who} .fa-pj-chat")}),
+        )?;
+        shown("\"Sürdür\"")?;
+        r.event("chat_ready", t)?;
+        pick()?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelector('{pj} .fa-pj-closed') ? null : true;")}),
+        )
+        .map_err(|e| {
+            let sub = shell(&said_js(&format!("{row} .fa-pj-sub"))).unwrap_or_default();
+            format!("the mark stays after \"Sürdür\": {e}; the row says {sub}")
+        })?;
+        let meta = shell(&said_js(&format!("{who} .meta")))?;
+        assert_eq!(
+            meta,
+            json!("Bu maddede çalışıyor"),
+            "the chat is open again"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail's "Projeler" against the real hub (dvvkc0): a project in the app's folder, kept as
 /// v2 keeps one (`.faustian/project` there, and its runtime file under the home's
 /// `.faustian/projects`), the files faustiand's own tests read
@@ -18849,7 +19133,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
                meta: (el.querySelector('.fa-pj-bar .meta') || {}).textContent || null, \
                pick: q('.fa-pj-pick option').map(o => [o.value, o.selected]), \
                tree: q('.fa-pj-row').map(b => [b.dataset.view, b.querySelector('.ell').textContent, b.querySelector('.end').textContent]), \
-               groups: q('.fa-pj-grp td').map(t => t.textContent), \
+               groups: q('.fa-pj-grp td').map(t => [(t.querySelector('.ell') || t).textContent, (t.querySelector('.fa-pj-prog .num') || {}).textContent || null]), \
                rows: q('tbody tr[data-item]').map(t => [t.dataset.item, t.querySelector('.nm').textContent, t.querySelector('.fa-st').textContent, t.children[2].textContent, t.children[3].textContent]), \
                banner: (el.querySelector('.fa-pj-banner') || {}).textContent || null, \
                bad: q('tbody tr[data-item^=\"bad\"] .fa-pj-sub').map(m => [m.querySelector('.mono').textContent, m.querySelector('.err').textContent]), \
@@ -18876,7 +19160,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
         );
         assert_eq!(
             seen["groups"],
-            json!(["Hub: projects service", "Okunamayanlar"]),
+            json!([["Hub: projects service", "0/2"], ["Okunamayanlar", null]]),
             "{seen}"
         );
         // Each item with the status its file says, its criteria as the hub read them, its PR.
