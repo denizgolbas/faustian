@@ -2568,10 +2568,11 @@ impl AppWindow {
         self.hub_said = Some(status);
     }
 
-    /// The line under the top bar, said to a screen reader as it appears: the window's own
-    /// elements are in no accessibility tree. The shell page says it in its alert region when
-    /// it is there (a chat's page did not open); with no shell page, macOS is asked to announce
-    /// it (`mac::announce`), and on Linux and Windows nothing says it yet.
+    /// The line under the top bar, said to a screen reader as it appears. The shell page says
+    /// it in its alert region when it is there (a chat's page did not open); with no shell
+    /// page, macOS is asked to announce it (`mac::announce`, while `skeleton::MAC_ANNOUNCES`),
+    /// and elsewhere its node in the window's tree is an assertive live region
+    /// (`skeleton::told`: a line said one way has no live region, so it is said once).
     fn say_page_failure(&self) {
         let Some(kind) = self.page_failed else {
             return;
@@ -2693,8 +2694,9 @@ impl AppWindow {
         {
             let working = l.working;
             window.focus(&self.leave_stops[0], cx);
-            // The question is the window's own, in no accessibility tree: it is said as it
-            // opens, with the button that has the keyboard.
+            // The question is said as it opens, with the button that has the keyboard: on macOS
+            // by `mac::announce` (its line then has no live region, `skeleton::told`); on Linux
+            // and Windows its line's live region says it.
             let line = faustian_app::leave::working_line(working, lang::turkish());
             let asked = format!("{line} {} {}", leave_more(), leave_button(Leave::ALL[0]));
             self.say_line("leave", &asked);
@@ -3241,12 +3243,14 @@ impl Render for AppWindow {
                 .w(px(r[2] as f32))
                 .h(px(r[3] as f32))
                 .child(view)
+                .into_any_element()
         };
         // A pane asleep: its last picture where it was, "duraklatıldı" over it; a press shows
         // it (it wakes as the shown one).
         let asleep = |r: [f64; 4], n: usize, c: &ChatIsland| {
             let picture = self.sleep.picture(&c.chat);
             skeleton::asleep(r, n, &c.chat, picture, lang::turkish(), &hooks.press)
+                .into_any_element()
         };
         let chat_view = self.chat.as_ref().and_then(|c| {
             let Some(page) = c.page.as_ref() else {
@@ -3255,7 +3259,7 @@ impl Render for AppWindow {
             };
             let view = page.island.view.clone();
             match self.slot() {
-                None => Some(div().absolute().size_full().child(view)),
+                None => Some(div().absolute().size_full().child(view).into_any_element()),
                 Some(Some(r)) => match &places {
                     Some(p) => p.first().copied().flatten().map(|r| at(r, view)),
                     None => Some(at([r.x, r.y, r.w, r.h], view)),

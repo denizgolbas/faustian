@@ -1,7 +1,8 @@
-//! macOS: a line said to a screen reader that has no element to read it from. GPUI gives the
-//! window's own elements (the top bar and the lines under it) no accessibility tree, so
-//! VoiceOver finds nothing of them; an announcement AppKit is asked for is spoken wherever the
-//! VoiceOver cursor is. The pages have their own live regions (`assets/*/a11y.js`); this is for
+//! macOS: a line said to a screen reader wherever the VoiceOver cursor is. The window's own
+//! elements (the top bar and the lines under it) are in its accessibility tree now
+//! (`faustian_app::skeleton`); while `skeleton::MAC_ANNOUNCES`, the lines this says have no
+//! live region there, so each is said once. It goes in its own change, after a listening
+//! session hears the tree alone say them. The pages have their own live regions (`assets/*/a11y.js`); this is for
 //! what must be said when no page can say it.
 
 use std::ffi::CString;

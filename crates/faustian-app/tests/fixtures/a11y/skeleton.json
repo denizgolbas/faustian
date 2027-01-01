@@ -1,5 +1,5 @@
 {
-  "$comment": "UI-1.28 (vzc23z): what a screen reader is told of what GPUI draws of the window, view by view (tests/skeleton_tree.rs). views: each node in tree order (the window left out): role, test_id, name (label), text (value), heading level, actions. live: how each line is said as it appears (null: not by its own node, something else says it). os.<system>: what differs there, by view.",
+  "$comment": "UI-1.28 (vzc23z): what a screen reader is told of what GPUI draws of the window, view by view (tests/skeleton_tree.rs). views: each node in tree order (the window left out): role, test_id, name (label), text (value), heading level, actions. live: how each line is said as it appears (null: not by its own node, something else says it). os.<system>: what differs there, by view. A focus stop has the Focus action (GPUI gives it to every element that takes the keyboard); a pane asleep is pressed, not a stop (the keyboard shows it from its row, or with ⌥⌘→).",
   "views": {
     "plain": [
       {
@@ -11,14 +11,18 @@
         "role": "Heading",
         "id": "app.label.title",
         "label": "Faustian",
-        "level": 1
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
       },
       {
         "role": "Button",
         "id": "app.button.settings",
         "label": "Ayarlar",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       }
     ],
@@ -32,7 +36,10 @@
         "role": "Heading",
         "id": "app.label.title",
         "label": "Ödeme",
-        "level": 1
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
       },
       {
         "role": "Label",
@@ -49,7 +56,8 @@
         "id": "app.button.settings",
         "label": "Ayarlar",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -68,7 +76,10 @@
         "role": "Heading",
         "id": "app.label.title",
         "label": "Ödeme",
-        "level": 1
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
       },
       {
         "role": "Label",
@@ -85,7 +96,8 @@
         "id": "app.button.settings",
         "label": "Ayarlar",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -98,7 +110,8 @@
         "id": "app.button.page-retry",
         "label": "Yeniden dene",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       }
     ],
@@ -112,7 +125,10 @@
         "role": "Heading",
         "id": "app.label.title",
         "label": "Ödeme",
-        "level": 1
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
       },
       {
         "role": "Label",
@@ -129,7 +145,8 @@
         "id": "app.button.settings",
         "label": "Ayarlar",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -147,7 +164,8 @@
         "id": "app.button.leave-finish",
         "label": "Arka planda bitsin",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -155,7 +173,8 @@
         "id": "app.button.leave-stop",
         "label": "Durdur ve çık",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -163,7 +182,8 @@
         "id": "app.button.leave-cancel",
         "label": "Vazgeç",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       }
     ],
@@ -177,7 +197,10 @@
         "role": "Heading",
         "id": "app.label.title",
         "label": "Ödeme",
-        "level": 1
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
       },
       {
         "role": "Label",
@@ -194,7 +217,8 @@
         "id": "app.button.settings",
         "label": "Ayarlar",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -212,7 +236,8 @@
         "id": "app.button.restart-stop",
         "label": "Durdur ve yeniden başlat",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -220,7 +245,8 @@
         "id": "app.button.restart-cancel",
         "label": "Vazgeç",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       }
     ],
@@ -234,7 +260,10 @@
         "role": "Heading",
         "id": "app.label.title",
         "label": "Ödeme",
-        "level": 1
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
       },
       {
         "role": "Label",
@@ -251,7 +280,8 @@
         "id": "app.button.settings",
         "label": "Ayarlar",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -275,7 +305,10 @@
         "role": "Heading",
         "id": "app.label.title",
         "label": "Ödeme",
-        "level": 1
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
       },
       {
         "role": "Label",
@@ -292,7 +325,8 @@
         "id": "app.button.settings",
         "label": "Ayarlar",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {
@@ -310,7 +344,8 @@
         "id": "app.button.unproven-restart",
         "label": "Ajanları durdurup hub'ı yeniden başlat",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       }
     ],
@@ -324,7 +359,10 @@
         "role": "Heading",
         "id": "app.label.title",
         "label": "Ödeme",
-        "level": 1
+        "level": 1,
+        "actions": [
+          "Focus"
+        ]
       },
       {
         "role": "Label",
@@ -341,7 +379,8 @@
         "id": "app.button.settings",
         "label": "Ayarlar",
         "actions": [
-          "Click"
+          "Click",
+          "Focus"
         ]
       },
       {

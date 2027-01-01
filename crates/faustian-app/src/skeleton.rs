@@ -8,9 +8,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Div, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement, RenderImage, Styled, Window, div, prelude::FluentBuilder as _, px,
-    rgb,
+    AnyElement, App, Div, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, ParentElement, RenderImage, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Window,
+    accesskit::{Action, Live, Role},
+    div,
+    prelude::FluentBuilder as _,
+    px, rgb,
 };
 
 use crate::{TOP_BAR_HEIGHT, crumb, lang};
@@ -208,7 +212,7 @@ pub fn untagged(el: Div, _: String, _: &str) -> Div {
 /// A band under the top bar as the close question's (the design's banner: `--bg-2` with a
 /// `--line-2` under it): its line, what that means under it, then the buttons the caller adds.
 /// The words give way (they wrap), not the buttons: in a narrow window they stay in it.
-fn band(line: Div, more: &'static str) -> Div {
+fn band(line: Stateful<Div>, more: Stateful<Div>) -> Div {
     div()
         .flex_none()
         .flex()
@@ -227,12 +231,12 @@ fn band(line: Div, more: &'static str) -> Div {
                 .flex_col()
                 .gap_1()
                 .child(line.text_sm().font_weight(FontWeight::SEMIBOLD))
-                .child(div().text_xs().text_color(tok(T.tx_2)).child(more)),
+                .child(more.text_xs().text_color(tok(T.tx_2))),
         )
 }
 
 /// A band's button: the main one in `--ember` (`--ember-on` text), the others `--bg-4`.
-fn band_button(b: Div, bg: gpui::Rgba, text: gpui::Rgba, first: bool) -> Div {
+fn band_button(b: Stateful<Div>, bg: gpui::Rgba, text: gpui::Rgba, first: bool) -> Stateful<Div> {
     b.flex_none()
         .px_3()
         .py_1()
@@ -258,7 +262,49 @@ fn ring(keyed: bool) -> impl Fn(gpui::Rgba) -> gpui::Rgba + Copy + 'static {
     move |own| if keyed { rgb(FOCUS_RING) } else { own }
 }
 
-fn top_bar(s: &Skeleton, h: &Hooks) -> Div {
+/// An element as a node of the window's accessibility tree: its `test_id` as its element id
+/// and as the id the systems show (AXIdentifier, UIA AutomationId, AT-SPI's id), and its role.
+fn node(el: Div, test_id: impl Into<SharedString>, role: Role) -> Stateful<Div> {
+    let id: SharedString = test_id.into();
+    el.id(ElementId::Name(id.clone()))
+        .accessibility_id(id)
+        .role(role)
+}
+
+/// A line of text a reader reads as it is (a label with its text as its value), said as it
+/// appears when `live` says so.
+fn text_node(
+    el: Div,
+    test_id: impl Into<SharedString>,
+    text: &str,
+    live: Option<Live>,
+) -> Stateful<Div> {
+    let el = node(el, test_id, Role::Label).aria_value(text.to_string());
+    match live {
+        // GPUI has no builder for it: the node's own AccessKit node is reached through its
+        // synthetic children's builder.
+        Some(live) => el.a11y_synthetic_children(move |b| b.parent_node().set_live(live)),
+        None => el,
+    }
+}
+
+/// A button as a reader is told of it: its name, and a press a reader can ask for.
+fn button_node(
+    el: Div,
+    test_id: impl Into<SharedString>,
+    name: &str,
+    press: &PressFn,
+    what: Press,
+) -> Stateful<Div> {
+    let press = press.clone();
+    node(el, test_id, Role::Button)
+        .aria_label(name.to_string())
+        .on_a11y_action(Action::Click, move |_, window, cx| {
+            press(what.clone(), window, cx)
+        })
+}
+
+fn top_bar(s: &Skeleton, h: &Hooks) -> Stateful<Div> {
     let ring = ring(s.keyed);
     let title_text = s.title().to_string();
     let mark = s.project.as_ref().map(|p| {
@@ -277,7 +323,8 @@ fn top_bar(s: &Skeleton, h: &Hooks) -> Div {
             .child(crumb::mark(p))
     });
     let tag = h.tag;
-    div()
+    node(div(), "app.toolbar.top", Role::Toolbar)
+        .aria_label(lang::pick(s.turkish, "Üst çubuk", "Top bar"))
         .h(px(TOP_BAR_HEIGHT))
         .flex_none()
         .flex()
@@ -314,28 +361,39 @@ fn top_bar(s: &Skeleton, h: &Hooks) -> Div {
                     // The top bar's first stop: Tab and F6 land here from the island when no
                     // button is drawn. The shown chat's project with its mark (the design's
                     // `.proj`; no menu yet, so no chevron), else the app's name.
-                    tag(div(), "app.label.title".into(), &title_text)
-                        .track_focus(&h.title)
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(tok(T.bg_0))
-                        .focus(move |style| style.border_color(ring(tok(T.bg_0))))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tok(T.tx_1))
-                        .children(mark)
-                        .child(title_text.clone()),
+                    node(
+                        tag(div(), "app.label.title".into(), &title_text),
+                        "app.label.title",
+                        Role::Heading,
+                    )
+                    .aria_label(title_text.clone())
+                    .aria_level(1)
+                    .track_focus(&h.title)
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(tok(T.bg_0))
+                    .focus(move |style| style.border_color(ring(tok(T.bg_0))))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tok(T.tx_1))
+                    .children(mark)
+                    .child(title_text.clone()),
                 )
                 .children(s.branch.as_ref().map(|b| {
                     // The design's `.crumb`: the branch, `--tx-2` medium.
-                    tag(div(), "app.label.branch".into(), b)
-                        .text_xs()
-                        .text_color(tok(T.tx_2))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(b.clone())
+                    text_node(
+                        tag(div(), "app.label.branch".into(), b),
+                        "app.label.branch",
+                        b,
+                        None,
+                    )
+                    .text_xs()
+                    .text_color(tok(T.tx_2))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(b.clone())
                 })),
         )
         .child(
@@ -346,10 +404,11 @@ fn top_bar(s: &Skeleton, h: &Hooks) -> Div {
                 .gap_3()
                 .text_xs()
                 .text_color(tok(T.tx_3))
-                .children(
-                    (!s.status.is_empty())
-                        .then(|| div().text_color(tok(T.tx_2)).child(s.status.clone())),
-                )
+                .children((!s.status.is_empty()).then(|| {
+                    text_node(div(), "app.label.status", &s.status, Some(STATUS_LIVE))
+                        .text_color(tok(T.tx_2))
+                        .child(s.status.clone())
+                }))
                 .child(gear_button(s.keyed, s.turkish, h)),
         )
 }
@@ -363,35 +422,48 @@ fn gear_button(keyed: bool, turkish: bool, h: &Hooks) -> impl IntoElement {
     let ring = ring(keyed);
     let name = lang::pick(turkish, "Ayarlar", "Settings");
     let press = h.press.clone();
-    (h.tag)(div(), "app.button.settings".into(), name)
-        .track_focus(&h.gear)
-        .size(px(28.0))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(faustian_tokens::radius::SM))
-        .border_1()
-        .border_color(tok(T.bg_0))
-        .focus(move |style| style.border_color(ring(tok(T.bg_0))))
-        .text_color(tok(T.tx_2))
-        .hover(|style| style.bg(tok(T.bg_3)).text_color(tok(T.tx_1)))
-        .cursor_pointer()
-        .child(
-            gpui::svg()
-                .path(GEAR)
-                .size(px(16.0))
-                .text_color(tok(T.tx_2)),
-        )
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            press(Press::Settings, window, cx);
-        })
+    button_node(
+        (h.tag)(div(), "app.button.settings".into(), name),
+        "app.button.settings",
+        name,
+        &h.press,
+        Press::Settings,
+    )
+    .track_focus(&h.gear)
+    .size(px(28.0))
+    .flex()
+    .flex_none()
+    .items_center()
+    .justify_center()
+    .rounded(px(faustian_tokens::radius::SM))
+    .border_1()
+    .border_color(tok(T.bg_0))
+    .focus(move |style| style.border_color(ring(tok(T.bg_0))))
+    .text_color(tok(T.tx_2))
+    .hover(|style| style.bg(tok(T.bg_3)).text_color(tok(T.tx_1)))
+    .cursor_pointer()
+    .child(
+        gpui::svg()
+            .path(GEAR)
+            .size(px(16.0))
+            .text_color(tok(T.tx_2)),
+    )
+    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        cx.stop_propagation();
+        press(Press::Settings, window, cx);
+    })
 }
 
 fn band_of(b: &Band, keyed: bool, h: &Hooks) -> AnyElement {
     let tag = h.tag;
-    let line = tag(div(), b.kind.line_id().into(), &b.line).child(b.line.clone());
+    let id = b.kind.line_id();
+    let line = text_node(
+        tag(div(), id.into(), &b.line),
+        id,
+        &b.line,
+        live(b.kind, b.told),
+    )
+    .child(b.line.clone());
     if !b.kind.banner() {
         // A failure line: what happened, and its button ("Yeniden dene") beside it.
         let ring = ring(keyed);
@@ -408,21 +480,27 @@ fn band_of(b: &Band, keyed: bool, h: &Hooks) -> AnyElement {
             .children(b.buttons.iter().map(|k| {
                 let press = h.press.clone();
                 let what = k.press.clone();
-                tag(div(), k.test_id.clone(), k.label)
-                    .track_focus(&k.focus)
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(tok(T.line_2))
-                    .focus(move |style| style.border_color(ring(tok(T.line_2))))
-                    .bg(tok(T.bg_3))
-                    .text_color(tok(T.tx_1))
-                    .cursor_pointer()
-                    .child(k.label)
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        press(what.clone(), window, cx)
-                    })
+                button_node(
+                    tag(div(), k.test_id.clone(), k.label),
+                    k.test_id.clone(),
+                    k.label,
+                    &h.press,
+                    k.press.clone(),
+                )
+                .track_focus(&k.focus)
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .border_1()
+                .border_color(tok(T.line_2))
+                .focus(move |style| style.border_color(ring(tok(T.line_2))))
+                .bg(tok(T.bg_3))
+                .text_color(tok(T.tx_1))
+                .cursor_pointer()
+                .child(k.label)
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    press(what.clone(), window, cx)
+                })
             }))
             .into_any_element();
     }
@@ -438,7 +516,14 @@ fn band_of(b: &Band, keyed: bool, h: &Hooks) -> AnyElement {
             let press = h.press.clone();
             let what = k.press.clone();
             band_button(
-                tag(div(), k.test_id.clone(), k.label).track_focus(&k.focus),
+                button_node(
+                    tag(div(), k.test_id.clone(), k.label),
+                    k.test_id.clone(),
+                    k.label,
+                    &h.press,
+                    k.press.clone(),
+                )
+                .track_focus(&k.focus),
                 bg,
                 text,
                 k.main,
@@ -451,15 +536,19 @@ fn band_of(b: &Band, keyed: bool, h: &Hooks) -> AnyElement {
         .collect();
     let key = h.key.clone();
     let kind = b.kind;
-    band(line, b.more.unwrap_or_default())
-        .when(
-            matches!(kind, BandKind::Leave | BandKind::RestartAsked),
-            |d| d.on_key_down(move |e, window, cx| key(kind, e, window, cx)),
-        )
-        .when(!buttons.is_empty(), |d| {
-            d.child(div().flex().flex_none().gap_2().children(buttons))
-        })
-        .into_any_element()
+    let more = b.more.unwrap_or_default();
+    band(
+        line,
+        text_node(div(), format!("{id}-more"), more, None).child(more),
+    )
+    .when(
+        matches!(kind, BandKind::Leave | BandKind::RestartAsked),
+        |d| d.on_key_down(move |e, window, cx| key(kind, e, window, cx)),
+    )
+    .when(!buttons.is_empty(), |d| {
+        d.child(div().flex().flex_none().gap_2().children(buttons))
+    })
+    .into_any_element()
 }
 
 /// A pane asleep: its last picture where it was (`r`: left, top, width, height), "duraklatıldı"
@@ -471,11 +560,13 @@ pub fn asleep(
     picture: Option<Arc<RenderImage>>,
     turkish: bool,
     press: &PressFn,
-) -> Div {
-    let _ = n;
-    let press = press.clone();
+) -> Stateful<Div> {
+    let pill = lang::pick(turkish, ASLEEP.0, ASLEEP.1);
+    let name = format!("{} {pill}", lang::pick(turkish, "Sohbet", "Chat"));
     let chat = chat.to_string();
-    div()
+    let wake = Press::Wake(chat.clone());
+    let press_ = press.clone();
+    button_node(div(), format!("app.button.wake-{n}"), &name, press, wake)
         .absolute()
         .left(px(r[0] as f32))
         .top(px(r[1] as f32))
@@ -498,9 +589,9 @@ pub fn asleep(
                 .bg(tok(T.bg_3))
                 .text_xs()
                 .text_color(tok(T.tx_2))
-                .child(lang::pick(turkish, ASLEEP.0, ASLEEP.1)),
+                .child(pill),
         )
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            press(Press::Wake(chat.clone()), window, cx)
+            press_(Press::Wake(chat.clone()), window, cx)
         })
 }

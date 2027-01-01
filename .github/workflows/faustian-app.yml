@@ -38,11 +38,12 @@ on:
         type: choice
         options: [macos-15, macos-15-intel]
         default: macos-15
-      # A run by hand on a branch may run the Windows IME matrix alone.
+      # A run by hand on a branch may run the Windows IME matrix alone, or the accessibility
+      # tree probes alone (`a11y`, on Linux, Windows and macOS).
       jobs:
         description: "the jobs to run"
         type: choice
-        options: [all, ime-windows]
+        options: [all, ime-windows, a11y]
         default: all
 
 permissions:
@@ -66,7 +67,7 @@ defaults:
 jobs:
   macos:
     name: faustian-app ${{ inputs.macos-runner || 'macos-15' }}
-    if: ${{ github.event_name != 'pull_request' && inputs.jobs != 'ime-windows' }}
+    if: ${{ github.event_name != 'pull_request' && inputs.jobs != 'ime-windows' && inputs.jobs != 'a11y' }}
     runs-on: ${{ inputs.macos-runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
@@ -162,7 +163,7 @@ jobs:
 
   linux:
     name: faustian-app window, ubuntu-24.04 (Xvfb)
-    if: ${{ inputs.jobs != 'ime-windows' }}
+    if: ${{ inputs.jobs != 'ime-windows' && inputs.jobs != 'a11y' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -249,7 +250,7 @@ jobs:
 
   windows:
     name: faustian-app window, windows-2025
-    if: github.event_name != 'pull_request' && inputs.jobs != 'ime-windows'
+    if: github.event_name != 'pull_request' && inputs.jobs != 'ime-windows' && inputs.jobs != 'a11y'
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -405,7 +406,7 @@ jobs:
   # matrix and clipboard cells are s1-ime.yml.
   ime-windows:
     name: IME matrix, windows-2025 (TSF)
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && inputs.jobs != 'a11y'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -459,5 +460,93 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: faustian-app-ime-windows
+          path: out/
+          if-no-files-found: warn
+
+  # UI-1.28 (vzc23z): the tree of what GPUI draws of the window (the top bar, a band under it)
+  # reaches the system's own accessibility API, the one a screen reader reads: AT-SPI on Linux
+  # (Orca's), UI Automation on Windows (Narrator's and NVDA's), NSAccessibility inside the
+  # process on macOS (what VoiceOver's requests reach; a read from another process needs a
+  # permission runners do not have). `examples/skeleton_probe.rs` draws the app's own skeleton
+  # (`src/skeleton.rs`); `crates/faustian-app/ci/a11y/` reads it. Each probe also runs on the
+  # window with a defect (`--break live`: the band says nothing as it changes; `--break band`:
+  # no band) and must fail each time (macOS cannot see a live region, so `band` only). On a pull
+  # request Linux alone; Windows and macOS on v3-heavy's runs and by hand (`jobs: a11y`).
+  a11y:
+    name: a11y tree probe, ${{ matrix.os }}
+    if: ${{ inputs.jobs != 'ime-windows' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
+            xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core \
+            python3-gi gir1.2-atspi-2.0 libglib2.0-bin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-app-a11y
+          # Saved on v3 only, as the other jobs' caches.
+          save-if: ${{ github.ref == 'refs/heads/v3' }}
+      - name: the window's tree, headless (tests/skeleton_tree.rs)
+        run: cargo test --locked -p faustian-app --test skeleton_tree
+      - name: build the probe window
+        run: cargo build --locked -p faustian-app --example skeleton_probe
+      - name: AT-SPI probe (Linux, Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          crates/faustian-app/ci/a11y/probe-linux.sh target/debug/examples/skeleton_probe out
+          for b in live band; do
+            if crates/faustian-app/ci/a11y/probe-linux.sh target/debug/examples/skeleton_probe "out/break-$b" --break "$b"; then
+              echo "::error::the AT-SPI probe passed a window with --break $b"; exit 1
+            fi
+          done
+      - name: UIA probe (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $probe = 'crates/faustian-app/ci/a11y/probe-windows.ps1'
+          $exe = 'target/debug/examples/skeleton_probe.exe'
+          powershell -NoProfile -ExecutionPolicy Bypass -File $probe $exe out
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($b in 'live', 'band') {
+            powershell -NoProfile -ExecutionPolicy Bypass -File $probe $exe "out/break-$b" $b
+            if ($LASTEXITCODE -eq 0) { Write-Host "::error::the UIA probe passed a window with --break $b"; exit 1 }
+          }
+          exit 0
+      - name: NSAccessibility probe in the process (macOS, hidden window)
+        if: runner.os == 'macOS'
+        run: |
+          crates/faustian-app/ci/a11y/probe-macos.sh target/debug/examples/skeleton_probe out
+          if crates/faustian-app/ci/a11y/probe-macos.sh target/debug/examples/skeleton_probe out/break-band --break band; then
+            echo "::error::the NSAccessibility probe passed a window with --break band"; exit 1
+          fi
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.os }}"
+            echo '```'
+            cat out/probe.jsonl 2>/dev/null | grep '"check"' || echo "no probe log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: faustian-app-a11y-${{ matrix.os }}
           path: out/
           if-no-files-found: warn

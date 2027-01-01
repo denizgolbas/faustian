@@ -123,6 +123,10 @@ tempfile = "3"
 # `tests/ime.rs`: the same keys on each input method's layout, and a RichEdit control in a window
 # of the test's own as the IME matrix's reference (UI-S1.8); the clipboard written and read, the
 # menus that open seen (a WinEvent hook) and their picture taken, for the clipboard cells.
+# `examples/skeleton_probe.rs --self-probe`: the window's NSView, for NSAccessibility.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+raw-window-handle = "0.6"
+
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",

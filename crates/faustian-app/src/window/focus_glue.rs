@@ -476,10 +476,11 @@ impl AppWindow {
     }
 
     /// A stop of the top bar that took the keyboard is said to a screen reader, as a reader
-    /// says a button: its name, then what it is. The window's own elements are in no
-    /// accessibility tree, so nothing reads them; macOS is asked to announce the line
-    /// (`mac::announce`), and on Linux and Windows nothing says it yet. Not the window's first
-    /// focus, as it opens: a reader says the window's title itself then.
+    /// says a button: its name, then what it is. The stops are in the window's accessibility
+    /// tree (`faustian_app::skeleton`), where a reader finds and reads them itself; macOS is
+    /// still asked to announce the line too (`mac::announce`), until a listening session shows
+    /// the node alone is read once (`skeleton::MAC_ANNOUNCES`). Not the window's first focus,
+    /// as it opens: a reader says the window's title itself then.
     fn say_stop(&mut self, stop: &str) {
         if !std::mem::replace(&mut self.focus_state.entered, true) {
             return;
