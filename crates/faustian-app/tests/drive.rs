@@ -12592,12 +12592,15 @@ fn the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_m
         };
         // The box once `until` (a function body over `i`, the box) holds.
         let the_box = |until: &str| -> Result<Value, String> {
-            r.call(
+            let got = r.call(
                 "island.wait_for",
                 json!({"selector": "#input", "timeout_ms": 20000, "until": format!(
                     "const i = document.getElementById('input'); \
                      return ({until}) ? {{ value: i.value, start: i.selectionStart, end: i.selectionEnd }} : null;")}),
-            )
+            )?;
+            // The wait's `text` is what `until`'s body gave, as JSON.
+            serde_json::from_str(got["text"].as_str().unwrap_or_default())
+                .map_err(|e| format!("the box: {e}: {got}"))
         };
         // The pasteboard's text once its change count is past `change`.
         let pasteboard_after = |change: i64| -> Result<Value, String> {
