@@ -109,12 +109,23 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           Write-Host "screen: $($b.Width) x $($b.Height)"
+      # orm6oj (plan/16: test apps never come in front of the owner): on macOS, the owner's
+      # desk, the whole suite runs under ci/window-watch.swift, which counts the windows that come
+      # on screen, the changes of the frontmost app and every Simulator.app started while it runs;
+      # any of them fails the part. First the counter is seen to count: a window of its own,
+      # opened and brought to the front on purpose, must be counted (window and focus). (A TextEdit
+      # window asked for through AppleScript waited 2 min on the system's permission question.)
+      - name: macOS, the window counter counts (its own window, on purpose)
+        if: runner.os == 'macOS' && matrix.part == 1
+        run: swift ci/window-watch.swift --self-test
       - name: tests (nextest part ${{ matrix.part }}/2, 2 retries, quarantined tests left out)
         run: |
           # Linux on a PR: only the integration tests (unit tests ran in ci-pr-fast). Else every target.
           if [ "$RUNNER_OS" = Linux ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then targets=(--test '*'); else targets=(--all-targets); fi
           screen=()
           if [ "$RUNNER_OS" = Linux ]; then screen=(dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24"); fi
+          # macOS: nothing may come on screen or to the front (the step above, orm6oj).
+          if [ "$RUNNER_OS" = macOS ]; then screen=(swift ci/window-watch.swift --report "$RUNNER_TEMP/window-watch.json" --); fi
           "${screen[@]}" cargo nextest run --locked --workspace --all-features "${targets[@]}" --profile ci \
             --partition count:${{ matrix.part }}/2 --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
       # The flaky-test report is made from both parts' files at once, in `flaky` below.
@@ -123,6 +134,12 @@ jobs:
         with:
           name: pr-full-junit-${{ matrix.os }}-part${{ matrix.part }}
           path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && runner.os == 'macOS'
+        with:
+          name: window-watch-part${{ matrix.part }}
+          path: ${{ runner.temp }}/window-watch*.json
           if-no-files-found: ignore
 
   # One flaky-test report per system from the JUnit files of both parts (ci/flake_report.py reads
@@ -199,12 +216,19 @@ jobs:
           sudo apt-get install -yq --no-install-recommends \
             libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
             xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+      # macOS: these tests too run under the window counter (orm6oj), each with its report.
       - name: harness=false test binaries (cargo test)
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p t02-headless --all-features --test render_image --no-fail-fast
+        run: |
+          watch=()
+          if [ "$RUNNER_OS" = macOS ]; then watch=(swift ci/window-watch.swift --report "$RUNNER_TEMP/window-watch-rest-harness.json" --); fi
+          "${watch[@]}" cargo test --locked -p t02-headless --all-features --test render_image --no-fail-fast
       - name: doc tests
         if: ${{ !cancelled() }}
-        run: cargo test --locked --workspace --all-features --doc --no-fail-fast
+        run: |
+          watch=()
+          if [ "$RUNNER_OS" = macOS ]; then watch=(swift ci/window-watch.swift --report "$RUNNER_TEMP/window-watch-rest-doc.json" --); fi
+          "${watch[@]}" cargo test --locked --workspace --all-features --doc --no-fail-fast
       - name: stand-alone crates (own Cargo.lock; outside the root workspace)
         if: ${{ !cancelled() }}
         run: |
@@ -215,10 +239,21 @@ jobs:
             echo "== $manifest"
             cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings \
               || failed+=("clippy $manifest")
-            cargo test --locked --manifest-path "$manifest" --no-fail-fast \
+            watch=()
+            if [ "$RUNNER_OS" = macOS ]; then
+              crate=$(basename "$(dirname "$manifest")")
+              watch=(swift ci/window-watch.swift --report "$RUNNER_TEMP/window-watch-rest-$crate.json" --)
+            fi
+            "${watch[@]}" cargo test --locked --manifest-path "$manifest" --no-fail-fast \
               || failed+=("test $manifest")
           done
           if [ ${#failed[@]} -gt 0 ]; then printf 'red: %s\n' "${failed[@]}"; exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && runner.os == 'macOS'
+        with:
+          name: window-watch-rest
+          path: ${{ runner.temp }}/window-watch*.json
+          if-no-files-found: ignore
 
   deny:
     # Push to v3 and by hand only; on a pull request ci-pr-fast runs cargo-deny. A job of this run, not a new run.
