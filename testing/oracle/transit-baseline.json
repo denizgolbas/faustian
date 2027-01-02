@@ -1,0 +1,164 @@
+{
+  "source": "oracle run 53200059720 (v3 5da5dd0a), Linux; the same rust numbers and the CLI lane's from oracle run 53277299217 (#1318 2cbba222), Linux",
+  "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
+  "platform": "linux-x86_64",
+  "files": {
+    "agent-browser.test.js": {
+      "green": false,
+      "failed": 5,
+      "not_run": 4
+    },
+    "cli-audit.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 11
+    },
+    "cli.test.js": {
+      "green": false,
+      "failed": 2,
+      "not_run": 79
+    },
+    "devices-hub.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 13
+    },
+    "jobs-hub.test.js": {
+      "green": false,
+      "failed": 1,
+      "not_run": 72
+    },
+    "jobs-schedule.test.js": {
+      "green": false,
+      "failed": 2,
+      "not_run": 13
+    },
+    "link-hub.test.js": {
+      "green": false,
+      "failed": 1,
+      "not_run": 41
+    },
+    "link-terminal.test.js": {
+      "green": false,
+      "failed": 28,
+      "not_run": 0
+    },
+    "machines-agents.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 60
+    },
+    "machines-cli.test.js": {
+      "green": false,
+      "failed": 2,
+      "not_run": 35
+    },
+    "machines-hub.test.js": {
+      "green": false,
+      "failed": 1,
+      "not_run": 55
+    },
+    "machines-ui.test.js": {
+      "green": false,
+      "failed": 6,
+      "not_run": 38
+    },
+    "mcp-agents.test.js": {
+      "green": false,
+      "failed": 6,
+      "not_run": 74
+    },
+    "mcp-same-work.test.js": {
+      "green": false,
+      "failed": 3,
+      "not_run": 55
+    },
+    "mcp-server.test.js": {
+      "green": false,
+      "failed": 5,
+      "not_run": 23
+    },
+    "pair-method.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 8
+    },
+    "phone-ask.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 12
+    },
+    "phone-jobs.test.js": {
+      "green": true,
+      "failed": 0,
+      "not_run": 16
+    },
+    "phone-language.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 12
+    },
+    "phone-open.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 14
+    },
+    "phone-projects.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 32
+    },
+    "phone-resume.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 39
+    },
+    "remote-flows.test.js": {
+      "green": false,
+      "failed": 0,
+      "not_run": 10
+    },
+    "remote-paging.test.js": {
+      "green": true,
+      "failed": 0,
+      "not_run": 26
+    },
+    "remove-phone.test.js": {
+      "green": false,
+      "failed": 13,
+      "not_run": 0
+    },
+    "start-options.test.js": {
+      "green": false,
+      "failed": 6,
+      "not_run": 5
+    },
+    "workitems-agents.test.js": {
+      "green": false,
+      "failed": 2,
+      "not_run": 32
+    },
+    "workitems-close.test.js": {
+      "green": false,
+      "failed": 1,
+      "not_run": 30
+    },
+    "workitems-hub.test.js": {
+      "green": true,
+      "failed": 0,
+      "not_run": 27
+    }
+  },
+  "cli": {
+    "cli.test.js": {
+      "green": false,
+      "failed": 20,
+      "not_run": 74
+    },
+    "machines-cli.test.js": {
+      "green": false,
+      "failed": 2,
+      "not_run": 35
+    }
+  }
+}
