@@ -15,7 +15,7 @@
 //! The second form runs one case without timing (setup, then 200 keystrokes) for an instruction
 //! counter: run it under `valgrind --tool=cachegrind --cache-sim=no` with 0 and with 200 keys;
 //! the difference divided by 200 is the instructions per keystroke
-//! (`scripts/instr-multi-cursor.sh`). No criterion on purpose: the shared bench kit is ED-S4-05.
+//! (`ci/kod/instr-multi-cursor.sh`). No criterion on purpose: the shared bench kit is ED-S4-05.
 
 use std::hint::black_box;
 use std::time::Instant;

@@ -3,7 +3,7 @@
 //! Every scenario here is run two ways from the same code:
 //! - **wall clock** with criterion (`benches/s4.rs`): Linux and Windows CI;
 //! - **instruction counts** under valgrind cachegrind (`src/bin/kod_bench_instr.rs` and
-//!   `scripts/instr-kit.sh`): Linux CI. The driver runs a scenario's setup, then `n` units; the
+//!   `ci/kod/instr-kit.sh`): Linux CI. The driver runs a scenario's setup, then `n` units; the
 //!   script runs it with `n = 0` and `n = units`, so (difference / units) is the cost of one unit
 //!   without the setup. Setups are deterministic (fixed seeds, one thread), so the counts repeat.
 //!
