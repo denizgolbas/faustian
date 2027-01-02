@@ -562,6 +562,17 @@ async fn a_team_agent_starts_agents_only_with_accounts_of_its_own_group() {
         meta(&c, &started(&r)).await["account"],
         json!("claude-home")
     );
+
+    // Groups keep starts apart, never messages: an agent of another group is still written to
+    // and answers (v2's mcp-agents: "agents of different groups still message each other").
+    let home = started(&r);
+    cards(Some("İş"), Some("Şahsi"));
+    let across = json!({"chat": home, "text": "across groups", "wait": true});
+    let r = said(&c, &a, &format!("team-call send_message {across}")).await;
+    assert!(
+        r.contains(r#""status":"answered""#) && r.contains("across groups"),
+        "{r}"
+    );
     stop(c, &root).await;
 }
 
