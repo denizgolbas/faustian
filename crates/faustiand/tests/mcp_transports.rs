@@ -161,28 +161,43 @@ fn script(other: &str) -> Vec<Sent> {
     ]
 }
 
-/// Each answer of a stdio session of `cmd` to [`script`], in order (the broken line's too).
+/// Each answer of a stdio session of `cmd` to [`script`], in the script's order (the broken
+/// line's too).
 fn over_stdio(mut cmd: Command, other: &str) -> Vec<Value> {
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child = cmd.spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
-    for sent in script(other) {
-        match sent {
+    let sent = script(other);
+    for s in &sent {
+        match s {
             Sent::Message(m) => writeln!(input, "{m}").unwrap(),
             Sent::Broken(line) => writeln!(input, "{line}").unwrap(),
         }
     }
     drop(input);
     let out = std::io::BufReader::new(child.stdout.take().unwrap());
-    let answers = out
+    let mut answers: Vec<Value> = out
         .lines()
         .map_while(Result::ok)
         .map(|l| serde_json::from_str(&l).unwrap_or_else(|e| panic!("{e}: {l}")))
         .collect();
     child.wait().unwrap();
-    answers
+    // In the script's order: a message's answer by its id (a server may answer each as it
+    // ends, as v2's did), the broken line's by its `id: null`.
+    let mut ordered = Vec::new();
+    for s in &sent {
+        let at = match s {
+            Sent::Message(m) => answers.iter().position(|a| a["id"] == m["id"]),
+            Sent::Broken(_) => answers.iter().position(|a| a["id"].is_null()),
+        };
+        if let Some(at) = at {
+            ordered.push(answers.remove(at));
+        }
+    }
+    ordered.extend(answers);
+    ordered
 }
 
 /// A POST of `body` to the endpoint at `port` with `token`: its status and JSON body (null
