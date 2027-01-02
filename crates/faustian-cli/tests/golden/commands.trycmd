@@ -144,7 +144,7 @@ Options:
           [env: FAUSTIAN_HOST]
 
       --home <DIR>
-          Data root (default ~/.faustian-preview)
+          Data root (default: the app's data root)
           
           [env: FAUSTIAN_HOME]
 

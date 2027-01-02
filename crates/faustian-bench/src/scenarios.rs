@@ -417,7 +417,7 @@ fn chats(o: &Opts, idle: bool) -> std::io::Result<BenchResult> {
 mod tests {
     use super::*;
 
-    /// `faustian --bench all` runs READY: a scenario that shows a window is never among them, so
+    /// `faustian-bench --bench all` runs READY: a scenario that shows a window is never among them, so
     /// no smoke run opens one.
     #[test]
     fn a_windowed_scenario_is_never_part_of_all() {

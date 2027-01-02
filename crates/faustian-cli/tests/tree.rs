@@ -453,3 +453,18 @@ fn the_checked_in_schema_is_what_this_build_generates() {
     assert_eq!(v["$defs"]["envelope"]["properties"]["v"]["const"], 1);
     assert_eq!(v["$defs"]["error"]["properties"]["ok"]["const"], false);
 }
+
+/// The help names no data root's path: the default comes from `Root::from_env` at run time (a
+/// channel, a platform), so a fixed `~/.faustian-…` would be wrong somewhere, and the golden
+/// files would depend on the machine.
+#[test]
+fn help_names_no_data_root_path() {
+    for g in GLOBALS {
+        assert!(
+            !g.help.contains("~/") && !g.help.contains(".faustian"),
+            "--{}: {}",
+            g.long,
+            g.help
+        );
+    }
+}
