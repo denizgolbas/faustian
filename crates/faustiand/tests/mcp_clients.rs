@@ -149,16 +149,26 @@ fn outside_by(
                 "params": {"name": tool, "arguments": args}})
         });
     }
+    // As a client does: each request's answer read before the next line is written (the server
+    // answers each as it ends, so calls that depend on each other go one after the other).
+    let mut out = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut answers: Vec<Value> = Vec::new();
     for l in &lines {
         writeln!(input, "{l}").unwrap();
+        if l.get("id").is_none() {
+            continue;
+        }
+        let answer = out
+            .by_ref()
+            .map_while(Result::ok)
+            .filter_map(|a| serde_json::from_str::<Value>(&a).ok())
+            .find(|a| a["id"] == l["id"]);
+        match answer {
+            Some(a) => answers.push(a),
+            None => break,
+        }
     }
     drop(input);
-    let out = std::io::BufReader::new(child.stdout.take().unwrap());
-    let answers: Vec<Value> = out
-        .lines()
-        .map_while(Result::ok)
-        .filter_map(|l| serde_json::from_str(&l).ok())
-        .collect();
     child.wait().unwrap();
     assert_eq!(answers.len(), calls.len() + 1, "{answers:?}");
     answers[1..].iter().map(|a| a["result"].clone()).collect()

@@ -664,29 +664,119 @@ pub(crate) struct Conn {
 
 async fn serve(token: String, address: String, outside: bool) {
     let mut stdin = BufReader::new(tokio::io::stdin());
-    let mut stdout = tokio::io::stdout();
-    let mut hub: Option<Conn> = None;
-    let mut protocol = VERSIONS[0];
-    while let Ok(Some(line)) = team::read_line(&mut stdin, LINE_MAX).await {
+    // One writer: each answer is one whole line, whichever call ends first.
+    let (out, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let mut writer = tokio::spawn(async move {
+        let mut stdout = tokio::io::stdout();
+        while let Some(line) = lines.recv().await {
+            if stdout.write_all(line.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
+                return;
+            }
+        }
+    });
+    let session = std::sync::Arc::new(Session {
+        idle: std::sync::Mutex::new(Vec::new()),
+        protocol: std::sync::Mutex::new(VERSIONS[0]),
+        token,
+        address,
+        outside,
+    });
+    let mut calls = tokio::task::JoinSet::new();
+    loop {
+        let line = tokio::select! {
+            read = team::read_line(&mut stdin, LINE_MAX) => match read {
+                Ok(Some(line)) => line,
+                _ => break,
+            },
+            // Its reader is gone: nothing more can be answered.
+            _ = &mut writer => return,
+        };
+        while calls.try_join_next().is_some() {}
         if line.trim().is_empty() {
             continue;
         }
         // A line that is not one JSON-RPC message is answered as v2's server answers it.
-        let answered = match serde_json::from_str::<Value>(&line) {
-            Err(_) => Some(rpc_error(Value::Null, -32700, "Parse error")),
-            Ok(m) if !m.is_object() => Some(rpc_error(Value::Null, -32600, "Invalid request")),
-            Ok(m) => answer(&m, &mut hub, &mut protocol, &token, &address, outside)
-                .await
-                .map(|(a, _)| a),
+        let m = match serde_json::from_str::<Value>(&line) {
+            Err(_) => {
+                say(&out, &rpc_error(Value::Null, -32700, "Parse error"));
+                continue;
+            }
+            Ok(m) if !m.is_object() => {
+                say(&out, &rpc_error(Value::Null, -32600, "Invalid request"));
+                continue;
+            }
+            Ok(m) => m,
         };
-        let Some(answer) = answered else {
+        // `initialize` needs no hub, and what it agrees on is for the messages after it: answered
+        // here, before the next line is read.
+        if m["method"] == "initialize" {
+            if let Some(answer) = session.answer(&m).await {
+                say(&out, &answer);
+            }
             continue;
-        };
-        let mut out = answer.to_string();
-        out.push('\n');
-        if stdout.write_all(out.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
-            break;
         }
+        // Each other message on its own (v2's server handled each as it came): a call that
+        // waits, for the user's card or an agent's reply, holds no other one up.
+        let (session, out) = (session.clone(), out.clone());
+        calls.spawn(async move {
+            if let Some(answer) = session.answer(&m).await {
+                say(&out, &answer);
+            }
+        });
+    }
+    // The client said all it had to say: what it asked is still answered, then the server ends
+    // (v2's ended at once, and an answer on its way was lost).
+    while calls.join_next().await.is_some() {}
+    drop(out);
+    let _ = writer.await;
+}
+
+/// `answer` as one line to the writer.
+fn say(out: &tokio::sync::mpsc::UnboundedSender<String>, answer: &Value) {
+    let mut line = answer.to_string();
+    line.push('\n');
+    let _ = out.send(line);
+}
+
+/// How many connections to the hub a stdio server keeps open between calls: one is all a client
+/// that asks one thing at a time needs; those opened for calls at the same time beyond it close
+/// once their call is answered.
+const IDLE_KEPT: usize = 1;
+
+/// A stdio server's session: its connections to the hub that no call is using, and the version
+/// its `initialize` agreed on.
+struct Session {
+    idle: std::sync::Mutex<Vec<Conn>>,
+    protocol: std::sync::Mutex<&'static str>,
+    token: String,
+    address: String,
+    outside: bool,
+}
+
+impl Session {
+    /// [`answer`] on a connection of its own: one no call is using, else a new one.
+    async fn answer(&self, m: &Value) -> Option<Value> {
+        let mut hub = self.idle.lock().unwrap().pop();
+        let mut protocol = *self.protocol.lock().unwrap();
+        let answered = answer(
+            m,
+            &mut hub,
+            &mut protocol,
+            &self.token,
+            &self.address,
+            self.outside,
+        )
+        .await;
+        if m["method"] == "initialize" {
+            *self.protocol.lock().unwrap() = protocol;
+        }
+        if let Some(conn) = hub {
+            let mut idle = self.idle.lock().unwrap();
+            if idle.len() < IDLE_KEPT {
+                idle.push(conn);
+            }
+        }
+        answered.map(|(a, _)| a)
     }
 }
 

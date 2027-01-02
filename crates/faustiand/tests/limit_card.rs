@@ -516,3 +516,102 @@ async fn an_agent_cannot_turn_off_what_only_the_owner_does_and_may_turn_it_on() 
     );
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
+
+/// v2's stdio server handled each message as it came. A `set_limit` waiting for the user's card
+/// holds no other call of the same agent up: its `list_chats` is answered while the card is
+/// open, and the `set_limit` once the owner allows it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn over_stdio_a_call_waiting_for_the_users_card_holds_no_other_call_up() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(ui(opts(&root, 60))).await.unwrap();
+    let agent = start(&c, &root, &dir.path().join("w")).await;
+    let chat = agent.chat.clone();
+    // The agent's server, its stdin kept open; each answer sent on as it comes.
+    let (answers, mut heard) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let (more, asked) = std::sync::mpsc::channel::<Value>();
+    let talk = {
+        let agent = agent.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_faustiand"))
+                .args(["mcp", "--home"])
+                .arg(agent.root.path())
+                .env_remove("FAUSTIAN_MCP_TOKEN")
+                .env("HOME", agent.root.path().join("home"))
+                .env("FAUSTIAN_TEAM_TOKEN", &agent.token)
+                .env("FAUSTIAN_TEAM_ADDRESS", &agent.address)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut input = child.stdin.take().unwrap();
+            let out = std::io::BufReader::new(child.stdout.take().unwrap());
+            let reader = std::thread::spawn(move || {
+                for l in out.lines().map_while(Result::ok) {
+                    if let Ok(a) = serde_json::from_str::<Value>(&l)
+                        && answers.send(a).is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+            while let Ok(l) = asked.recv() {
+                writeln!(input, "{l}").unwrap();
+            }
+            drop(input);
+            reader.join().unwrap();
+            child.wait().unwrap();
+        })
+    };
+    let send = |l: Value| more.send(l).unwrap();
+    send(
+        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "agent", "version": "1"}}}),
+    );
+    assert_eq!(next_answer(&mut heard).await.expect("initialize")["id"], 0);
+    send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    send(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "set_limit", "arguments": {"key": "agents.messagesPerHour", "value": 100}}}),
+    );
+    let (k, _) = card(&c, &chat).await;
+    // While the card waits, the agent's other calls are answered.
+    for id in 2..5 {
+        send(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "list_chats", "arguments": {}}}));
+        let a = next_answer(&mut heard)
+            .await
+            .unwrap_or_else(|| panic!("list_chats {id} answered while the card waits"));
+        assert_eq!(a["id"], id, "{a}");
+        assert_ne!(a["result"]["isError"], true, "{a}");
+    }
+    assert_eq!(last_card(&c, &chat).await["state"], "open");
+    assert_eq!(value(&c, "agents.messagesPerHour").await, 30);
+    c.call_raw(
+        "permission.answer",
+        json!({"chat": chat, "item": k["id"], "option": "allow"}),
+    )
+    .await
+    .unwrap();
+    let a = next_answer(&mut heard)
+        .await
+        .expect("set_limit answered once allowed");
+    assert_eq!(a["id"], 1, "{a}");
+    assert_eq!(
+        a["result"]["structuredContent"]["limit"]["parts"][0]["value"], 100,
+        "{a}"
+    );
+    drop(more);
+    talk.await.unwrap();
+    c.call_raw("hub.stop", json!({})).await.ok();
+}
+
+/// The next answer heard, within 20 s.
+async fn next_answer(heard: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> Option<Value> {
+    tokio::time::timeout(Duration::from_secs(20), heard.recv())
+        .await
+        .ok()
+        .flatten()
+}
