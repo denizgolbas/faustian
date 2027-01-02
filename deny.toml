@@ -1,4 +1,4 @@
-# cargo-deny for the root workspace (crates/*); same policy as spikes/s4/deny.toml.
+# cargo-deny for the root workspace (crates/*, the editor core crates/kod_* with them since bbvswr).
 # Licence allow-list: plan/04-editor-core-deep.md §1 (+ owner decision 36 in plan/13: MPL is allowed).
 # Anything not listed is denied, so GPL/AGPL/LGPL/SSPL and unlicensed crates fail the check.
 

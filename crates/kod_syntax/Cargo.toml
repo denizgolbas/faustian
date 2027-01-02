@@ -1,0 +1,28 @@
+[package]
+name = "kod_syntax"
+version = "0.0.0"
+description = "S4 spike: tree-sitter over a kod_rope snapshot: background incremental parse, cancel, windowed parse (ED-S4-08)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+# The editor core's lints (spikes/s4's workspace lints, kept per crate: in the root workspace a
+# `[workspace.lints]` would ask every other crate to inherit it).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[dependencies]
+kod_rope = { path = "../kod_rope" }
+# MIT (core and grammar; checked one by one in spikes/a2nmkz/RAPOR.md and by cargo-deny).
+tree-sitter = "0.27"
+tree-sitter-typescript = "0.23"
+
+# ED-S4-08 probe: reparse, cancel, tree memory, windowed parse.
+# Run: cargo run --release -p kod_syntax --example syntax_probe
+[[example]]
+name = "syntax_probe"

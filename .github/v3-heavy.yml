@@ -164,42 +164,53 @@ s3-chats:
 - crates/s1-bridge/**
 - ".github/workflows/s3-chats.yml"
 s4-bench:
-- spikes/s4/crates/**
-- spikes/s4/Cargo.lock
-- spikes/s4/Cargo.toml
-- spikes/s4/rust-toolchain.toml
-- spikes/s4/scripts/instr-kit.sh
-- spikes/s4/scripts/instr-compare.py
-- spikes/s4/scripts/instr-compare-selftest.py
-- spikes/s4/scripts/bench-table.py
-- spikes/s4/scripts/search-2g.sh
+- crates/kod_bench/**
+- crates/kod_bigfile/**
+- crates/kod_diff/**
+- crates/kod_review/**
+- crates/kod_rope/**
+- crates/kod_select/**
+- crates/kod_sum_tree/**
+- crates/kod_syntax/**
+- crates/kod_text/**
+- ci/kod/instr-kit.sh
+- ci/kod/instr-compare.py
+- ci/kod/instr-compare-selftest.py
+- ci/kod/bench-table.py
+- ci/kod/search-2g.sh
 - ".github/workflows/s4-bench.yml"
 s4-bigfile:
-- spikes/s4/crates/kod_bigfile/**
-- spikes/s4/scripts/bigfile-1g.sh
+- crates/kod_bigfile/**
+- ci/kod/bigfile-1g.sh
 - ".github/workflows/s4-bigfile.yml"
 s4-kod:
-- spikes/s4/**
+- crates/kod_bench/**
+- crates/kod_bigfile/**
+- crates/kod_diff/**
+- crates/kod_review/**
+- crates/kod_rope/**
+- crates/kod_select/**
+- crates/kod_sum_tree/**
+- crates/kod_syntax/**
+- crates/kod_text/**
+- ci/kod/**
 - ".gitattributes"
 - ".github/workflows/s4-kod.yml"
 s4-kod-select:
-- spikes/s4/crates/kod_select/**
-- spikes/s4/crates/kod_text/**
-- spikes/s4/crates/kod_rope/**
-- spikes/s4/scripts/instr-multi-cursor.sh
+- crates/kod_select/**
+- crates/kod_text/**
+- crates/kod_rope/**
+- ci/kod/instr-multi-cursor.sh
 - ".github/workflows/s4-kod-select.yml"
 s4-kod-text:
-- spikes/s4/crates/kod_text/**
+- crates/kod_text/**
 - ".github/workflows/s4-kod-text.yml"
 s4-kod-undo:
-- spikes/s4/crates/kod_text/**
-- spikes/s4/crates/kod_rope/**
-- spikes/s4/crates/kod_sum_tree/**
-- spikes/s4/crates/kod_diff/**
-- spikes/s4/crates/kod_review/**
-- spikes/s4/fuzz/**
-- spikes/s4/Cargo.toml
-- spikes/s4/Cargo.lock
+- crates/kod_text/**
+- crates/kod_rope/**
+- crates/kod_sum_tree/**
+- crates/kod_diff/**
+- crates/kod_review/**
 - ".gitattributes"
 - ".github/workflows/s4-kod-undo.yml"
 s9-msix:

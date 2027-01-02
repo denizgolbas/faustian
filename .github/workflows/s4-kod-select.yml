@@ -12,10 +12,10 @@ on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
-      - "spikes/s4/crates/kod_select/**"
-      - "spikes/s4/crates/kod_text/**"
-      - "spikes/s4/crates/kod_rope/**"
-      - "spikes/s4/scripts/instr-multi-cursor.sh"
+      - "crates/kod_select/**"
+      - "crates/kod_text/**"
+      - "crates/kod_rope/**"
+      - "ci/kod/instr-multi-cursor.sh"
       - ".github/workflows/s4-kod-select.yml"
   workflow_dispatch:
 
@@ -36,7 +36,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: spikes/s4
 
 jobs:
   measure:
@@ -57,7 +56,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: machine
         run: |
           mkdir -p "$RUNNER_TEMP/kod-select"
@@ -104,13 +102,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: valgrind
         run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version
       - name: instructions per keystroke
         run: |
           mkdir -p "$RUNNER_TEMP/kod-select"
-          scripts/instr-multi-cursor.sh | tee "$RUNNER_TEMP/kod-select/instructions.md"
+          ci/kod/instr-multi-cursor.sh | tee "$RUNNER_TEMP/kod-select/instructions.md"
           cat "$RUNNER_TEMP/kod-select/instructions.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -125,7 +122,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: spikes/s4/crates/kod_select/fuzz
+        working-directory: crates/kod_select/fuzz
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -171,7 +168,7 @@ jobs:
         if: always()
         with:
           name: kod-select-fuzz-corpus
-          path: spikes/s4/crates/kod_select/fuzz/corpus/multi_cursor/
+          path: crates/kod_select/fuzz/corpus/multi_cursor/
           if-no-files-found: error
       - name: Cargo.lock still unchanged
         run: git diff --exit-code Cargo.lock
