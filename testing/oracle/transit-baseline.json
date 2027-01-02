@@ -1,5 +1,5 @@
 {
-  "source": "oracle run 53200059720 (v3 5da5dd0a), Linux; the same rust numbers and the CLI lane's from oracle run 53277299217 (#1318 2cbba222), Linux",
+  "source": "oracle run 53297205941 (#1324 2a70ae59), Linux",
   "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
   "platform": "linux-x86_64",
   "files": {
@@ -15,7 +15,7 @@
     },
     "cli.test.js": {
       "green": false,
-      "failed": 2,
+      "failed": 1,
       "not_run": 79
     },
     "devices-hub.test.js": {
@@ -25,8 +25,8 @@
     },
     "jobs-hub.test.js": {
       "green": false,
-      "failed": 1,
-      "not_run": 72
+      "failed": 0,
+      "not_run": 73
     },
     "jobs-schedule.test.js": {
       "green": false,
@@ -152,7 +152,7 @@
   "cli": {
     "cli.test.js": {
       "green": false,
-      "failed": 20,
+      "failed": 11,
       "not_run": 74
     },
     "machines-cli.test.js": {
