@@ -91,9 +91,9 @@ Signatures are design targets. Names may change in S4, but the **semantics** wri
 
 ```rust
 pub struct Rope { /* SumTree<Chunk> */ }
-pub struct Chunk { /* [u8; CHUNK_MAX] + newline/char bitmaps + 4-byte-char count (bitmap with `wide-bits`) */ }
-pub const CHUNK_MIN: usize = 512;      // CHUNK_MAX / 2; Zed's PR #10321 shows chunk size drives memory
-pub const CHUNK_MAX: usize = 1024;     // z10zfo (S4 chose it, §5.2); was 256
+pub struct Chunk { /* ArrayString<CHUNK_MAX> + newline/char/utf16 bitmaps */ }
+pub const CHUNK_MIN: usize = 128;      // S4 tunes; Zed's PR #10321 shows chunk size drives memory
+pub const CHUNK_MAX: usize = 256;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct TextSummary {
@@ -1160,7 +1160,7 @@ The debug watchdog (09 B17) fails tests when the main thread blocks for over 16 
 
 **B12 (50 MB, memory ≤ 2× file):**
 - Rope memory depends on chunk size: Zed's 64-byte chunks gave about 2.9× for a 138 MB file (PR #10321). ED-S4-03 measured ours: at `CHUNK_MAX = 256` the rope alone is 1.82× the file, and 1.45× at 1024 without the 4-byte-char bitmap (plan/p0/s4-editor-cekirdegi.md §3).
-- **Default since z10zfo: `CHUNK_MAX = 1024`, no 4-byte-char bitmap** (the bitmap is the opt-in feature `wide-bits`). The same B4a, B5 and B12 probes (`kod_bench::budgets`, the core's share, no window) at the old and the new default, one after the other on the same machine. s4-measure with `layouts_only`: Linux ubuntu-24.04 (run 53283054266), Windows windows-2025 (53283056920), 5 runs each; macOS macos-15 arm64 (53283059769), 4 runs, since GitHub found no machine for run 3. Each cell is the median of the runs, with the worst run in brackets:
+- **The default stays `CHUNK_MAX = 256` with the 4-byte-char bitmap (z10zfo).** The S4 report proposed 1024 without the bitmap for memory (§5.2 there). z10zfo measured both layouts one after the other on the same machine, with s4-measure's `layouts_only` input. The B4a, B5 and B12 probes (`kod_bench::budgets`, the core's share, no window) ran on Linux ubuntu-24.04 (run 53283054266) and Windows windows-2025 (53283056920), 5 runs each, and on macOS macos-15 arm64 (53283059769), 4 runs because GitHub found no machine for run 3. Each cell is the median of the runs, with the worst run in brackets:
 
   | probe | Linux 256 | Linux 1024 | Windows 256 | Windows 1024 | macOS 256 | macOS 1024 |
   |---|---:|---:|---:|---:|---:|---:|
@@ -1169,10 +1169,33 @@ The debug watchdog (09 B17) fails tests when the main thread blocks for over 16 
   | B12, 50 MB: open + first screen's window parse (ms; budget 300) | 115.8 [121.7] | 117.1 [119.0] | 75.0 [78.8] | 68.3 [73.0] | 81.9 [82.8] | 87.4 [154.1] |
   | B12 memory added, × file (budget 2) | 1.964 [2.000] | 1.726 [1.884] | 1.948 [1.955] | 1.559 [1.562] | 1.925 [1.955] | 1.492 [1.492] |
 
-  The memory metric is PSS on Linux, private bytes on Windows and `phys_footprint` on macOS.
-  - Typing costs 1.5–4 times more per key, as zw4cd2 found: a 1024-byte chunk is copied and rescanned on each edit. The worst run is still 0.116 ms, 6% of the 2 ms.
-  - B12's open time does not change beyond noise. macOS's 154 ms is one run out of four; its other three runs are 83–88 ms.
-  - B12's memory is the reason for the change. At 256 the worst Linux run was at the 2× limit (1.9995×), with no room for anything else. At 1024 the worst run is 1.88×.
+  The memory metric is PSS on Linux, private bytes on Windows and `phys_footprint` on macOS. The macOS columns have 4 runs, so they do not meet the 5-run rule.
+
+  These probes alone would allow the change:
+  - B4a and B5 cost 1.5–4 times more per key, but the worst run is 0.116 ms, 6 % of the 2 ms budget.
+  - B12's open time stays within noise. macOS's 154 ms comes from one run out of four; the other three are 83–88 ms.
+  - B12's memory falls. At 256 the worst Linux run was right at the 2× limit (1.9995×); at 1024 it is 1.88×.
+
+  **The multi-cursor budget is why the default stays.** plan/04 §5.1 gives 100 cursors ≤ 2.99 ms. We ran ED-S4-07's bench (`kod_select`, 200 keys per case) at both layouts: Linux run 53296318097 and Windows run 53296321301, 5 runs each. Each cell is the p95 median over the eight cases (small/large file, fresh/edited, type/backspace), and how many of the eight are over 2.99 ms:
+
+  | 100 cursors, p95 (ms) | Linux 256 | Linux 1024 | Windows 256 | Windows 1024 |
+  |---|---:|---:|---:|---:|
+  | lowest case | 1.66 | 2.65 | 1.24 | 1.73 |
+  | highest case (large, edited, backspace) | 3.17 | 4.98 | 3.59 | 4.27 |
+  | cases over 2.99 ms | 1 of 8 | 6 of 8 | 1 of 8 | 2 of 8 |
+
+  The instruction-count kit on the pull request (perf-t1-kit and s4-bench, Linux) found the same cost:
+  - 100 cursors per key: ×4.3 (12.2 M → 52.6 M instructions);
+  - a rope insert: ×7.4;
+  - a buffer insert: ×3.9;
+  - open: ×1.7.
+
+  Each edit copies the 1024-byte chunk and recomputes its bitmaps. At 256, multi-cursor already had no margin (S4 report §3). At 1024 it breaks the budget in most cases.
+
+  Ways to keep the memory margin without this cost, none of them measured yet:
+  - shrink the sum-tree inner nodes (zw4cd2 §4);
+  - update a chunk's bitmaps only from the edit onward, instead of rebuilding them;
+  - try 512, which gave 1.66× for the rope alone in ED-S4-03.
 - A tree-sitter tree for 50 MB of code is not counted here, because 50 MB is in the windowed-parse tier above.
 
 ### 5.3 Large diffs

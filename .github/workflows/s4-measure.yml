@@ -135,8 +135,8 @@ jobs:
           cargo run --locked --release -p kod_bench --example ropey_compare -- 1,100 > "$RUNNER_TEMP/out/ropey-compare.jsonl"
       # z10zfo (plan/p0/s4-editor-cekirdegi.md §5.2): the same B4a, B5 and B12 probes, and
       # ED-S4-07's multi-cursor bench, at the default (CHUNK_MAX 256 with the 4-byte-char bitmap)
-      # and at 1024 without it, one after the other on the same machine. Odd runs start with 256, even runs with 1024, so neither layout
-      # always gets the fresher machine.
+      # and at 1024 without it, one after the other on the same machine. Odd runs start with 256,
+      # even runs with 1024, so neither layout always gets the fresher machine.
       - name: B4a, B5, B12 and multi-cursor at CHUNK_MAX 256 and at 1024 + no-wide-bits
         if: ${{ !cancelled() && inputs.layouts_only }}
         run: |
