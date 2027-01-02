@@ -2129,7 +2129,7 @@ pub struct ChatSummary {
     /// Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name, automatic?}]}; automatic: true marks a choice that lets the agent act without asking (chat.option sets it only when confirmed). None while no agent runs. chat.option sets one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<serde_json::Value>>,
-    /// The team chat whose agent started this one (start_agent): {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents).
+    /// Who started this one (start_agent): a team chat's agent, {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents); or an MCP client outside Faustian, {name} only ("Desk (MCP)", v2's label), with no chat.
     #[serde(rename = "startedBy")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<ChatSummaryStartedBy>,
@@ -2155,7 +2155,8 @@ pub struct ChatSummary {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatSummaryStartedBy {
-    pub chat: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<bool>,

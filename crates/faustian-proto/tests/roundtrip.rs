@@ -913,6 +913,23 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             "startedBy": {"chat": "hub:4", "name": "Helper"}}),
         "a meta started by an agent",
     );
+    // One an MCP client outside Faustian started has its name and no chat (CLI-1.13).
+    same::<ChatSummary>(
+        &serde_json::json!({"key": "hub:6", "nickname": "Chat 6", "state": "idle",
+            "startedBy": {"name": "Desk (MCP)"}}),
+        "a row started by an outside client",
+    );
+    assert_ne!(
+        check_data(
+            "chats.list",
+            Some(
+                &serde_json::json!([{"key": "hub:6", "nickname": "Chat 6", "state": "idle",
+                "startedBy": {"chat": "hub:4"}}])
+            )
+        ),
+        "",
+        "a startedBy names who started it"
+    );
     // The user turns a chat's team on or off, and stops a team.
     assert_eq!(
         check_args(
