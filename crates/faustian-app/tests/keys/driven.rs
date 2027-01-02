@@ -788,10 +788,22 @@ pub fn hint_mode(d: &Driven) -> Result<(), String> {
 pub fn f6_through_panes(d: &Driven) -> Result<(), String> {
     let (m, _) = command_key();
     d.start_chat()?;
-    d.start_chat()?;
+    // The second chat: shown once its page is ready. Where the keyboard is then depends on
+    // the moment (the composer's, or the title while the page was hidden), so no owner is
+    // waited for here.
     let t = d.last_seq()?;
-    d.call("click", json!({"test_id": "app.label.title"}))?;
-    let t = d.owner(t, "title")?;
+    let ready = d.call(
+        "wait_for",
+        json!({"cond": {"event": "hub_ready"}, "timeout_ms": WAIT_MS}),
+    )?;
+    let account = ready["event"]["data"]["accounts"][0]
+        .as_str()
+        .unwrap_or("claude")
+        .to_string();
+    d.call("chat.start", json!({"account": account}))?;
+    d.event("chat_ready", t)?;
+    d.there("shell", "#root .inbox .list > .it.on")?;
+    let t = d.last_seq()?;
     d.key(&format!("{m}-\\"))?;
     let e = d.call(
         "wait_for",
@@ -822,6 +834,21 @@ pub fn f6_through_panes(d: &Driven) -> Result<(), String> {
     let t = ready["event"]["seq"]
         .as_u64()
         .ok_or("chat_ready with no seq")?;
+    // The keyboard to the title (the composer of the chat shown last may have taken it).
+    let events = d.call("events", json!({}))?;
+    let owner = events
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|e| e["name"] == "focus")
+        .map(|e| e["data"]["owner"].clone());
+    let t = if owner.as_ref().is_some_and(|o| o == "title") {
+        t
+    } else {
+        d.call("click", json!({"test_id": "app.label.title"}))?;
+        d.owner(t, "title")?
+    };
     // F6 where the keyboard is: at a stop of the top bar as GPUI types it, in a page there.
     let f6 = |owner: &str, back: bool| -> Result<(), String> {
         let mods = if back { "shiftKey: true," } else { "" };
