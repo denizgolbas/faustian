@@ -1099,7 +1099,7 @@ pub struct ChatMeta {
     /// Started with the team on (agent.start team): its agent has the team tools; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<bool>,
-    /// The team chat whose agent started this one (start_agent): {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents).
+    /// Who started this one (start_agent): a team chat's agent, {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents); or an MCP client outside Faustian, {name} only ("Desk (MCP)", v2's label), with no chat.
     #[serde(rename = "startedBy")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<ChatMetaStartedBy>,
@@ -1138,7 +1138,8 @@ pub struct ChatMetaUsage {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatMetaStartedBy {
-    pub chat: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<bool>,

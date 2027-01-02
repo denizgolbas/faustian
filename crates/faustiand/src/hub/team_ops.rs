@@ -693,9 +693,10 @@ fn list(
                 "starred": c.starred, "important": c.important, "team": c.team});
             if c.team {
                 row["options"] = json!(c.options);
-                if let Some(by) = &c.started_by {
-                    row["startedBy"] = by.clone();
-                }
+            }
+            // Who started it: a team chat's agent, or an MCP client outside Faustian (by name).
+            if let Some(by) = &c.started_by {
+                row["startedBy"] = by.clone();
             }
             if let Some(mine) = &mine {
                 let to = view(e);
@@ -1810,6 +1811,7 @@ impl Hub {
             .into_iter()
             .filter_map(|k| given(k).map(|v| (k, v.to_string())))
             .collect();
+        let name = format!("{} (MCP)", c.name);
         let (key, nickname, _) = self
             .new_chat(
                 &account,
@@ -1819,10 +1821,11 @@ impl Hub {
                 None,
                 Default::default(),
                 start_with,
-                |_| {},
+                // Its starter by name, with no chat (v2: an outside agent's start has its name
+                // and no key).
+                |chat| chat.started_by = Some(json!({"name": name})),
             )
             .map_err(start_failed)?;
-        let name = format!("{} (MCP)", c.name);
         self.with_chat(&key, |e| {
             e.chat.notice(&Notice::new(
                 "started_by_client",

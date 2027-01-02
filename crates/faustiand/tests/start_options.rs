@@ -207,9 +207,9 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         25,
         "set_chat_option: an agent changes its own model",
-        Waiting(
-            "g19yb1",
-            "set_chat_option takes the caller's own chat (crates/faustiand/src/hub/team_ops.rs `target`: one's own key is let through), but no test: the stand-in agent answers no request while its own tool call runs, so it cannot be set from its own turn",
+        Test(
+            TEAM_TOOLS,
+            "a_team_agent_sets_its_own_chats_model_with_its_own_token",
         ),
     ),
     (

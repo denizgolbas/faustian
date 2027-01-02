@@ -201,7 +201,24 @@ impl FakeHub {
 
     /// The calls it received, in order: `{"op", "args"}`.
     pub fn calls(&self) -> Vec<Value> {
-        self.log.lock().expect("log").clone()
+        self.log
+            .lock()
+            .expect("log")
+            .iter()
+            .filter(|e| e.get("op").is_some())
+            .cloned()
+            .collect()
+    }
+
+    /// The hellos its clients opened with, in order: each as the client sent it (its `token`
+    /// among them, when it gave one).
+    pub fn hellos(&self) -> Vec<Value> {
+        self.log
+            .lock()
+            .expect("log")
+            .iter()
+            .filter_map(|e| e.get("hello").cloned())
+            .collect()
     }
 }
 
@@ -341,8 +358,11 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
                 },
             };
             let reply = if !welcomed {
-                let Msg::Hello(_) = msg else { return };
+                let Msg::Hello(hello) = msg else { return };
                 welcomed = true;
+                log.lock().expect("log").push(json!({
+                    "hello": serde_json::to_value(&hello).unwrap_or(Value::Null)
+                }));
                 Msg::Welcome(Welcome {
                     protocol: faustian_proto::PROTOCOL as u64,
                     features: vec!["page".into()],

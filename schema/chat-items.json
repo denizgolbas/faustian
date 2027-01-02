@@ -935,7 +935,7 @@
         },
         "startedBy": {
           "type": "object",
-          "description": "The team chat whose agent started this one (start_agent): {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents).",
+          "description": "Who started this one (start_agent): a team chat's agent, {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents); or an MCP client outside Faustian, {name} only (\"Desk (MCP)\", v2's label), with no chat.",
           "properties": {
             "chat": {
               "type": "string"
@@ -948,7 +948,6 @@
             }
           },
           "required": [
-            "chat",
             "name"
           ]
         },
