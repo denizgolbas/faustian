@@ -671,25 +671,41 @@ mod tests {
     }
 
     #[test]
-    fn the_cards_ops_are_the_mcp_servers_and_clients_changes_and_none_is_the_proven_windows_alone()
-    {
-        for op in CARD_OPS {
-            let row = faustian_proto::OPS.iter().find(|o| o.name == op).unwrap();
-            // An outside client changes the servers with its grant; the clients it never
-            // changes (the app's grant, `ui`).
-            let grant = if op.starts_with("mcpClients.") {
-                "ui"
-            } else {
-                "mcpServers"
-            };
-            assert_eq!(row.grant, grant, "{op}");
+    fn the_cards_ops_are_the_mcp_servers_changes_and_none_is_the_proven_windows_alone() {
+        for op in CARD_OPS
+            .iter()
+            .filter(|op| op.starts_with("mcpServers.") || **op == "chat.mcpSet")
+        {
+            let row = faustian_proto::OPS.iter().find(|o| o.name == *op).unwrap();
+            assert_eq!(row.grant, "mcpServers", "{op}");
             assert!(!row.agents, "{op}");
             assert!(!crate::tree::window_op(op, &Map::new()), "{op}");
         }
         assert!(card_op("chat.mcpSet"));
-        assert!(card_op("mcpClients.add"));
         assert!(!card_op("mcpServers.list"));
+    }
+
+    /// The outside MCP clients' changes are cards too (g19yb1, plan/19 §3c): the app's grant
+    /// (`ui`: an outside client never asks for them), never an agent's, not the proven window's
+    /// alone; their list is no card.
+    #[test]
+    fn the_clients_changes_are_cards_and_their_list_is_not() {
+        let clients: Vec<&str> = CARD_OPS
+            .into_iter()
+            .filter(|op| op.starts_with("mcpClients."))
+            .collect();
+        assert_eq!(
+            clients,
+            ["mcpClients.add", "mcpClients.update", "mcpClients.remove"]
+        );
+        for op in clients {
+            let row = faustian_proto::OPS.iter().find(|o| o.name == op).unwrap();
+            assert_eq!(row.grant, "ui", "{op}");
+            assert!(!row.agents, "{op}");
+            assert!(!crate::tree::window_op(op, &Map::new()), "{op}");
+        }
         assert!(!card_op("mcpClients.list"));
+        assert!(crate::tree::window_op("mcpClients.list", &Map::new()));
     }
 
     #[test]
