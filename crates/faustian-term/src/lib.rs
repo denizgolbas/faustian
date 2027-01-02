@@ -676,6 +676,17 @@ impl Terminal {
         f();
     }
 
+    /// [`Terminal::on_exit`] with how the program ended. It does not keep the terminal: one
+    /// dropped first calls nothing.
+    pub fn on_exit_with(&self, f: impl FnOnce(&Exit) + Send + 'static) {
+        let shared = Arc::downgrade(&self.shared);
+        self.on_exit(move || {
+            if let Some(exit) = shared.upgrade().and_then(|s| s.state().exit.clone()) {
+                f(&exit);
+            }
+        });
+    }
+
     /// Waits at most `timeout` for the program to end.
     pub fn wait_timeout(&self, timeout: Duration) -> Option<Exit> {
         let deadline = Instant::now() + timeout;

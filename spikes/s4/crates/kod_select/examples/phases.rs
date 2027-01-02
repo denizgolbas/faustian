@@ -59,7 +59,7 @@ fn main() {
             for i in 0..n {
                 let len = plain.len();
                 let o = plain.clip_offset((i * len / n + k).min(len), Bias::Left);
-                plain.replace(o..o, "a");
+                plain.replace(o..o, "a").unwrap();
             }
         }
         let rope_only = t.elapsed().as_secs_f64();

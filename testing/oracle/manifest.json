@@ -213,7 +213,7 @@
     {
       "path": "test/workitems-close.test.js",
       "hub": "rust",
-      "why": "its fake window keeps the chats and closes a finished item's chat itself (openChat, closeChat, the window's item.chatClosed), which v3's hub does not serve: v3 keeps the chats and closes them itself (crates/faustiand/src/projects/close.rs; no item.chatClosed op), and the app shares no hub connection with a work items part (plan/13); the Projects view's chat closed mark waits for 3ihw46; the v3 counterpart of each of its checks: crates/faustiand/tests/workitems_close.rs"
+      "why": "its fake window keeps the chats and closes a finished item's chat itself (openChat, closeChat, the window's item.chatClosed), which v3's hub does not serve: v3 keeps the chats and closes them itself (crates/faustiand/src/projects/close.rs; no item.chatClosed op), and the app shares no hub connection with a work items part (plan/13); the v3 counterpart of each of its checks: crates/faustiand/tests/workitems_close.rs"
     }
   ]
 }

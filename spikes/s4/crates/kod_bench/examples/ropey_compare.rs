@@ -103,7 +103,7 @@ fn child(imp: &str, mib: usize, measure: &str) {
             let t = Instant::now();
             for i in 0..OPS {
                 let at = rope.clip_offset(rng.below(rope.len() + 1), Bias::Left);
-                rope.replace(at..at, TYPED[i % TYPED.len()]);
+                rope.replace(at..at, TYPED[i % TYPED.len()]).unwrap();
             }
             per_op_line(t);
             black_box(&rope);

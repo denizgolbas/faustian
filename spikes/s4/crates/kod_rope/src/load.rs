@@ -7,6 +7,8 @@
 //! not the rope plus the whole file.
 
 use std::io::{self, Read};
+#[cfg(test)]
+use std::sync::Condvar;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
@@ -27,20 +29,24 @@ impl Rope {
     /// on the calling thread, overlapped with the workers.
     ///
     /// Errors: the reader's own errors; `InvalidData` if the bytes are not UTF-8 (the message gives
-    /// the offset of the first bad byte); `Interrupted` if `cancel` is set before the end.
+    /// the offset of the first bad byte); `Interrupted` if `cancel` is set before the end; `Other`
+    /// if a worker could not build its block (no rope is better than one with a hole in it).
     /// Line endings are kept as they are (the rope counts rows by `\n` only).
+    ///
+    /// A task that panics is not turned into an error: the panic goes on in the caller, once the
+    /// other tasks are done.
     pub fn from_reader_parallel(
         r: impl Read,
         threads: usize,
         cancel: &CancelFlag,
     ) -> io::Result<Self> {
-        Self::from_reader_parallel_with_block(r, threads, cancel, BLOCK)
+        Self::load_blocks(r, threads, cancel, BLOCK, Shared::default())
     }
 
-    /// [`Rope::from_reader_parallel`] with a chosen block size (`>= 4`). Tests use tiny blocks to
-    /// put many block seams into a short text.
-    #[doc(hidden)]
-    pub fn from_reader_parallel_with_block(
+    /// [`Rope::from_reader_parallel`] with a chosen block size (at least 4). Tests use tiny blocks
+    /// to put many block seams into a short text.
+    #[cfg(test)]
+    pub(crate) fn from_reader_parallel_with_block(
         r: impl Read,
         threads: usize,
         cancel: &CancelFlag,
@@ -56,7 +62,8 @@ impl Rope {
         block: usize,
         shared: Shared,
     ) -> io::Result<Self> {
-        assert!(block >= 4, "a block must hold a whole char");
+        // A block must hold a whole char.
+        let block = block.max(4);
         let read = if threads == 0 {
             let in_flight = rayon::current_num_threads() + 2;
             // The caller may be a worker of this pool: while it waits for a token it must run the
@@ -76,6 +83,7 @@ impl Rope {
         };
         // The scope has joined: every task is done.
         read?;
+        let failed = shared.failed.load(Ordering::Relaxed);
         if let Some(offset) = shared
             .bad_utf8
             .into_inner()
@@ -85,6 +93,12 @@ impl Rope {
                 io::ErrorKind::InvalidData,
                 format!("not UTF-8 at byte {offset}"),
             ));
+        }
+        // `failed` with no bad byte: a task's token was dropped while its thread was unwinding.
+        // That task may have finished and the scope returned normally, so a block may be
+        // missing; say so instead of handing back a rope with a hole in it (review of PR #134).
+        if failed {
+            return Err(io::Error::other("a block's task failed"));
         }
         if cancel.is_cancelled() {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
@@ -137,14 +151,21 @@ enum Wait {
     HelpPool,
 }
 
+/// Tests only: how many times a reader on a pool worker found nothing to run and waited for a
+/// token, and a signal for each time.
+#[cfg(test)]
+pub(crate) static IDLE_WAITS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
 /// Takes one token, waiting as `wait` says. A blocking `recv` on a pool worker would hold the very
 /// thread that has to run the tasks that give tokens back.
+///
+/// The reader holds a sender for as long as it takes tokens, so the channel is never closed here;
+/// if it were, there would be no token to wait for, and it returns.
 fn take_token(tokens: &mpsc::Receiver<()>, wait: Wait) {
     if let Wait::HelpPool = wait {
         loop {
             match tokens.try_recv() {
-                Ok(()) => return,
-                Err(mpsc::TryRecvError::Disconnected) => unreachable!("we hold a sender"),
+                Ok(()) | Err(mpsc::TryRecvError::Disconnected) => return,
                 Err(mpsc::TryRecvError::Empty) => {}
             }
             match rayon::yield_now() {
@@ -153,8 +174,14 @@ fn take_token(tokens: &mpsc::Receiver<()>, wait: Wait) {
                 // Nothing to run here: our tasks are on other workers. Wait a little for a token,
                 // then look for work again.
                 Some(rayon::Yield::Idle) => {
-                    if tokens.recv_timeout(Duration::from_millis(1)).is_ok() {
-                        return;
+                    #[cfg(test)]
+                    {
+                        *lock(&IDLE_WAITS.0) += 1;
+                        IDLE_WAITS.1.notify_all();
+                    }
+                    match tokens.recv_timeout(Duration::from_millis(1)) {
+                        Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
                 }
                 // Not a pool thread: nothing to help with.
@@ -162,7 +189,8 @@ fn take_token(tokens: &mpsc::Receiver<()>, wait: Wait) {
             }
         }
     }
-    tokens.recv().expect("we hold a sender");
+    // `Err` only when the channel is closed: nothing to wait for.
+    let _ = tokens.recv();
 }
 
 fn read_blocks<'scope>(
@@ -176,8 +204,9 @@ fn read_blocks<'scope>(
 ) -> io::Result<()> {
     // A token per block that may be in memory; a task gives its token back when it is done.
     let (give_back, tokens) = mpsc::channel::<()>();
+    // `tokens` lives until this function returns, so these sends cannot fail.
     for _ in 0..in_flight {
-        give_back.send(()).expect("receiver alive");
+        let _ = give_back.send(());
     }
     let mut carry: Vec<u8> = Vec::new();
     let mut offset = 0;
@@ -197,10 +226,9 @@ fn read_blocks<'scope>(
         } else {
             complete_prefix(&buf)
         };
-        carry.extend_from_slice(&buf[cut..]);
-        buf.truncate(cut);
+        carry = buf.split_off(cut);
         if buf.is_empty() {
-            give_back.send(()).expect("receiver alive");
+            let _ = give_back.send(());
         } else {
             let token = Token {
                 give_back: give_back.clone(),
@@ -273,8 +301,13 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// very end. Bytes that are not UTF-8 at all stay in, for the validator to report.
 fn complete_prefix(buf: &[u8]) -> usize {
     let len = buf.len();
-    for back in 1..=len.min(4) {
-        let b = buf[len - back];
+    for (back, &b) in buf
+        .iter()
+        .rev()
+        .take(4)
+        .enumerate()
+        .map(|(i, b)| (i + 1, b))
+    {
         // Continuation bytes are 0b10xx_xxxx; anything else starts a char (or is invalid).
         if (b as i8) >= -0x40 {
             let need = match b {
@@ -319,6 +352,47 @@ mod tests {
             );
             assert!(lock(&shared.trees).is_empty());
         }
+    }
+
+    /// `failed` set with no bad byte (a token dropped while its thread was unwinding, with the
+    /// scope still returning normally) is an error: the blocks after it may never have been
+    /// built, and a rope with a hole in it must not come back as `Ok` (review of PR #134).
+    #[test]
+    fn a_failure_with_no_bad_byte_is_an_error_not_a_short_rope() {
+        let shared = Shared::default();
+        shared.failed.store(true, Ordering::Relaxed);
+        let cancel = CancelFlag::default();
+        let got = Rope::load_blocks(&b"abcdefgh"[..], 1, &cancel, 4, shared);
+        let err = got.err().map(|e| (e.kind(), e.to_string()));
+        assert_eq!(
+            err,
+            Some((io::ErrorKind::Other, "a block's task failed".to_string()))
+        );
+    }
+
+    /// A reader on a pool worker with nothing to run (its tasks are elsewhere) waits for a token
+    /// and takes it when one comes back: the 1 ms wait of [`take_token`]. The token is sent only
+    /// once the reader has said it waits, so the test does not depend on timing.
+    #[test]
+    fn a_reader_on_an_idle_pool_worker_waits_for_a_token() {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap();
+        let (give_back, tokens) = mpsc::channel::<()>();
+        let before = *lock(&IDLE_WAITS.0);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let mut waits = lock(&IDLE_WAITS.0);
+                while *waits == before {
+                    waits = IDLE_WAITS.1.wait(waits).unwrap();
+                }
+                drop(waits);
+                give_back.send(()).unwrap();
+            });
+            pool.install(move || take_token(&tokens, Wait::HelpPool));
+        });
+        assert!(*lock(&IDLE_WAITS.0) > before);
     }
 
     /// A valid block that finishes after another block failed is still checked but not built.

@@ -150,6 +150,47 @@ fn check_rope(rope: &Rope, text: &str, probe: usize) {
     );
 }
 
+/// ED-M1-01: the rope takes any byte range without panicking. Reads do what [`Rope::clip_range`]
+/// says (checked against `str` here); `replace` refuses a range `str` would refuse and leaves the
+/// rope as it was, and edits a right one as `str` does.
+fn raw_range(input: &mut Input, rope: &mut Rope, twin: &mut String) {
+    // Bounds up to about twice the text's length, so past-the-end ranges are common.
+    let reach = 2 * twin.len() + 8;
+    let (a, b) = (input.u32() as usize % reach, input.u32() as usize % reach);
+    let clipped = rope.clip_range(a..b);
+    let (start, end) = (clipped.start, clipped.end);
+    assert!(start <= end && end <= twin.len());
+    assert!(twin.is_char_boundary(start) && twin.is_char_boundary(end));
+    if b <= a {
+        assert_eq!(start, end);
+    } else {
+        // Nothing of the asked range inside the text is left out.
+        assert!(start <= a.min(twin.len()) && end >= b.min(twin.len()));
+    }
+    let piece = &twin[start..end];
+    assert_eq!(rope.slice(a..b), rope.slice(clipped.clone()));
+    assert_eq!(rope.slice(a..b).to_string(), piece);
+    assert!(rope.chunks_in_range(a..b).eq_by_text(piece));
+    let byte_end = b.min(twin.len());
+    assert!(
+        rope.bytes_in_range(a..b)
+            .eq(twin.as_bytes()[a.min(byte_end)..byte_end].iter().copied())
+    );
+    let text = input.text(5);
+    let right = a <= b && b <= twin.len() && twin.is_char_boundary(a) && twin.is_char_boundary(b);
+    let before = rope.clone();
+    match rope.replace(a..b, &text) {
+        Ok(()) => {
+            assert!(right, "{a}..{b} of {} bytes was taken", twin.len());
+            twin.replace_range(a..b, &text);
+        }
+        Err(why) => {
+            assert!(!right, "{a}..{b} was refused: {why}");
+            assert_eq!(*rope, before);
+        }
+    }
+}
+
 trait EqByText {
     fn eq_by_text(self, text: &str) -> bool;
 }
@@ -392,7 +433,8 @@ pub fn run(data: &[u8]) {
             // The bare rope: replace, and rebuilding it from two slices.
             14 => {
                 for (range, text) in ranges(&mut input, &rope).into_iter().rev() {
-                    rope.replace(range.clone(), &text);
+                    rope.replace(range.clone(), &text)
+                        .expect("`ranges` gives ranges on char boundaries");
                     twin.replace_range(range, &text);
                 }
                 check_rope(&rope, &twin, input.number());
@@ -403,6 +445,8 @@ pub fn run(data: &[u8]) {
                 joined.append(rope.slice(at..rope.len()));
                 assert_eq!(joined, rope);
                 rope = joined;
+                // A range as a caller might get it wrong: past the end, reversed, inside a char.
+                raw_range(&mut input, &mut rope, &mut twin);
                 check_rope(&rope, &twin, input.number());
             }
         }
