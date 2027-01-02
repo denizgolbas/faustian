@@ -26,6 +26,13 @@
 // showed is kept for the tests (`faustianOwner.drawn()`: each card's states drawn, with whether
 // "Onayla" was on).
 //
+// The outside MCP clients' changes come on the same card (g19yb1, plan/19 §3c): the user's
+// terminal's `mcpClients.add | update | remove` (`faustian mcp clients`). The card says the
+// client's name and what it may do, with the grants named as in Settings (settings.js), and what a
+// removal does. A client's key (its token) is never on it: the hub makes it only once allowed and
+// writes it once to the terminal that asked; the card says so. The layer's line under its title
+// says what the open cards change: the MCP servers, the clients, or both.
+//
 // Its words are in the page's language (`<html lang>`). Everything is built with el() and
 // textContent.
 (() => {
@@ -44,8 +51,22 @@
           "mcpServers.set": "MCP sunucusunun kime verildiğini değiştirmek istiyor",
           "mcpServers.remove": "MCP sunucusunu kaldırmak istiyor",
           "chat.mcpSet": "Bir sohbete MCP sunucusu vermek ya da almak istiyor",
+          "mcpClients.add": "Bir MCP istemcisi bağlamak istiyor",
+          "mcpClients.update": "Bir MCP istemcisinin yapabileceklerini değiştirmek istiyor",
+          "mcpClients.remove": "Bir MCP istemcisini kaldırmak istiyor",
         },
         other: "MCP sunucularını değiştirmek istiyor",
+        subClients: "Bu pencerenin dışından gelen bir istek Faustian'a bağlanan MCP istemcilerini değiştirmek istiyor. Yalnız bu pencere cevaplar; ajanlar bu kartı görmez.",
+        subBoth: "Bu pencerenin dışından gelen istekler MCP sunucularını ve istemcilerini değiştirmek istiyor. Yalnız bu pencere cevaplar; ajanlar bu kartları görmez.",
+        client: "İstemci", mayDo: "Yapabilecekleri", mayDoNow: "Bundan sonra yapabilecekleri",
+        nothing: "hiçbir şey", key: "Anahtar",
+        keyNever: "Burada hiç gösterilmez. Onaylarsan yalnız isteyen terminale bir kez yazılır; Faustian yalnız özetini saklar.",
+        happens: "Ne olur", removeDoes: "Anahtarı bir daha hiçbir şey açmaz; açık bağlantısı hemen kesilir.",
+        grants: {
+          read: "Okuma", message: "Mesaj", autoChats: "Otomatik sohbetlere mesaj", start: "Ajan başlatma",
+          permissions: "İzinleri yanıtlama", jobs: "Görevler", jobsAdmin: "Görevleri değiştir",
+          mcpServers: "MCP sunucularını değiştirme",
+        },
         name: "Ad", how: "Nasıl ulaşılır", command: "Komut", address: "Adres", env: "Ortam değişkenleri",
         headers: "Başlıklar", namesOnly: (l) => `${l} (yalnız adı)`, where: "Nerede", everywhere: "Her yerde",
         inFolder: (f) => `${f} klasöründe`, server: "Sunucu", unsetEnv: "Kaldırılan değişkenler",
@@ -76,8 +97,22 @@
           "mcpServers.set": "Wants to change who gets an MCP server",
           "mcpServers.remove": "Wants to remove an MCP server",
           "chat.mcpSet": "Wants to give a chat an MCP server or take it away",
+          "mcpClients.add": "Wants to connect an MCP client",
+          "mcpClients.update": "Wants to change what an MCP client may do",
+          "mcpClients.remove": "Wants to remove an MCP client",
         },
         other: "Wants to change the MCP servers",
+        subClients: "A request from outside this window wants to change the MCP clients connected to Faustian. Only this window answers; agents never see this card.",
+        subBoth: "Requests from outside this window want to change the MCP servers and clients. Only this window answers; agents never see these cards.",
+        client: "Client", mayDo: "May do", mayDoNow: "From now on it may do",
+        nothing: "nothing", key: "Key",
+        keyNever: "Never shown here. If you approve, it is written once to the terminal that asked; Faustian keeps only its hash.",
+        happens: "What happens", removeDoes: "Its key opens nothing from then on; its open connection is cut at once.",
+        grants: {
+          read: "Read", message: "Message", autoChats: "Message automatic chats", start: "Start agents",
+          permissions: "Answer permissions", jobs: "Jobs", jobsAdmin: "Change jobs",
+          mcpServers: "Change MCP servers",
+        },
         name: "Name", how: "How it is reached", command: "Command", address: "Address", env: "Environment variables",
         headers: "Headers", namesOnly: (l) => `${l} (names only)`, where: "Where", everywhere: "Everywhere",
         inFolder: (f) => `In ${f}`, server: "Server", unsetEnv: "Variables removed",
@@ -130,6 +165,12 @@
     return s % 60 === 0 ? W.minutes(s / 60) : W.seconds(s);
   };
   const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  const clientOp = (c) => typeof c.op === "string" && c.op.startsWith("mcpClients.");
+  /** The grants a client has on (the hub's `{grant: true|false}`), named as in Settings. */
+  const grantNames = (g) => {
+    const on = g && typeof g === "object" ? Object.keys(W.grants).filter((k) => g[k] === true) : [];
+    return on.map((k) => W.grants[k]).join(", ") || W.nothing;
+  };
 
   /** The card's `what` as rows of [label, value, mono]: the hub's masked view, never a value. */
   function rows(c) {
@@ -164,6 +205,17 @@
       out.push([W.chat, String(w.nickname || w.chat || ""), false]);
       if (server) out.push([W.server, server, true]);
       if (typeof w.on === "boolean") out.push([W.what, w.on ? W.give : W.take, false]);
+    } else if (c.op === "mcpClients.add") {
+      // Its name and grants; its key is never in `what`, and the card says where it goes.
+      if (w.name != null) out.push([W.name, String(w.name), false]);
+      out.push([W.mayDo, grantNames(w.grants), false]);
+      out.push([W.key, W.keyNever, false]);
+    } else if (c.op === "mcpClients.update") {
+      out.push([W.client, String(w.name || w.client || ""), false]);
+      out.push([W.mayDoNow, grantNames(w.grants), false]);
+    } else if (c.op === "mcpClients.remove") {
+      out.push([W.client, String(w.name || w.client || ""), false]);
+      out.push([W.happens, W.removeDoes, false]);
     }
     return out;
   }
@@ -283,7 +335,10 @@
     const words = el("div", "fa-owner-words");
     const h = el("h2", null, n > 1 ? W.titleN(n) : W.title);
     h.id = "fa-owner-h";
-    const p = el("p", null, left ? W.sub : W.none);
+    const waiting = cards.filter(open);
+    const clients = waiting.filter(clientOp).length;
+    const sub = clients === 0 ? W.sub : clients === waiting.length ? W.subClients : W.subBoth;
+    const p = el("p", null, left ? sub : W.none);
     p.id = "fa-owner-p";
     words.append(h, p);
     head.append(el("span", "fa-oc-ic"), words);
