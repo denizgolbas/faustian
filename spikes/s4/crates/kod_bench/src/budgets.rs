@@ -159,8 +159,9 @@ pub fn typing(lines: usize) -> Probe {
         BufferId(1),
         Rope::from_str(&code_lines(lines)),
         Author::Replay,
-    );
-    let user = buffer.intern_author(Author::User);
+    )
+    .unwrap();
+    let user = buffer.intern_author(Author::User).unwrap();
     let row = (lines / 2) as u32;
     let at = buffer
         .rope()
@@ -243,8 +244,9 @@ pub fn hunk_bookkeeping() -> Probe {
         BufferId(1),
         Rope::from_str(&code_lines(lines)),
         Author::Replay,
-    );
-    let user = buffer.intern_author(Author::User);
+    )
+    .unwrap();
+    let user = buffer.intern_author(Author::User).unwrap();
     let spacing = lines / BIG_HUNKS;
     let hunks: Vec<(Anchor, Anchor)> = (0..BIG_HUNKS)
         .map(|k| {
@@ -268,7 +270,7 @@ pub fn hunk_bookkeeping() -> Probe {
                 .clip_offset(rng.below(buffer.len()), Bias::Left);
         }
         let text = TYPED[i % TYPED.len()];
-        buffer.edit(user, [(at..at, text)]);
+        buffer.edit(user, [(at..at, text)]).unwrap();
         at += text.len();
         let t = Instant::now();
         // The first hunk whose end is at or after the cursor.
@@ -363,10 +365,12 @@ pub fn review_all(texts: &[(String, String)]) -> Probe {
 /// incremental re-diff: the upper bound of plan/04-deep §5.3's path).
 pub fn acp_edit_to_hunk() -> Probe {
     let (head, _) = big_diff_inputs();
-    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(&head), Author::Replay);
-    let agent = buffer.intern_author(Author::Cli {
-        client: "acp-agent".into(),
-    });
+    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(&head), Author::Replay).unwrap();
+    let agent = buffer
+        .intern_author(Author::Cli {
+            client: "acp-agent".into(),
+        })
+        .unwrap();
     let mut rng = Rng(0x0BAD_C0DE_1234_5678);
     let replacement: String = (0..20).map(|j| format!("  agentLine({j});\n")).collect();
     let mut hunks = 0;
@@ -377,7 +381,7 @@ pub fn acp_edit_to_hunk() -> Probe {
             let range: Range<usize> = buffer.rope().point_to_offset(Point::new(row, 0))
                 ..buffer.rope().point_to_offset(Point::new(row + 20, 0));
             let t = Instant::now();
-            buffer.edit(agent, [(range, replacement.as_str())]);
+            buffer.edit(agent, [(range, replacement.as_str())]).unwrap();
             let now = buffer.rope().to_string();
             hunks = black_box(kod_diff::diff_texts(&head, &now)).len();
             ms(t)

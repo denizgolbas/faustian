@@ -88,7 +88,7 @@ fn replay_equals_the_disk_text() {
         if transactions.last() != Some(&id) {
             transactions.push(id);
         }
-        let author = buffer.author(buffer.author_of(hunk.op).unwrap());
+        let author = buffer.author(buffer.author_of(hunk.op).unwrap()).unwrap();
         let kod_text::Author::Agent(agent) = author else {
             panic!("a hunk's author is its agent, not {author:?}");
         };

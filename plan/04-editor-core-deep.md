@@ -218,16 +218,16 @@ pub struct Buffer { /* fragments: SumTree<Fragment>, insertions, undo map, histo
 #[derive(Clone)] pub struct BufferSnapshot { /* Arc'd trees + version */ }
 
 impl Buffer {
-    pub fn new(id: BufferId, base: Rope, base_author: Author) -> Self;
+    pub fn new(id: BufferId, base: Rope, base_author: Author) -> Result<Self, EditError>; // base >= 4 GiB
     pub fn id(&self) -> BufferId;
     pub fn snapshot(&self) -> BufferSnapshot;                // O(1)
     pub fn version(&self) -> &Version;
 
     // ---- editing (main thread)
-    pub fn start_transaction(&mut self, author: Author, cause: Cause) -> TransactionId;
+    pub fn start_transaction(&mut self, author: Author, cause: Cause) -> Result<TransactionId, EditError>;
     /// Returns None if the transaction made no edits (it is then dropped).
     pub fn end_transaction(&mut self) -> Option<TransactionId>;
-    pub fn edit<I, S, T>(&mut self, edits: I) -> Patch
+    pub fn edit<I, S, T>(&mut self, edits: I) -> Result<Patch, EditError>
         where I: IntoIterator<Item = (std::ops::Range<S>, T)>, S: ToOffset, T: Into<Arc<str>>;
     /// Edits expressed against an OLDER snapshot (disk reload, agent write, replay).
     /// Ranges are converted to anchors in `base`, then applied now. See §3.3.
@@ -272,7 +272,7 @@ impl BufferSnapshot {
     pub fn deleted_text_between(&self, a: Anchor, b: Anchor, by: &[OpId]) -> String;
     pub fn edits_since(&self, v: &Version) -> impl Iterator<Item = Edit<usize>> + '_;
     pub fn ops_in_range(&self, r: std::ops::Range<Anchor>) -> impl Iterator<Item = (OpId, AuthorId)> + '_;
-    pub fn author(&self, id: AuthorId) -> &Author;
+    pub fn author(&self, id: AuthorId) -> Option<&Author>;
     pub fn has_edits_since(&self, v: &Version) -> bool;
 }
 
@@ -299,6 +299,13 @@ pub enum RejectMode {
 #[derive(Debug)] pub struct UndoReport { pub undone: Vec<OpId>, pub cascaded: Vec<OpId>, pub patch: Patch }
 #[derive(Debug)] pub struct UndoConflict { pub dependants: Vec<(OpId, AuthorId)> }
 ```
+
+No `kod_text` call panics on its input (5kg8u5), in the same way as `kod_rope`:
+- **Edits refuse.** `edit` checks every range before it changes anything. A range that is reversed, goes past the end, has a bound inside a char or starts before the previous one ends, a `Point` past its row or the text, a `PointUtf16` inside a surrogate pair, an anchor of another buffer, an unknown author or another author's open transaction is an `EditError`. The buffer, its log and its clock stay as they were. Nothing is clipped, so a wrong range from an agent or a language server never lands elsewhere in the text. `start_transaction`, `intern_author` (65,536 authors at most) and `new` (base under 4 GiB) refuse the same way. `undo_ops` and `apply_at` return their own errors, and `undo`/`redo` give `None` while a transaction is open.
+- **Reads clip.** `resolve`, `resolve_many`, `full_offset` and `cmp_anchors` read an anchor the buffer has no text for as offset 0. `try_resolve` says `None` for it.
+- **Inner checks do not panic either.** If the trees and ropes ever disagree (a bug), the operation is dropped and the error is `Inconsistent`. The work is done on copies, so nothing changes.
+
+Outside its tests and the fuzz harness, the crate denies `unwrap`, `expect`, `panic!`, `unreachable!` and indexing that may panic (clippy), and `missing_docs`. `check_invariants` is for tests and panics on purpose.
 
 How it works (design, written from Zed's public blog posts on ropes and CRDTs, not from its code):
 - The buffer is a `SumTree<Fragment>`. Each fragment is a piece of one insertion: `{insertion: OpId, offset range, author, deletions: SmallVec<OpId>, visible: bool}`. Deleted text stays as a hidden fragment (a tombstone).

@@ -16,9 +16,11 @@ use std::ops::Range;
 
 use proptest::prelude::*;
 
+use kod_rope::RangeError;
+
 use crate::{
     AgentRef, Anchor, ApplyError, Author, AuthorId, Bias, Buffer, BufferId, BufferSnapshot, ChatId,
-    FullOffset, OpId, Operation, Point, ReplicaId, Rope, Span,
+    EditError, FullOffset, OpId, Operation, Point, PointUtf16, ReplicaId, Rope, Span,
 };
 
 /// Cases per proptest. `PROPTEST_CASES` sets the count outright (quick local runs);
@@ -476,10 +478,10 @@ struct History {
 
 impl History {
     fn new(base: &str, check_every: usize) -> Self {
-        let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay);
+        let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay).unwrap();
         let authors = test_authors()
             .into_iter()
-            .map(|author| buffer.intern_author(author))
+            .map(|author| buffer.intern_author(author).unwrap())
             .collect();
         let history = History {
             model: Model::new(base, AuthorId(0)),
@@ -498,7 +500,8 @@ impl History {
         let before = self.buffer.version();
         let applied = self
             .buffer
-            .edit(author, edits.iter().map(|(r, t)| (r.clone(), t.as_str())));
+            .edit(author, edits.iter().map(|(r, t)| (r.clone(), t.as_str())))
+            .unwrap();
         let real: Vec<&(Range<usize>, String)> = edits
             .iter()
             .filter(|(r, t)| !r.is_empty() || !t.is_empty())
@@ -607,9 +610,10 @@ impl History {
             ReplicaId(7),
             Rope::from_str(base),
             Author::Replay,
-        );
+        )
+        .unwrap();
         for author in test_authors() {
-            replica.intern_author(author);
+            replica.intern_author(author).unwrap();
         }
         for operation in self.buffer.operations() {
             let applied = replica.apply(operation).expect("the log replays in order");
@@ -634,7 +638,7 @@ impl History {
             assert_eq!(replica.text(), self.buffer.text());
             // The replica's own next operation is newer than everything it replayed.
             let last = self.buffer.version().last_op();
-            let own = replica.edit(AuthorId(1), [(0..0, "z")]).unwrap();
+            let own = replica.edit(AuthorId(1), [(0..0, "z")]).unwrap().unwrap();
             assert!(own.id > last);
             assert_eq!(own.id.replica, ReplicaId(7));
             assert_eq!(own.id.lamport, last.lamport + 1);
@@ -720,9 +724,9 @@ proptest! {
 // ---------------------------------------------------------------------------------------------
 
 fn buffer(text: &str) -> (Buffer, AuthorId, AuthorId) {
-    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(text), Author::Replay);
-    let user = buffer.intern_author(Author::User);
-    let agent = buffer.intern_author(test_authors()[1].clone());
+    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(text), Author::Replay).unwrap();
+    let user = buffer.intern_author(Author::User).unwrap();
+    let agent = buffer.intern_author(test_authors()[1].clone()).unwrap();
     (buffer, user, agent)
 }
 
@@ -731,14 +735,14 @@ fn bias_decides_which_side_of_typed_text_an_anchor_ends_on() {
     let (mut buffer, user, _) = buffer("abcd");
     let left = buffer.anchor_before(2);
     let right = buffer.anchor_after(2);
-    buffer.edit(user, [(2..2, "XY")]).unwrap();
+    buffer.edit(user, [(2..2, "XY")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "abXYcd");
     assert_eq!(buffer.resolve(&left), 2, "Left stays with 'b'");
     assert_eq!(buffer.resolve(&right), 4, "Right stays with 'c'");
     // Edits elsewhere move both.
-    buffer.edit(user, [(0..0, "__")]).unwrap();
+    buffer.edit(user, [(0..0, "__")]).unwrap().unwrap();
     assert_eq!((buffer.resolve(&left), buffer.resolve(&right)), (4, 6));
-    buffer.edit(user, [(0..3, "")]).unwrap();
+    buffer.edit(user, [(0..3, "")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "bXYcd");
     assert_eq!((buffer.resolve(&left), buffer.resolve(&right)), (1, 3));
 }
@@ -749,13 +753,13 @@ fn an_anchor_on_deleted_text_stays_where_the_text_was() {
     let before_two = buffer.anchor_after(4);
     let after_two = buffer.anchor_before(7);
     let inside = buffer.anchor_after(5);
-    buffer.edit(user, [(4..8, "")]).unwrap();
+    buffer.edit(user, [(4..8, "")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "one three");
     for anchor in [&before_two, &after_two, &inside] {
         assert_eq!(buffer.resolve(anchor), 4);
     }
     // Text typed at that very spot goes before the deleted text, so those anchors follow it.
-    buffer.edit(user, [(4..4, "2 ")]).unwrap();
+    buffer.edit(user, [(4..4, "2 ")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "one 2 three");
     assert_eq!(buffer.full_text(), "one 2 two three");
     for anchor in [&before_two, &after_two, &inside] {
@@ -767,12 +771,15 @@ fn an_anchor_on_deleted_text_stays_where_the_text_was() {
 #[test]
 fn a_replacement_sits_right_after_what_it_replaced() {
     let (mut buffer, user, agent) = buffer("x foo y");
-    buffer.edit(agent, [(2..5, "bar")]).unwrap();
+    buffer.edit(agent, [(2..5, "bar")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "x bar y");
     assert_eq!(buffer.full_text(), "x foobar y");
     // The user types on both sides of the agent's word; in the full text their text stays on
     // the outside of both the old and the new word.
-    buffer.edit(user, [(2..2, "<"), (5..5, ">")]).unwrap();
+    buffer
+        .edit(user, [(2..2, "<"), (5..5, ">")])
+        .unwrap()
+        .unwrap();
     assert_eq!(buffer.text(), "x <bar> y");
     assert_eq!(buffer.full_text(), "x <foobar> y");
 }
@@ -784,17 +791,18 @@ fn min_and_max_are_the_ends_of_the_text_whatever_happens() {
     assert_eq!(buffer.anchor_after(3), Anchor::MAX);
     buffer
         .edit(user, [(0..0, "start "), (3..3, " end")])
+        .unwrap()
         .unwrap();
     assert_eq!(buffer.text(), "start mid end");
     assert_eq!(buffer.resolve(&Anchor::MIN), 0);
     assert_eq!(buffer.resolve(&Anchor::MAX), 13);
-    buffer.edit(user, [(0..13, "")]).unwrap();
+    buffer.edit(user, [(0..13, "")]).unwrap().unwrap();
     assert_eq!(
         (buffer.resolve(&Anchor::MIN), buffer.resolve(&Anchor::MAX)),
         (0, 0)
     );
 
-    let empty = Buffer::new(BufferId(9), Rope::new(), Author::User);
+    let empty = Buffer::new(BufferId(9), Rope::new(), Author::User).unwrap();
     assert_eq!(empty.anchor_before(0), Anchor::MIN);
     assert_eq!(empty.anchor_after(0), Anchor::MAX);
     assert_eq!(empty.resolve_many([&Anchor::MAX, &Anchor::MIN]), vec![0, 0]);
@@ -808,6 +816,7 @@ fn many_ranges_are_one_operation_with_one_id() {
     // Three cursors type the same char.
     let applied = buffer
         .edit(user, [(1..1, "!"), (4..4, "!"), (7..7, "!")])
+        .unwrap()
         .unwrap();
     assert_eq!(buffer.text(), "a!1 b!2 c!3");
     assert_eq!(buffer.operations().len(), before + 1);
@@ -850,8 +859,8 @@ fn many_ranges_are_one_operation_with_one_id() {
 #[test]
 fn every_byte_knows_its_author() {
     let (mut buffer, user, agent) = buffer("fn main() {}\n");
-    buffer.edit(agent, [(11..11, " run(); ")]).unwrap();
-    buffer.edit(user, [(16..16, "1")]).unwrap();
+    buffer.edit(agent, [(11..11, " run(); ")]).unwrap().unwrap();
+    buffer.edit(user, [(16..16, "1")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "fn main() { run(1); }\n");
     let who: Vec<(String, AuthorId)> = buffer
         .spans_in_range(0..buffer.len())
@@ -867,7 +876,7 @@ fn every_byte_knows_its_author() {
             ("}\n".to_string(), AuthorId(0)),
         ]
     );
-    assert_eq!(buffer.author(agent), &test_authors()[1]);
+    assert_eq!(buffer.author(agent), Some(&test_authors()[1]));
     assert_eq!(buffer.author_at(16).map(|(_, a)| a), Some(user));
     assert_eq!(buffer.author_at(0), Some((OpId::BASE, AuthorId(0))));
     assert_eq!(buffer.author_at(buffer.len()), None);
@@ -890,9 +899,9 @@ fn positions_can_be_points_and_anchors_and_mid_char_offsets_are_clipped() {
 
     let start = buffer.anchor_after(Point::new(1, 0));
     let end = buffer.anchor_before(Point::new(1, 6));
-    buffer.edit(user, [(0..0, "top\n")]).unwrap();
+    buffer.edit(user, [(0..0, "top\n")]).unwrap().unwrap();
     // The anchors now name row 2; replace that whole row through them.
-    buffer.edit(user, [(start..end, "row")]).unwrap();
+    buffer.edit(user, [(start..end, "row")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "top\nab\nrow\n");
     // Both anchors were tied to replaced chars, so they are where the old row was: before "row".
     assert_eq!(
@@ -910,7 +919,7 @@ fn anchors_at_the_very_ends_of_an_insertion_resolve_to_its_edges() {
     // `anchor_at` never makes these (it ties them to the neighbouring text instead), but an
     // anchor is plain data, so they must still mean something sensible.
     let (mut buffer, user, _) = buffer("base");
-    let typed = buffer.edit(user, [(2..2, "XY")]).unwrap().id;
+    let typed = buffer.edit(user, [(2..2, "XY")]).unwrap().unwrap().id;
     assert_eq!(buffer.text(), "baXYse");
     let at = |insertion, offset, bias| Anchor {
         insertion,
@@ -956,7 +965,10 @@ fn anchors_at_the_very_ends_of_an_insertion_resolve_to_its_edges() {
         assert_eq!(buffer.try_resolve(&anchor), None, "{anchor:?}");
     }
     // The same holds when text was typed in front of the base text and its start was deleted.
-    buffer.edit(user, [(0..0, ">"), (0..1, "")]).unwrap();
+    buffer
+        .edit(user, [(0..0, ">"), (0..1, "")])
+        .unwrap()
+        .unwrap();
     assert_eq!(buffer.text(), ">aXYse");
     assert_eq!(buffer.resolve(&at(OpId::BASE, 0, Bias::Left)), 1);
     assert_eq!(buffer.resolve(&at(OpId::BASE, 1, Bias::Left)), 1);
@@ -969,8 +981,8 @@ fn anchors_keep_their_order_even_inside_deleted_text() {
     let anchors: Vec<Anchor> = (0..=10)
         .flat_map(|at| [buffer.anchor_before(at), buffer.anchor_after(at)])
         .collect();
-    buffer.edit(user, [(2..8, "")]).unwrap();
-    buffer.edit(user, [(2..2, "new")]).unwrap();
+    buffer.edit(user, [(2..8, "")]).unwrap().unwrap();
+    buffer.edit(user, [(2..2, "new")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "01new89");
     // Thirteen of them now resolve to the same offset (twelve tied to the six deleted chars, one
     // before the '8'), yet each still has its own place.
@@ -996,7 +1008,7 @@ fn one_walk_tolerates_neighbours_listed_the_wrong_way_round() {
     // 40 chars typed one by one: every char is its own fragment.
     let (mut buffer, user, _) = buffer("");
     for at in 0..40 {
-        buffer.edit(user, [(at..at, "x")]).unwrap();
+        buffer.edit(user, [(at..at, "x")]).unwrap().unwrap();
     }
     // An empty selection at every boundary, written as (start, end) = (tied to the char after,
     // tied to the char before). Both resolve to the same offset, but they name their fragments
@@ -1020,7 +1032,7 @@ fn a_snapshot_does_not_see_later_edits() {
     let (mut buffer, user, _) = buffer("hello");
     let anchor = buffer.anchor_after(4);
     let snapshot = buffer.snapshot();
-    buffer.edit(user, [(0..0, "oh, ")]).unwrap();
+    buffer.edit(user, [(0..0, "oh, ")]).unwrap().unwrap();
     assert_eq!(snapshot.text(), "hello");
     assert_eq!(snapshot.resolve(&anchor), 4);
     assert_eq!(buffer.resolve(&anchor), 8);
@@ -1037,10 +1049,11 @@ fn large_deletions_keep_the_deleted_text_in_order() {
     let line = "0123456789abcdef\n";
     let text = line.repeat(400);
     let (mut buffer, user, _) = buffer(&text);
-    buffer.edit(user, [(17..34, "")]).unwrap();
-    buffer.edit(user, [(0..3_000, "")]).unwrap();
+    buffer.edit(user, [(17..34, "")]).unwrap().unwrap();
+    buffer.edit(user, [(0..3_000, "")]).unwrap().unwrap();
     buffer
         .edit(user, [(100..100, "!"), (200..3_600, "")])
+        .unwrap()
         .unwrap();
     buffer.check_invariants();
     assert_eq!(buffer.full_text().replace('!', ""), text);
@@ -1050,8 +1063,8 @@ fn large_deletions_keep_the_deleted_text_in_order() {
 #[test]
 fn apply_refuses_what_is_not_the_next_operation() {
     let (mut source, user, _) = buffer("abc");
-    source.edit(user, [(1..1, "X")]).unwrap();
-    source.edit(user, [(0..1, "")]).unwrap();
+    source.edit(user, [(1..1, "X")]).unwrap().unwrap();
+    source.edit(user, [(0..1, "")]).unwrap().unwrap();
     let ops = source.operations().to_vec();
 
     let (mut target, ..) = buffer("abc");
@@ -1115,34 +1128,302 @@ fn apply_refuses_what_is_not_the_next_operation() {
 fn an_edit_that_changes_nothing_is_not_an_operation() {
     let (mut buffer, user, _) = buffer("abc");
     let version = buffer.version();
-    assert_eq!(buffer.edit(user, [(1..1, "")]), None);
-    assert_eq!(buffer.edit(user, Vec::<(Range<usize>, &str)>::new()), None);
+    assert_eq!(buffer.edit(user, [(1..1, "")]).unwrap(), None);
+    assert_eq!(
+        buffer
+            .edit(user, Vec::<(Range<usize>, &str)>::new())
+            .unwrap(),
+        None
+    );
     assert_eq!(buffer.version(), version);
     assert!(buffer.operations().is_empty());
 }
 
+/// Everything about a buffer an edit can change, to show that a refused edit changed nothing.
+fn state(
+    buffer: &Buffer,
+) -> (
+    String,
+    String,
+    crate::Version,
+    usize,
+    u32,
+    Vec<crate::FragmentInfo>,
+) {
+    (
+        buffer.text(),
+        buffer.full_text(),
+        buffer.version(),
+        buffer.operations().len(),
+        buffer.clock().now(),
+        buffer.fragments_for_test(),
+    )
+}
+
+/// 5kg8u5: an edit with a wrong range comes back as an error and leaves the buffer as it was.
+/// The old code clipped `10..12` and `2..10` to the end (and wrote there) and panicked on `10..2`.
 #[test]
-#[should_panic(expected = "sorted")]
-fn overlapping_ranges_panic() {
+#[allow(
+    clippy::reversed_empty_ranges,
+    reason = "reversed ranges are what is tested"
+)]
+fn a_range_past_the_end_is_refused_not_clipped() {
+    let cases = [
+        (
+            10..12,
+            EditError::BadRange {
+                index: 0,
+                error: RangeError::PastEnd { end: 12, len: 3 },
+            },
+        ),
+        (
+            2..10,
+            EditError::BadRange {
+                index: 0,
+                error: RangeError::PastEnd { end: 10, len: 3 },
+            },
+        ),
+        (
+            10..2,
+            EditError::BadRange {
+                index: 0,
+                error: RangeError::Reversed { start: 10, end: 2 },
+            },
+        ),
+        (
+            3..4,
+            EditError::BadRange {
+                index: 0,
+                error: RangeError::PastEnd { end: 4, len: 3 },
+            },
+        ),
+        (
+            2..1,
+            EditError::BadRange {
+                index: 0,
+                error: RangeError::Reversed { start: 2, end: 1 },
+            },
+        ),
+    ];
+    for (range, error) in cases {
+        let (mut buffer, user, _) = buffer("abc");
+        buffer.edit(user, [(0..1, "A")]).unwrap().unwrap();
+        let before = state(&buffer);
+        assert_eq!(
+            buffer.edit(user, [(range.clone(), "x")]),
+            Err(error),
+            "{range:?}"
+        );
+        assert_eq!(state(&buffer), before, "{range:?} changed the buffer");
+        // The buffer still takes a right edit, with the next id.
+        let next = buffer.edit(user, [(3..3, "!")]).unwrap().unwrap();
+        assert_eq!(next.id.lamport, before.4 + 1);
+        assert_eq!(buffer.text(), "Abc!");
+    }
+}
+
+#[test]
+fn overlapping_or_unsorted_ranges_are_refused() {
     let (mut buffer, user, _) = buffer("abcdef");
-    buffer.edit(user, [(2..4, "x"), (3..5, "y")]);
+    let before = state(&buffer);
+    assert_eq!(
+        buffer.edit(user, [(2..4, "x"), (3..5, "y")]),
+        Err(EditError::Unsorted { index: 1 })
+    );
+    assert_eq!(
+        buffer.edit(user, [(0..0, "x"), (4..5, "y"), (1..2, "z")]),
+        Err(EditError::Unsorted { index: 2 })
+    );
+    // A bad range after good ones: none of them is applied.
+    assert_eq!(
+        buffer.edit(user, [(0..1, "x"), (2..3, "y"), (5..9, "z")]),
+        Err(EditError::BadRange {
+            index: 2,
+            error: RangeError::PastEnd { end: 9, len: 6 },
+        })
+    );
+    assert_eq!(state(&buffer), before);
 }
 
 #[test]
-#[should_panic(expected = "char boundaries")]
-fn a_range_inside_a_char_panics() {
+fn a_range_inside_a_char_is_refused() {
     let (mut buffer, user, _) = buffer("é");
-    buffer.edit(user, [(1..2, "")]);
+    let before = state(&buffer);
+    assert_eq!(
+        buffer.edit(user, [(1..2, "")]),
+        Err(EditError::BadRange {
+            index: 0,
+            error: RangeError::InsideChar { offset: 1 },
+        })
+    );
+    // A `Point` column inside the char is refused the same way.
+    assert_eq!(
+        buffer.edit(user, [(Point::new(0, 1)..Point::new(0, 2), "")]),
+        Err(EditError::BadRange {
+            index: 0,
+            error: RangeError::InsideChar { offset: 1 },
+        })
+    );
+    assert_eq!(state(&buffer), before);
+}
+
+/// A language server's positions are points; one the text does not have is refused, not moved.
+#[test]
+fn a_point_the_text_does_not_have_is_refused() {
+    let (mut buffer, user, _) = buffer("ab\n😀c");
+    let before = state(&buffer);
+    let no_such = |index| Err(EditError::NoSuchPosition { index });
+    // Past the end of a row, past the last row.
+    assert_eq!(
+        buffer.edit(user, [(Point::new(0, 3)..Point::new(0, 3), "x")]),
+        no_such(0)
+    );
+    assert_eq!(
+        buffer.edit(user, [(Point::new(2, 0)..Point::new(2, 0), "x")]),
+        no_such(0)
+    );
+    assert_eq!(
+        buffer.edit(
+            user,
+            [
+                (Point::new(0, 0)..Point::new(0, 1), "x"),
+                (Point::new(1, 9)..Point::new(1, 9), "y")
+            ]
+        ),
+        no_such(1)
+    );
+    // UTF-16: inside the surrogate pair, past the row's end.
+    assert_eq!(
+        buffer.edit(user, [(PointUtf16::new(1, 1)..PointUtf16::new(1, 1), "x")]),
+        no_such(0)
+    );
+    assert_eq!(
+        buffer.edit(user, [(PointUtf16::new(1, 4)..PointUtf16::new(1, 4), "x")]),
+        no_such(0)
+    );
+    assert_eq!(state(&buffer), before);
+    // The ends of rows are positions.
+    buffer
+        .edit(
+            user,
+            [
+                (Point::new(0, 2)..Point::new(0, 2), "!"),
+                (Point::new(1, 5)..Point::new(1, 5), "?"),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+    buffer
+        .edit(user, [(PointUtf16::new(1, 2)..PointUtf16::new(1, 3), "C")])
+        .unwrap()
+        .unwrap();
+    assert_eq!(buffer.text(), "ab!\n😀C?");
 }
 
 #[test]
-#[should_panic(expected = "does not belong")]
-fn resolving_a_foreign_anchor_panics() {
+fn an_unknown_author_is_refused() {
+    let (mut buffer, _, _) = buffer("abc");
+    let before = state(&buffer);
+    let stranger = AuthorId(40);
+    assert_eq!(
+        buffer.edit(stranger, [(0..0, "x")]),
+        Err(EditError::UnknownAuthor { author: stranger })
+    );
+    assert_eq!(
+        buffer.start_transaction(stranger, crate::Cause::Typing),
+        Err(EditError::UnknownAuthor { author: stranger })
+    );
+    assert!(!buffer.in_transaction());
+    assert_eq!(buffer.author(stranger), None);
+    assert_eq!(state(&buffer), before);
+}
+
+/// An anchor of another buffer: reads clip it to the start of the text, an edit refuses it.
+#[test]
+fn a_foreign_anchor_reads_as_the_start_and_is_refused_by_an_edit() {
     let (mut one, user, _) = buffer("abc");
-    one.edit(user, [(1..1, "X")]).unwrap();
+    one.edit(user, [(1..1, "X")]).unwrap().unwrap();
     let anchor = one.anchor_before(2);
-    let (other, ..) = buffer("abc");
-    other.resolve(&anchor);
+    let (mut other, user, _) = buffer("abc");
+    assert_eq!(other.try_resolve(&anchor), None);
+    assert_eq!(other.resolve(&anchor), 0);
+    assert_eq!(other.full_offset(&anchor), FullOffset(0));
+    assert_eq!(other.resolve_many([&anchor, &Anchor::MAX]), vec![0, 3]);
+    let before = state(&other);
+    assert_eq!(
+        other.edit(
+            user,
+            [(Anchor::MIN..Anchor::MIN, "x"), (anchor..Anchor::MAX, "y")]
+        ),
+        Err(EditError::NoSuchPosition { index: 1 })
+    );
+    assert_eq!(state(&other), before);
+}
+
+/// What `str::replace_range` would take, range by range in order: each range in order, inside
+/// the text, on char boundaries, and not before the end of the one before it.
+fn str_takes(text: &str, edits: &[(Range<usize>, String)]) -> bool {
+    let mut floor = 0;
+    edits.iter().all(|(range, _)| {
+        let ok = floor <= range.start
+            && range.start <= range.end
+            && range.end <= text.len()
+            && text.is_char_boundary(range.start)
+            && text.is_char_boundary(range.end);
+        floor = range.end;
+        ok
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: cases(512),
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    })]
+
+    /// 5kg8u5: any list of byte ranges, right or wrong, never panics. A list `str` would take is
+    /// applied as `str` applies it; any other list is an error and changes nothing at all: text,
+    /// tombstones, version, log, clock, fragments.
+    #[test]
+    fn any_ranges_either_apply_like_str_or_change_nothing(
+        base in "[ab\n\u{e9}\u{20ac}\u{1f600}]{0,12}",
+        history in proptest::collection::vec((0usize..40, 0usize..6), 0..4),
+        raw in proptest::collection::vec((0usize..64, 0usize..64, "[xy\u{e9}]{0,3}"), 0..5),
+    ) {
+        let (mut buffer, user, agent) = buffer(&base);
+        // A little history first, so there are tombstones and several insertions.
+        for (at, len) in history {
+            let text = buffer.text();
+            let start = buffer.rope().clip_offset(at % (text.len() + 1), Bias::Left);
+            let end = buffer.rope().clip_offset((start + len).min(text.len()), Bias::Right);
+            buffer.edit(agent, [(start..end, "k")]).unwrap();
+        }
+        let text = buffer.text();
+        // Bounds reach past the end of the text.
+        let reach = text.len() + 8;
+        let edits: Vec<(Range<usize>, String)> = raw
+            .into_iter()
+            .map(|(a, b, t)| (a % reach..b % reach, t))
+            .collect();
+        let before = state(&buffer);
+        let result = buffer.edit(user, edits.iter().map(|(r, t)| (r.clone(), t.as_str())));
+        if str_takes(&text, &edits) {
+            prop_assert!(result.is_ok(), "{edits:?} refused: {result:?}");
+            let mut expected = text.clone();
+            for (range, new) in edits.iter().rev() {
+                expected.replace_range(range.clone(), new);
+            }
+            prop_assert_eq!(buffer.text(), expected);
+        } else {
+            prop_assert!(
+                matches!(result, Err(EditError::BadRange { .. } | EditError::Unsorted { .. })),
+                "{edits:?} gave {result:?}"
+            );
+            prop_assert_eq!(state(&buffer), before);
+        }
+        buffer.check_invariants();
+    }
 }
 
 /// The sizes the report quotes. An anchor is plain data; a fragment costs its item plus its

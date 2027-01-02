@@ -54,6 +54,7 @@ impl Anchor {
         self.offset
     }
 
+    /// Which side of the position the anchor keeps to (see [`Anchor`]).
     pub fn bias(&self) -> Bias {
         self.bias
     }
@@ -61,11 +62,22 @@ impl Anchor {
 
 /// Anything that names a byte offset in a snapshot.
 pub trait ToOffset {
+    /// The byte offset, for reading: a position the text does not have is clipped to one it has
+    /// (past the end means the end; a foreign anchor, see [`BufferSnapshot::resolve`]).
     fn to_offset(&self, snapshot: &BufferSnapshot) -> usize;
+
+    /// The byte offset, for writing: nothing is clipped. `None` when the position does not name
+    /// a place in this text as it is: a [`Point`] past the end of its row or of the text, a
+    /// [`PointUtf16`] inside a surrogate pair, an [`Anchor`] this buffer has no text for.
+    ///
+    /// A plain offset is given back as it is, also past the end or inside a char; the edit that
+    /// uses it checks the range ([`kod_rope::Rope::check_range`]).
+    fn to_edit_offset(&self, snapshot: &BufferSnapshot) -> Option<usize>;
 }
 
 /// Anything that names a (row, byte column) in a snapshot.
 pub trait ToPoint {
+    /// The point; a position the text does not have is clipped to one it has.
     fn to_point(&self, snapshot: &BufferSnapshot) -> Point;
 }
 
@@ -73,11 +85,22 @@ impl ToOffset for usize {
     fn to_offset(&self, snapshot: &BufferSnapshot) -> usize {
         (*self).min(snapshot.len())
     }
+
+    fn to_edit_offset(&self, _: &BufferSnapshot) -> Option<usize> {
+        Some(*self)
+    }
 }
 
 impl ToOffset for Point {
     fn to_offset(&self, snapshot: &BufferSnapshot) -> usize {
         snapshot.rope().point_to_offset(*self)
+    }
+
+    /// A column inside a char gives that (mid-char) offset, which the edit then refuses.
+    fn to_edit_offset(&self, snapshot: &BufferSnapshot) -> Option<usize> {
+        let rope = snapshot.rope();
+        let offset = rope.point_to_offset(*self);
+        (rope.offset_to_point(offset) == *self).then_some(offset)
     }
 }
 
@@ -85,17 +108,31 @@ impl ToOffset for PointUtf16 {
     fn to_offset(&self, snapshot: &BufferSnapshot) -> usize {
         snapshot.rope().point_utf16_to_offset(*self)
     }
+
+    fn to_edit_offset(&self, snapshot: &BufferSnapshot) -> Option<usize> {
+        let rope = snapshot.rope();
+        let offset = rope.point_utf16_to_offset(*self);
+        (rope.offset_to_point_utf16(offset) == *self).then_some(offset)
+    }
 }
 
 impl ToOffset for Anchor {
     fn to_offset(&self, snapshot: &BufferSnapshot) -> usize {
         snapshot.resolve(self)
     }
+
+    fn to_edit_offset(&self, snapshot: &BufferSnapshot) -> Option<usize> {
+        snapshot.try_resolve(self)
+    }
 }
 
 impl<T: ToOffset> ToOffset for &T {
     fn to_offset(&self, snapshot: &BufferSnapshot) -> usize {
         (*self).to_offset(snapshot)
+    }
+
+    fn to_edit_offset(&self, snapshot: &BufferSnapshot) -> Option<usize> {
+        (*self).to_edit_offset(snapshot)
     }
 }
 

@@ -98,15 +98,19 @@ struct Session {
 
 impl Session {
     fn new(base: &str, target: usize) -> Self {
-        let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay);
+        let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay).unwrap();
         let authors = [
-            buffer.intern_author(Author::User),
-            buffer.intern_author(Author::Cli {
-                client: "bench-agent".into(),
-            }),
-            buffer.intern_author(Author::Disk {
-                attributed_to: None,
-            }),
+            buffer.intern_author(Author::User).unwrap(),
+            buffer
+                .intern_author(Author::Cli {
+                    client: "bench-agent".into(),
+                })
+                .unwrap(),
+            buffer
+                .intern_author(Author::Disk {
+                    attributed_to: None,
+                })
+                .unwrap(),
         ];
         Session {
             buffer,
@@ -131,7 +135,12 @@ impl Session {
         if let Some((range, text)) = edits.last() {
             self.last = range.start + text.len();
         }
-        if self.buffer.edit(self.authors[author], edits).is_some() {
+        if self
+            .buffer
+            .edit(self.authors[author], edits)
+            .unwrap()
+            .is_some()
+        {
             self.ops += 1;
             self.last = self.last.min(self.buffer.len());
             let due = ANCHORS * self.ops / self.target;
@@ -353,7 +362,12 @@ fn main() {
         let first = somewhere(&session.buffer, &mut session.rng);
         for at in first..first + KEYSTROKES {
             let start = Instant::now();
-            black_box(session.buffer.edit(session.authors[0], [(at..at, "x")]));
+            black_box(
+                session
+                    .buffer
+                    .edit(session.authors[0], [(at..at, "x")])
+                    .unwrap(),
+            );
             keystrokes.push(start.elapsed().as_secs_f64() * 1e6);
         }
         keystrokes.sort_by(f64::total_cmp);

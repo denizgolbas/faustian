@@ -63,6 +63,20 @@
 //! - Tombstones are never dropped (`compact` is later work), so memory grows with deletions.
 //! - A buffer's base text and the new text of one operation must each be under 4 GiB.
 
+#![deny(missing_docs, clippy::missing_panics_doc)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::indexing_slicing
+    )
+)]
+
 mod anchor;
 mod author;
 mod buffer;
@@ -93,7 +107,7 @@ pub use history::{Cause, TransactionId, TransactionInfo};
 pub use kod_rope as rope;
 pub use kod_rope::{Bias, Point, PointUtf16, Rope};
 pub use merge::{HeldEdit, MergeError, MergeOutcome, OverlapPolicy};
-pub use operation::{Applied, ApplyError, Edit, FullOffset, Operation, Patch};
+pub use operation::{Applied, ApplyError, Edit, EditError, FullOffset, Operation, Patch};
 pub use undo::{RedoReport, RejectMode, UndoConflict, UndoError, UndoReport};
 
 // §1: every public core type is Send + Sync, except `Buffer`, which is Send only by contract (it

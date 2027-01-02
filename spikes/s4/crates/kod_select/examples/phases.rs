@@ -24,8 +24,8 @@ fn main() {
     );
     println!("|---:|---:|---:|---:|---:|---:|");
     for n in [1usize, 10, 100, 1000] {
-        let mut buffer = Buffer::new(BufferId(1), Rope::from_str(&base), Author::Replay);
-        let user = buffer.intern_author(Author::User);
+        let mut buffer = Buffer::new(BufferId(1), Rope::from_str(&base), Author::Replay).unwrap();
+        let user = buffer.intern_author(Author::User).unwrap();
         let step = 2500 / n;
         let rope = buffer.rope().clone();
         let ends = (0..n).map(|i| {
@@ -41,7 +41,7 @@ fn main() {
             resolve += t.elapsed().as_secs_f64();
             let edits: Vec<_> = current.iter().map(|s| (s.range(), "a")).collect();
             let t = Instant::now();
-            black_box(buffer.edit(user, edits));
+            black_box(buffer.edit(user, edits).unwrap());
             edit += t.elapsed().as_secs_f64();
             let after: Vec<_> = current
                 .iter()
