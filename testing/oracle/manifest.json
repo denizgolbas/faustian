@@ -236,6 +236,16 @@
       "why": "its chats are v2's fake window's (v2's window protocol, which v3's hub refuses: bye V3_OWNS), and it reads that window's own settings, questions and notes (agentLink.settings(), the questions it shows), which v3 keeps in the hub; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/mcp_same_work.rs"
     },
     {
+      "path": "test/pair-method.test.js",
+      "hub": "rust",
+      "why": "a fake window (role window) asks the hub for each pairing code, which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/pair_method.rs"
+    },
+    {
+      "path": "test/phone-ask.test.js",
+      "hub": "rust",
+      "why": "its two fake windows (role window) pair the phone and ask its questions, which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_ask.rs"
+    },
+    {
       "path": "test/phone-jobs.test.js",
       "hub": "rust",
       "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS), and its first checks call v2's own history module; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_jobs.rs"
@@ -259,6 +269,11 @@
       "path": "test/phone-resume.test.js",
       "hub": "rust",
       "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_resume.rs"
+    },
+    {
+      "path": "test/remote-flows.test.js",
+      "hub": "rust",
+      "why": "a fake window (role window) pairs the phone and answers its approval, and two computers pair through v2's windows, all of which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/remote_flows.rs"
     },
     {
       "path": "test/remote-paging.test.js",
