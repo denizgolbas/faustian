@@ -8,6 +8,7 @@ use clap::ArgMatches;
 
 pub mod hub;
 pub mod introspect;
+pub mod ui;
 
 /// A command: its matches in, its exit code out (0 unless the command's own table says
 /// otherwise, like `status`'s 3). An error is printed by the caller.
@@ -22,6 +23,7 @@ pub fn handler(path: &str) -> Option<Handler> {
         "help" => introspect::help,
         "call" => introspect::call,
         "schema" => introspect::schema,
+        "ui keymap check" => ui::keymap_check,
         _ => return None,
     })
 }

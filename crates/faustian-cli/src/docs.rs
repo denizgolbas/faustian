@@ -149,6 +149,72 @@ impl Documented for SchemaDoc {
     const TYPE: &'static str = "schema";
 }
 
+/// `faustian ui keymap check`: a keymap.json over the default keys (plan/03 §3.5, 00fyzh
+/// UI-1.11). Read from files only: the app need not run.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct KeymapCheckDoc {
+    /// The file checked; null when none was given and the data root has no keymap.json.
+    pub file: Option<String>,
+    /// Whose keys were checked: `mac`, `win` or `linux` (this computer's).
+    pub os: String,
+    /// Nothing to fix: the file reads, every entry of it was taken, no layer has duplicates.
+    /// Shadowing across layers (the Faustian keys over VS Code's) does not count.
+    pub clean: bool,
+    /// Where the file stops reading as JSON. The app ignores such a file and keeps the
+    /// defaults; the rest of this document is the defaults' report.
+    pub invalid: Option<KeymapInvalid>,
+    /// The file's entries that were taken (bindings and `-command` removals).
+    pub taken: usize,
+    /// The file's entries that were not, and why.
+    pub dropped: Vec<KeymapDropped>,
+    /// The bindings of the map in force: VS Code's base, Faustian's keys and the file's.
+    pub bindings: usize,
+    /// Two bindings of one layer on the same keys and `when`, doing different things: the
+    /// earlier never runs.
+    pub duplicates: Vec<KeymapConflict>,
+    /// A binding a higher layer takes over (same keys, no `when` or the same one).
+    pub shadowed: Vec<KeymapConflict>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct KeymapInvalid {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct KeymapDropped {
+    /// The entry's `key` as written.
+    pub key: String,
+    /// The entry's `command` as written.
+    pub command: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct KeymapConflict {
+    /// The chord, VS Code's way round with a space between keys (`cmd-k cmd-s`).
+    pub keys: String,
+    /// The binding that never runs.
+    pub loser: KeymapBinding,
+    /// The one that runs instead.
+    pub winner: KeymapBinding,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct KeymapBinding {
+    pub action: String,
+    pub args: Option<Value>,
+    pub when: Option<String>,
+    /// `base` (VS Code's defaults), `faustian` or `user`.
+    pub layer: String,
+}
+
+impl Documented for KeymapCheckDoc {
+    const TYPE: &'static str = "ui.keymap.check";
+}
+
 /// `(type, $defs entry)` for every document type.
 fn defs(g: &mut schemars::SchemaGenerator) -> Vec<(&'static str, Value)> {
     fn one<T: Documented>(g: &mut schemars::SchemaGenerator) -> (&'static str, Value) {
@@ -163,6 +229,7 @@ fn defs(g: &mut schemars::SchemaGenerator) -> Vec<(&'static str, Value)> {
         one::<StatusDoc>(g),
         one::<HubStatusDoc>(g),
         one::<SchemaDoc>(g),
+        one::<KeymapCheckDoc>(g),
     ]
 }
 

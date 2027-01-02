@@ -1,0 +1,4 @@
+[
+  { "key": "ctrl+alt+p", "command": "pane.split" },
+  { "key": "ctrl+alt+p", "command": "pane.close" }
+]

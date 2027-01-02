@@ -136,8 +136,9 @@ impl Translation {
     }
 }
 
-/// VS Code's JSON with comments as plain JSON: comments outside strings removed, and a comma
-/// right before `]` or `}` dropped.
+/// VS Code's JSON with comments as plain JSON: comments outside strings and a comma right
+/// before `]` or `}` become spaces (a comment's line breaks stay), so a parse error's line and
+/// column are the file's.
 pub fn strip_jsonc(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
@@ -166,21 +167,26 @@ pub fn strip_jsonc(text: &str) -> String {
             }
             ('/', Some('/')) => {
                 while i < chars.len() && chars[i] != '\n' {
+                    out.push(' ');
                     i += 1;
                 }
             }
             ('/', Some('*')) => {
-                i += 2;
-                while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
-                    i += 1;
+                let end = (i + 2..chars.len().saturating_sub(1))
+                    .find(|&k| chars[k] == '*' && chars[k + 1] == '/')
+                    .map_or(chars.len(), |k| k + 2);
+                for &k in &chars[i..end] {
+                    out.push(if k == '\n' { '\n' } else { ' ' });
                 }
-                i += 2;
+                i = end;
             }
             (',', _) => {
                 let rest = chars[i + 1..].iter().find(|c| !c.is_whitespace());
-                if !matches!(rest, Some(']') | Some('}')) {
-                    out.push(c);
-                }
+                out.push(if matches!(rest, Some(']') | Some('}')) {
+                    ' '
+                } else {
+                    c
+                });
                 i += 1;
             }
             _ => {
@@ -397,6 +403,79 @@ fn apply(map: &mut Keymap, entries: Vec<Entry>, layer: Layer, coverage: &mut Cov
             Entry::Remove { action, keys } => map.remove(&action, keys.as_deref(), layer),
         }
     }
+}
+
+/// Faustian's key table in force: s1-focus's `klavye` (its `DEFAULT`). s1-focus pulls GPUI, so
+/// the file is read from there, not through the crate: one file, no copy.
+pub const FAUSTIAN_KEYS: &str = include_str!("../../s1-focus/keys/klavye.json");
+
+/// A user keymap.json that does not read as JSON: the app ignores it and keeps the defaults
+/// (plan/03 §8), and the check says where.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Invalid {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+
+/// What `faustian ui keymap check` reports (plan/03 §3.5, UI-1.11).
+#[derive(Clone, Debug)]
+pub struct Check {
+    /// The user's file did not read; the rest is the defaults' report.
+    pub invalid: Option<Invalid>,
+    /// The user's entries that were taken (bindings and removals).
+    pub taken: usize,
+    /// The user's entries that were not, and why.
+    pub dropped: Vec<Dropped>,
+    /// The bindings of the map in force.
+    pub bindings: usize,
+    pub conflicts: crate::conflicts::Report,
+}
+
+impl Check {
+    /// Nothing to fix: the file reads, every entry of it was taken, no layer has duplicates.
+    /// Shadowing across layers is how the layers work and does not count.
+    pub fn clean(&self) -> bool {
+        self.invalid.is_none() && self.dropped.is_empty() && self.conflicts.duplicates.is_empty()
+    }
+}
+
+/// Checks the user's keymap.json (`None`: there is none) over the defaults on `os`. `Err` only
+/// when the shipped files do not read, which their tests rule out.
+pub fn check_user(user: Option<&str>, os: Os) -> Result<Check, String> {
+    let invalid = user.and_then(|text| {
+        let parsed: Result<Value, _> = serde_json::from_str(&strip_jsonc(text));
+        match parsed {
+            Err(e) => Some(Invalid {
+                line: e.line(),
+                column: e.column(),
+                message: e.to_string(),
+            }),
+            Ok(v) if !v.is_array() => Some(Invalid {
+                line: 1,
+                column: 1,
+                message: "a keymap.json is a list of bindings".into(),
+            }),
+            Ok(_) => None,
+        }
+    });
+    let user = if invalid.is_some() { None } else { user };
+    let t = Translation::parse(VSCODE_MAP)?;
+    let (taken, dropped) = match user {
+        Some(text) => {
+            let (entries, dropped) = vscode_layer(text, &t, Layer::User)?;
+            (entries.len(), dropped)
+        }
+        None => (0, Vec::new()),
+    };
+    let (map, _) = build(vscode_base(os), &t, FAUSTIAN_KEYS, user, os)?;
+    Ok(Check {
+        invalid,
+        taken,
+        dropped,
+        bindings: map.bindings().len(),
+        conflicts: crate::conflicts::check(&map),
+    })
 }
 
 #[cfg(test)]
