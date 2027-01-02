@@ -1,0 +1,827 @@
+{
+  "actions": [
+    {
+      "args": null,
+      "category": "agent",
+      "confirm": "none",
+      "id": "agent.give",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island"
+      ],
+      "title": {
+        "en": "Give to agent",
+        "tr": "Ajana ver"
+      },
+      "when": null
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "maximum": 9,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "type": "object"
+      },
+      "category": "agent",
+      "confirm": "none",
+      "id": "agent.goto",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Go to chat",
+        "tr": "Sohbete git"
+      },
+      "when": null
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "task": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "category": "agent",
+      "confirm": "none",
+      "id": "agent.new",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "New agent",
+        "tr": "Yeni ajan"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "agent",
+      "confirm": "neverFromMcp",
+      "id": "agent.stop",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Stop agent",
+        "tr": "Ajanı durdur"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "app",
+      "confirm": "none",
+      "id": "app.quit",
+      "surfaces": [
+        "palette",
+        "keymap"
+      ],
+      "title": {
+        "en": "Quit",
+        "tr": "Çık"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "view",
+      "confirm": "none",
+      "id": "area.agents",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Agents area",
+        "tr": "Ajanlar alanı"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "chat",
+      "confirm": "none",
+      "id": "chat.focusComposer",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island"
+      ],
+      "title": {
+        "en": "Go to composer",
+        "tr": "Yazma kutusuna git"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "chat",
+      "confirm": "none",
+      "id": "chat.new",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "New chat",
+        "tr": "Yeni sohbet"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "chat",
+      "confirm": "none",
+      "id": "chat.search",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island"
+      ],
+      "title": {
+        "en": "Search chats",
+        "tr": "Sohbetlerde ara"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "view",
+      "confirm": "none",
+      "id": "drawer.toggle",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Toggle terminal drawer",
+        "tr": "Terminal çekmecesi aç/kapat"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "edit",
+      "confirm": "none",
+      "id": "edit.copy",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Copy",
+        "tr": "Kopyala"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "edit",
+      "confirm": "none",
+      "id": "edit.cut",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Cut",
+        "tr": "Kes"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "edit",
+      "confirm": "none",
+      "id": "edit.paste",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Paste",
+        "tr": "Yapıştır"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "edit",
+      "confirm": "none",
+      "id": "edit.redo",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Redo",
+        "tr": "Yinele"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "edit",
+      "confirm": "none",
+      "id": "edit.selectAll",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Select all",
+        "tr": "Tümünü seç"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "edit",
+      "confirm": "none",
+      "id": "edit.undo",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Undo",
+        "tr": "Geri al"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "editor",
+      "confirm": "none",
+      "id": "editor.sendSelectionToAgent",
+      "surfaces": [
+        "palette",
+        "keymap"
+      ],
+      "title": {
+        "en": "Send selection to agent",
+        "tr": "Seçimi ajana gönder"
+      },
+      "when": "editorTextFocus"
+    },
+    {
+      "args": null,
+      "category": "editor",
+      "confirm": "none",
+      "id": "file.quickOpen",
+      "surfaces": [
+        "palette",
+        "keymap"
+      ],
+      "title": {
+        "en": "Go to file",
+        "tr": "Dosyaya git"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "view",
+      "confirm": "none",
+      "id": "hints.show",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Show key hints",
+        "tr": "Kısayol ipuçları"
+      },
+      "when": null
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "grid",
+              "stack",
+              "focus"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "category": "layout",
+      "confirm": "none",
+      "id": "layout.set",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Layout",
+        "tr": "Düzen şablonu"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "view",
+      "confirm": "none",
+      "id": "notifications.toggle",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Toggle notifications",
+        "tr": "Bildirim merkezi aç/kapat"
+      },
+      "when": null
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "enum": [
+              "pano",
+              "ajanlar",
+              "kod",
+              "inceleme",
+              "projeler",
+              "isler",
+              "onizleme"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "type": "object"
+      },
+      "category": "view",
+      "confirm": "none",
+      "id": "page.goto",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Go to page",
+        "tr": "Sayfaya git"
+      },
+      "when": null
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "prefix": {
+            "enum": [
+              ">",
+              "@",
+              "#",
+              "!"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "category": "app",
+      "confirm": "none",
+      "id": "palette.open",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Command palette",
+        "tr": "Komut paleti"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pane",
+      "confirm": "none",
+      "id": "pane.close",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Close pane",
+        "tr": "Bölmeyi kapat"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pane",
+      "confirm": "none",
+      "id": "pane.focusNext",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Next pane",
+        "tr": "Sonraki bölme"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pane",
+      "confirm": "none",
+      "id": "pane.focusPrev",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Previous pane",
+        "tr": "Önceki bölme"
+      },
+      "when": null
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "dir"
+        ],
+        "type": "object"
+      },
+      "category": "pane",
+      "confirm": "none",
+      "id": "pane.move",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Move pane",
+        "tr": "Bölmeyi taşı"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pane",
+      "confirm": "none",
+      "id": "pane.split",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Split pane",
+        "tr": "Bölmeyi böl"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pane",
+      "confirm": "none",
+      "id": "pane.toggleFocusMode",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Toggle focus mode",
+        "tr": "Odak'ta aç / Odak'tan dön"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pending",
+      "confirm": "none",
+      "id": "pending.allowAlways",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Always allow",
+        "tr": "Hep izin ver"
+      },
+      "when": "cardFocus && !textInputFocus"
+    },
+    {
+      "args": null,
+      "category": "pending",
+      "confirm": "none",
+      "id": "pending.allowOnce",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Allow once",
+        "tr": "Bir kez izin ver"
+      },
+      "when": "cardFocus && !textInputFocus"
+    },
+    {
+      "args": null,
+      "category": "pending",
+      "confirm": "none",
+      "id": "pending.ask",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Ask the agent",
+        "tr": "Ajana sor"
+      },
+      "when": "cardFocus && !textInputFocus"
+    },
+    {
+      "args": null,
+      "category": "pending",
+      "confirm": "none",
+      "id": "pending.next",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Next card",
+        "tr": "Sonraki kart"
+      },
+      "when": "cardFocus && !textInputFocus"
+    },
+    {
+      "args": null,
+      "category": "pending",
+      "confirm": "none",
+      "id": "pending.open",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Pending",
+        "tr": "Bekleyenler"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pending",
+      "confirm": "none",
+      "id": "pending.prev",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Previous card",
+        "tr": "Önceki kart"
+      },
+      "when": "cardFocus && !textInputFocus"
+    },
+    {
+      "args": null,
+      "category": "pending",
+      "confirm": "none",
+      "id": "pending.reject",
+      "surfaces": [
+        "keymap"
+      ],
+      "title": {
+        "en": "Reject",
+        "tr": "Reddet"
+      },
+      "when": "cardFocus && !textInputFocus"
+    },
+    {
+      "args": null,
+      "category": "view",
+      "confirm": "none",
+      "id": "preview.open",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Preview",
+        "tr": "Önizleme"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "app",
+      "confirm": "none",
+      "id": "project.open",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Open project",
+        "tr": "Proje aç"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pane",
+      "confirm": "none",
+      "id": "region.next",
+      "surfaces": [
+        "palette",
+        "keymap"
+      ],
+      "title": {
+        "en": "Next region",
+        "tr": "Sonraki bölge"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "pane",
+      "confirm": "none",
+      "id": "region.prev",
+      "surfaces": [
+        "palette",
+        "keymap"
+      ],
+      "title": {
+        "en": "Previous region",
+        "tr": "Önceki bölge"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "view",
+      "confirm": "none",
+      "id": "review.open",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Review",
+        "tr": "İnceleme"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "app",
+      "confirm": "none",
+      "id": "settings.open",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "Settings",
+        "tr": "Ayarlar"
+      },
+      "when": null
+    },
+    {
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "category": "view",
+      "confirm": "none",
+      "id": "theme.set",
+      "surfaces": [
+        "palette",
+        "cli"
+      ],
+      "title": {
+        "en": "Set theme",
+        "tr": "Tema seç"
+      },
+      "when": null
+    },
+    {
+      "args": null,
+      "category": "app",
+      "confirm": "none",
+      "id": "window.new",
+      "surfaces": [
+        "palette",
+        "keymap",
+        "island",
+        "cli",
+        "mcp"
+      ],
+      "title": {
+        "en": "New window",
+        "tr": "Yeni pencere"
+      },
+      "when": null
+    }
+  ],
+  "version": 1
+}

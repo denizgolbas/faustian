@@ -75,6 +75,52 @@ texts! {
     ItemsSelected { tr: "{count} öğe seçildi", en: "{count} items selected" }
     AgentWaiting { tr: "{name} yanıt bekliyor", en: "{name} is waiting for a reply" }
     FileSaved { tr: "{file} kaydedildi", en: "{file} saved" }
+    // Action titles (fa-actions: the one action registry, plan/03 §3.4). The Turkish names
+    // follow design/KLAVYE.md.
+    ActPaletteOpen { tr: "Komut paleti", en: "Command palette" }
+    ActAgentNew { tr: "Yeni ajan", en: "New agent" }
+    ActAgentStop { tr: "Ajanı durdur", en: "Stop agent" }
+    ActAgentGoto { tr: "Sohbete git", en: "Go to chat" }
+    ActAgentGive { tr: "Ajana ver", en: "Give to agent" }
+    ActChatNew { tr: "Yeni sohbet", en: "New chat" }
+    ActChatSearch { tr: "Sohbetlerde ara", en: "Search chats" }
+    ActChatFocusComposer { tr: "Yazma kutusuna git", en: "Go to composer" }
+    ActPendingOpen { tr: "Bekleyenler", en: "Pending" }
+    ActPageGoto { tr: "Sayfaya git", en: "Go to page" }
+    ActAreaAgents { tr: "Ajanlar alanı", en: "Agents area" }
+    ActLayoutSet { tr: "Düzen şablonu", en: "Layout" }
+    ActPaneToggleFocusMode { tr: "Odak'ta aç / Odak'tan dön", en: "Toggle focus mode" }
+    ActPaneSplit { tr: "Bölmeyi böl", en: "Split pane" }
+    ActPaneClose { tr: "Bölmeyi kapat", en: "Close pane" }
+    ActPaneMove { tr: "Bölmeyi taşı", en: "Move pane" }
+    ActPaneFocusNext { tr: "Sonraki bölme", en: "Next pane" }
+    ActPaneFocusPrev { tr: "Önceki bölme", en: "Previous pane" }
+    ActRegionNext { tr: "Sonraki bölge", en: "Next region" }
+    ActRegionPrev { tr: "Önceki bölge", en: "Previous region" }
+    ActReviewOpen { tr: "İnceleme", en: "Review" }
+    ActEditorSendSelection { tr: "Seçimi ajana gönder", en: "Send selection to agent" }
+    ActDrawerToggle { tr: "Terminal çekmecesi aç/kapat", en: "Toggle terminal drawer" }
+    ActFileQuickOpen { tr: "Dosyaya git", en: "Go to file" }
+    ActPreviewOpen { tr: "Önizleme", en: "Preview" }
+    ActSettingsOpen { tr: "Ayarlar", en: "Settings" }
+    ActWindowNew { tr: "Yeni pencere", en: "New window" }
+    ActProjectOpen { tr: "Proje aç", en: "Open project" }
+    ActNotificationsToggle { tr: "Bildirim merkezi aç/kapat", en: "Toggle notifications" }
+    ActEditCopy { tr: "Kopyala", en: "Copy" }
+    ActEditCut { tr: "Kes", en: "Cut" }
+    ActEditPaste { tr: "Yapıştır", en: "Paste" }
+    ActEditSelectAll { tr: "Tümünü seç", en: "Select all" }
+    ActEditUndo { tr: "Geri al", en: "Undo" }
+    ActEditRedo { tr: "Yinele", en: "Redo" }
+    ActHintsShow { tr: "Kısayol ipuçları", en: "Show key hints" }
+    ActPendingAllowOnce { tr: "Bir kez izin ver", en: "Allow once" }
+    ActPendingAllowAlways { tr: "Hep izin ver", en: "Always allow" }
+    ActPendingReject { tr: "Reddet", en: "Reject" }
+    ActPendingNext { tr: "Sonraki kart", en: "Next card" }
+    ActPendingPrev { tr: "Önceki kart", en: "Previous card" }
+    ActPendingAsk { tr: "Ajana sor", en: "Ask the agent" }
+    ActThemeSet { tr: "Tema seç", en: "Set theme" }
+    ActAppQuit { tr: "Çık", en: "Quit" }
 }
 
 /// Diacritic look-alikes for the ASCII letters; the rest of the text stays as it is.
@@ -189,6 +235,27 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), Key::ALL.len());
+    }
+
+    /// The `Act*` keys are fa-actions' titles (00fyzh, UI-1.9): labels for a palette row and a
+    /// menu item, not sentences. No placeholder (an action's title does not depend on its
+    /// arguments), no closing full stop, at most 40 characters in either language.
+    #[test]
+    fn action_titles_are_short_labels() {
+        let acts: Vec<_> = Key::ALL
+            .iter()
+            .filter(|k| k.name().starts_with("Act"))
+            .collect();
+        assert!(acts.len() >= 44, "{} action titles", acts.len());
+        for k in acts {
+            for t in [k.tr(), k.en()] {
+                assert!(
+                    !t.contains('{') && !t.ends_with('.') && t.chars().count() <= 40,
+                    "{}: {t:?}",
+                    k.name()
+                );
+            }
+        }
     }
 
     #[test]
