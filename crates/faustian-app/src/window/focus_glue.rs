@@ -48,7 +48,7 @@ use s1_focus::{
 };
 use serde_json::{Value, json};
 
-use super::{AppWindow, Island, report};
+use super::{AppWindow, Island, Pane, report};
 
 actions!(
     faustian_focus,
@@ -354,6 +354,13 @@ impl FocusState {
         self.pending.extend(effects);
     }
 
+    /// The split window's panes in the layout's order (`Focus::set_panes`): each one beside
+    /// the shown chat is a region of the ring. Carried out with this tick.
+    pub(super) fn set_panes(&mut self, panes: Vec<focus::PaneStop>) {
+        let effects = self.focus.set_panes(panes);
+        self.pending.extend(effects);
+    }
+
     /// The keyboard to the terminal (its page got ready after the drawer opened).
     pub(super) fn focus_term(&mut self) {
         let effects = self.focus.focus_term();
@@ -412,8 +419,49 @@ impl AppWindow {
                 .as_ref()
                 .filter(|t| t.open)
                 .map(|t| &t.page.island),
-            _ => None,
+            // A pane beside the shown chat (F6 to it): its page.
+            name => {
+                let chat = focus::island_pane(name)?;
+                self.beside
+                    .iter()
+                    .filter_map(Pane::chat)
+                    .find(|c| c.chat == chat)
+                    .and_then(|c| c.page.as_ref())
+                    .map(|p| &p.island)
+            }
         }
+    }
+
+    /// The split window's panes for the ring ([`focus::PaneStop`]): those drawn, in the
+    /// layout's order (the shell page's, which is its reading order); a pane beside only while
+    /// its page is ready to take the keyboard. None when the window is not split.
+    pub(super) fn pane_stops(&self) -> Vec<focus::PaneStop> {
+        let Some(places) = self.places() else {
+            return vec![];
+        };
+        let shown = self.chat.as_ref().map(|c| c.chat.as_str());
+        let drawn: Vec<&str> = self
+            .chat
+            .iter()
+            .chain(self.beside.iter().filter_map(Pane::chat))
+            .zip(places)
+            .filter(|(c, place)| {
+                place.is_some()
+                    && (Some(c.chat.as_str()) == shown || c.page.as_ref().is_some_and(|p| p.ready))
+            })
+            .map(|(c, _)| c.chat.as_str())
+            .collect();
+        self.pane_chats()
+            .into_iter()
+            .filter(|c| drawn.contains(&c.as_str()))
+            .map(|c| {
+                if Some(c.as_str()) == shown {
+                    focus::PaneStop::Shown(c)
+                } else {
+                    focus::PaneStop::Beside(c)
+                }
+            })
+            .collect()
     }
 
     /// Hint mode carried out (from the tick, a modifier, a click or a scroll, the hold's
@@ -661,6 +709,18 @@ impl AppWindow {
                         self.os_focus(Some(&island), window);
                     }
                     self.focus_state.native = None;
+                    // A pane beside the shown chat (F6): the shell page shows its chat, the
+                    // panes staying where they are (as ⌥⌘→ does); its page has the keyboard
+                    // already, and is the chat island's once the chat is shown.
+                    if let Some(chat) = focus::island_pane(&island) {
+                        report(
+                            "pane_focus",
+                            json!({"ms": super::ms(self.started), "chat": chat, "by": "region"}),
+                        );
+                        let _ = self
+                            .to_shell
+                            .send(fa_shell_live::ShellIn::Show(chat.to_string()));
+                    }
                 }
                 // A click in the island. On macOS GPUI focused the island view's handle
                 // itself. A child window's island (Windows, Linux) took the keyboard without

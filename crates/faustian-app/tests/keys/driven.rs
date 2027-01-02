@@ -777,3 +777,116 @@ pub fn hint_mode(d: &Driven) -> Result<(), String> {
     d.chat(&format!("{} return true;", up(key, code)))?;
     Ok(())
 }
+
+/// F6 and ⇧F6 with the window split (⌘\): each pane is a region of its own, left to right as
+/// the layout has them (its reading order, design/KLAVYE.md "Bölgeler ve F6 sırası"). F6 on
+/// the shown chat goes to the pane beside it: its page takes the keyboard and the shell page
+/// shows that chat (`pane_focus`), the panes staying where they are; the keyboard's owner is
+/// the chat island then. A full round each way from the title: the list, the left pane, the
+/// right one, the title again; back: the right pane, the left one, the list, the bar. F6 in a
+/// page is pressed in it (focus.js sends it to the app).
+pub fn f6_through_panes(d: &Driven) -> Result<(), String> {
+    let (m, _) = command_key();
+    d.start_chat()?;
+    d.start_chat()?;
+    let t = d.last_seq()?;
+    d.call("click", json!({"test_id": "app.label.title"}))?;
+    let t = d.owner(t, "title")?;
+    d.key(&format!("{m}-\\"))?;
+    let e = d.call(
+        "wait_for",
+        json!({"cond": {"event": "chat_side", "after": t}, "timeout_ms": WAIT_MS}),
+    )?;
+    let panes: Vec<String> = e["event"]["data"]["panes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str().map(str::to_string))
+        .collect();
+    let [left, right] = panes.as_slice() else {
+        return Err(format!("two panes after ⌘\\: {e}"));
+    };
+    if e["event"]["data"]["chat"] != right.as_str() {
+        return Err(format!(
+            "the chat shown before goes right of the shown one: {e}"
+        ));
+    }
+    // The pane beside is a stop once its page is ready.
+    let ready = d.call(
+        "wait_for",
+        json!({"cond": {"event": "chat_ready", "after": t}, "timeout_ms": WAIT_MS}),
+    )?;
+    if ready["event"]["data"]["side"] != true || ready["event"]["data"]["chat"] != right.as_str() {
+        return Err(format!("the pane beside's page ready: {ready}"));
+    }
+    let t = ready["event"]["seq"]
+        .as_u64()
+        .ok_or("chat_ready with no seq")?;
+    // F6 where the keyboard is: at a stop of the top bar as GPUI types it, in a page there.
+    let f6 = |owner: &str, back: bool| -> Result<(), String> {
+        let mods = if back { "shiftKey: true," } else { "" };
+        match owner {
+            "chat" => d.chat(&press("F6", "F6", mods)).map(|_| ()),
+            o if o.starts_with("shell") => d.shell(&press("F6", "F6", mods)).map(|_| ()),
+            _ => d.key(if back { "shift-f6" } else { "f6" }).map(|_| ()),
+        }
+    };
+    // The next owner; a pane beside is the chat island once the shell page shows its chat.
+    let step = |from: &str, t: u64, back: bool, want: &str| -> Result<(String, u64), String> {
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root", "timeout_ms": WAIT_MS}),
+        )?;
+        f6(from, back)?;
+        let before = t;
+        let (owner, t) = next_owner(d, t)?;
+        if owner != want && !(want == "bar" && !on_a_page(&owner) && !owner.starts_with("pane:")) {
+            return Err(format!(
+                "{} from {from}: {owner}, not {want}",
+                if back { "⇧F6" } else { "F6" }
+            ));
+        }
+        let Some(chat) = owner.strip_prefix("pane:") else {
+            return Ok((owner, t));
+        };
+        let p = d.call(
+            "wait_for",
+            json!({"cond": {"event": "pane_focus", "after": before}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(p["event"]["data"]["chat"], chat, "{p}");
+        let t = d.owner(t, "chat")?;
+        Ok(("chat".into(), t))
+    };
+    let shown = |chat: &str| -> Result<(), String> {
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane.fa-focus .pane-head h2",
+                "timeout_ms": WAIT_MS}),
+        )?;
+        let e = d.call("events", json!({}))?;
+        let last = e
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .find(|e| e["name"] == "pane_focus")
+            .cloned();
+        match last {
+            Some(p) if p["data"]["chat"] == chat => Ok(()),
+            other => Err(format!("{chat} shown: the last pane_focus is {other:?}")),
+        }
+    };
+    // Forward from the title: the list, the left pane (shown), the right one, the bar.
+    let (o, t) = step("title", t, false, "shell:inbox")?;
+    let (o, t) = step(&o, t, false, "chat")?;
+    let (o, t) = step(&o, t, false, &format!("pane:{right}"))?;
+    shown(right)?;
+    let (o, t) = step(&o, t, false, "bar")?;
+    // Back from the bar: the right pane (shown now), the left one, the list, the bar.
+    let (o, t) = step(&o, t, true, "chat")?;
+    let (o, t) = step(&o, t, true, &format!("pane:{left}"))?;
+    shown(left)?;
+    let (o, t) = step(&o, t, true, "shell:inbox")?;
+    step(&o, t, true, "bar")?;
+    Ok(())
+}

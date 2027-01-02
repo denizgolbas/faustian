@@ -1014,6 +1014,9 @@ impl AppWindow {
         }
         self.watch_pages(window, cx);
         self.keys_tick(cx);
+        // The split window's panes, as F6 goes to them.
+        let panes = self.pane_stops();
+        self.focus_state.set_panes(panes);
         self.hints_apply(cx);
         self.leave_tick(window, cx);
         self.restart_tick(window, cx);
