@@ -2,7 +2,10 @@
 //!
 //!   oracle discover --v2=<v2 repo> [--v2-commit=<sha>] [--jobs=N]   find the hub tests, write the manifest
 //!   oracle verify   --v2=<v2 repo>                                    invariance check only
-//!   oracle run      --hub=node|rust|v2 [--hub-bin=<path>] --v2=<v2 repo> [--out=<file>] [--jobs=N] [file …]
+//!   oracle run      --hub=node|rust|v2 [--hub-bin=<path>] [--cli-bin=<faustian>] --v2=<v2 repo> [--out=<file>] [--jobs=N] [file …]
+//!                   --cli-bin: the CLI lane (rfmv8x): v2's `node cli/faustian.js` runs this binary;
+//!                   with no files named it runs the set's CLI tests (`*cli.test.js`); its failures
+//!                   are in transit, so it exits 0 unless the set or the run is broken.
 //!   oracle report   [--json] [--rust-skipped] <result.json> …         per-hub percent and the transit table
 //!   oracle rust-hub [--manifest-path=<Cargo.toml>]                    print the package building `faustiand` (cargo metadata), or nothing
 //!
@@ -100,6 +103,7 @@ fn opts(a: &Args, hub: Hub, hub_bin: Option<PathBuf>, ext: PathBuf) -> RunOpts {
     RunOpts {
         hub,
         hub_bin,
+        cli_bin: a.get("cli-bin").map(PathBuf::from).map(|p| abs(&p)),
         expect_build,
         ext,
         preload: repo_root()
@@ -347,6 +351,12 @@ fn run_cmd(a: &Args) -> ExitCode {
     {
         return fail(2, format!("--hub-bin: {} is not a file", b.display()));
     }
+    let cli_bin = a.get("cli-bin").map(PathBuf::from).map(|p| abs(&p));
+    if let Some(b) = &cli_bin
+        && !b.is_file()
+    {
+        return fail(2, format!("--cli-bin: {} is not a file", b.display()));
+    }
     if hub == Hub::Node && hub_bin.is_none() {
         return fail(
             2,
@@ -357,7 +367,13 @@ fn run_cmd(a: &Args) -> ExitCode {
     for p in &invariance {
         eprintln!("oracle: RED (invariance) {}: {}", p.path, p.problem);
     }
-    let files: Vec<String> = if a.rest.is_empty() {
+    let files: Vec<String> = if a.rest.is_empty() && cli_bin.is_some() {
+        // The CLI lane: the set's CLI tests.
+        m.hub_tests()
+            .filter(|f| f.ends_with("cli.test.js"))
+            .map(str::to_string)
+            .collect()
+    } else if a.rest.is_empty() {
         m.hub_tests().map(str::to_string).collect()
     } else {
         a.rest
@@ -429,6 +445,7 @@ fn run_cmd(a: &Args) -> ExitCode {
         oracle: 1,
         hub,
         hub_bin: hub_bin.map(|p| p.display().to_string()),
+        cli_bin: cli_bin.as_ref().map(|p| p.display().to_string()),
         platform: platform(),
         v2_commit: m.v2_commit.clone(),
         invariance,
@@ -443,6 +460,18 @@ fn run_cmd(a: &Args) -> ExitCode {
         serde_json::to_string_pretty(&result).unwrap_or_default() + "\n",
     ) {
         return fail(2, format!("{}: {e}", out.display()));
+    }
+    if cli_bin.is_some() {
+        eprint!("{}", report::cli_text(&result));
+        eprintln!("oracle: wrote {}", out.display());
+        // The CLI lane: red only for what is red in every lane (a launch, a refused home).
+        return if !result.invariance.is_empty() {
+            ExitCode::from(3)
+        } else if result.files.iter().any(|f| f.status == Status::Red) {
+            ExitCode::from(1)
+        } else {
+            ExitCode::SUCCESS
+        };
     }
     let rep = report::build(&m, std::slice::from_ref(&result), None, false);
     eprint!("{}", report::text(&rep));
