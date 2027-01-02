@@ -5662,7 +5662,7 @@ impl Hub {
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
         let mut chats = self.chats.lock().unwrap();
         let e = Self::chat_of(&mut chats, name)?;
-        Ok(team_ops::page(e, args))
+        Ok(team_ops::page(e, args, true))
     }
 
     fn page(&self, args: &Map<String, Value>) -> Result<Value, HubError> {

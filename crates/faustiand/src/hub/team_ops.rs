@@ -35,8 +35,9 @@
 //!   another agent or the hub wrote says `from`) and the titles of its tool calls; never a
 //!   permission question, an attachment or a kept image's place. The question its agent waits
 //!   on (the latest open one) is the page's `permission {id, title, detail, toolKind?, options:
-//!   [{id, label, kind}]}`, as v2's: `id` is the item an outside client with the permissions
-//!   grant answers (`answer_permission`). `limit` positions (20 when
+//!   [{id, label, kind}]}`, as v2's, for an outside client with the permissions grant (`id` is
+//!   the item it answers with `answer_permission`) and the user's own `chat.read`; never for
+//!   another agent, which answers none (what the question is about stays the user's). `limit` positions (20 when
 //!   not given, at most [`limits::READ_LIMIT`]), each text cut at `maxChars` characters (2000
 //!   when not given) as v2 cuts it, and at most [`limits::READ_CHARS`] in all; `nextBefore` (null
 //!   at the start) is the `before` of the page before it, and `more` says there is one.
@@ -801,12 +802,14 @@ fn read(
 ) -> Result<Value, Notice> {
     let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
     let e = target(chats, me, seen, name)?;
-    Ok(page(e, args))
+    Ok(page(e, args, false))
 }
 
 /// A page of `e` as `team.read` and the hub's own `chat.read` give it (v2's `chat.read`
-/// arguments: `before`, `limit`, `maxChars`).
-pub(super) fn page(e: &Entry, args: &Map<String, Value>) -> Value {
+/// arguments: `before`, `limit`, `maxChars`); with `question`, the question its agent waits on
+/// ([`open_question`]): for the user's own clients and an outside client with the permissions
+/// grant, never another agent.
+pub(super) fn page(e: &Entry, args: &Map<String, Value>, question: bool) -> Value {
     let number = |k: &str| {
         args.get(k)
             .and_then(Value::as_u64)
@@ -851,7 +854,7 @@ pub(super) fn page(e: &Entry, args: &Map<String, Value>) -> Value {
     let next = (first > 0).then_some(first);
     let mut out = json!({"chat": e.chat.key, "nickname": e.chat.nickname, "state": e.chat.state,
         "items": items, "total": total, "nextBefore": next, "more": next.is_some()});
-    if let Some(p) = open_question(e, max) {
+    if let Some(p) = open_question(e, max).filter(|_| question) {
         out["permission"] = p;
     }
     out
@@ -1311,7 +1314,8 @@ impl Hub {
             }
             "team.read" => {
                 let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-                find(&chats, name).map(|e| Answer::Now(page(e, args)))
+                let question = c.grants.contains(&"permissions");
+                find(&chats, name).map(|e| Answer::Now(page(e, args, question)))
             }
             _ => Err(Notice::new(
                 "team_unknown_op",

@@ -1232,11 +1232,17 @@ async fn an_outside_client_answers_a_permission_question_as_its_grants_allow() {
         vec![
             ("tools/list", json!({})),
             ("answer_permission", answer(&item, &once)),
+            ("read_chat", json!({"chat": chat})),
         ],
     )
     .await
     .unwrap();
     assert!(!names(&r[0]).contains(&"answer_permission".to_string()));
+    let page = &r[2]["structuredContent"];
+    assert!(
+        page["items"].is_array() && page.get("permission").is_none(),
+        "no question without the grant: {page}"
+    );
     assert_eq!(
         text(&r[1]),
         "team_not_allowed: not allowed: permission.answer needs the permissions grant"
