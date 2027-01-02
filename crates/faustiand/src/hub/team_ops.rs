@@ -1400,8 +1400,8 @@ impl Hub {
         if hops > limits::hops() {
             return Err(chain_stopped(from));
         }
-        if st.pending.values().filter(|p| p.from == me).count() >= limits::PENDING {
-            let max = limits::PENDING;
+        let max = seen.caps.waiting;
+        if st.pending.values().filter(|p| p.from == me).count() >= max {
             return Err(Notice::new(
                 "team_pending",
                 json!({"max": max}),

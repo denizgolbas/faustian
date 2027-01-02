@@ -399,3 +399,42 @@ async fn agents_on_the_same_work_pass_the_caps_but_the_hourly_loop_guard() {
     assert!(r.contains("[team send_message refused: reach_"), "{r}");
     stop(c, &root).await;
 }
+
+/// A chat's messages waiting for their answers are at most plan/18's `agents.waitingReplies`
+/// (v2's `WAITING`, 4): the next is refused `team_pending`, and a value the user sets applies
+/// at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn messages_waiting_for_their_answers_are_at_most_the_registrys() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(window::proven(opts(&root, None)))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+
+    // b's turn never ends: every message to it waits (the cue written as a JSON escape, so
+    // that a's own prompt does not hang a).
+    let many = format!(r#"team-repeat 5 send_message {{"chat":"{b}","text":"hang\u002dturn"}}"#);
+    let r = said(&c, &a, &many).await;
+    assert_eq!(r.matches("[team send_message: ").count(), 4, "{r}");
+    assert!(
+        r.contains("[team send_message refused: team_pending: 4 of your messages"),
+        "{r}"
+    );
+
+    // Tighter, as the user sets it: none more goes.
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.waitingReplies", "value": 2}),
+    )
+    .await
+    .unwrap();
+    let r = said(&c, &a, &send(json!({"chat": b, "text": "one more"}))).await;
+    assert!(
+        r.contains("[team send_message refused: team_pending: 2 of your messages"),
+        "{r}"
+    );
+    stop(c, &root).await;
+}
