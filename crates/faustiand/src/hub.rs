@@ -2631,6 +2631,35 @@ impl Hub {
         self.server.get().map_or(0, |s| s.conns().len())
     }
 
+    /// `hub.status`'s `windows` (v2's field, which v2's CLI reads to tell whether Faustian runs):
+    /// one row per app connection (role `ui`) open now, in the order they came. `id` is the
+    /// connection's `welcome.client` (`c<n>`), `label` its `hello.client.name`, `chats` the chats
+    /// it shows: every chat, as v3's chats are the hub's and each window lists them all.
+    /// `proven` marks the proven window (plan/19-pencere-kaniti-tr.md), the one the owner's
+    /// work goes to.
+    pub fn windows(&self) -> Vec<Value> {
+        let Some(server) = self.server.get() else {
+            return Vec::new();
+        };
+        let chats = self.chat_count();
+        let mut ui: Vec<Conn> = server
+            .conns()
+            .into_iter()
+            .filter(|c| c.role() == Role::Ui)
+            .collect();
+        ui.sort_by_key(Conn::id);
+        ui.iter()
+            .map(|c| {
+                json!({
+                    "id": c.label(),
+                    "label": c.name(),
+                    "chats": chats,
+                    "proven": c.proven_ui(),
+                })
+            })
+            .collect()
+    }
+
     /// Chats that exist.
     pub fn chat_count(&self) -> usize {
         self.chats.lock().unwrap().len()
@@ -5938,6 +5967,9 @@ impl Handler for Hub {
                 "epoch": self.epoch,
                 "chats": self.chat_count(),
                 "clients": self.clients(),
+                // v2's: the app's connections (no `phone`: v3 has no phone access yet, and
+                // v2's CLI reads a missing one as off).
+                "windows": self.windows(),
                 "working": self.working_count(),
                 // The port of the HTTP MCP endpoint the hub gives agents now (null: none yet,
                 // or it is starting again; an agent that starts meanwhile gets its own stdio).
