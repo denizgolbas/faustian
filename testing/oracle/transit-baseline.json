@@ -1,5 +1,5 @@
 {
-  "source": "oracle run 53200059720 (v3 5da5dd0a), Linux",
+  "source": "oracle run 53200059720 (v3 5da5dd0a), Linux; the same rust numbers and the CLI lane's from oracle run 53277299217 (#1318 2cbba222), Linux",
   "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
   "platform": "linux-x86_64",
   "files": {
@@ -147,6 +147,18 @@
       "green": true,
       "failed": 0,
       "not_run": 27
+    }
+  },
+  "cli": {
+    "cli.test.js": {
+      "green": false,
+      "failed": 20,
+      "not_run": 74
+    },
+    "machines-cli.test.js": {
+      "green": false,
+      "failed": 2,
+      "not_run": 35
     }
   }
 }

@@ -11,6 +11,11 @@
 //! report: the checks the Node hub passes in that file, less those the Rust hub passed or failed.
 //! A file that crashes early or times out has few failures but many checks it never reached, so
 //! failures alone would hide most of the gap.
+//!
+//! The CLI lane (rfmv8x: v2's CLI tests, `*cli.test.js`, with v3's Rust `faustian` against v2's
+//! hub) has its own table, `cli`, counted the same way against the Node lane. It is kept apart
+//! from the Rust hub's: the same file there is another binary's numbers. An empty `cli` is not
+//! compared.
 
 use crate::report::RunResult;
 use crate::run::{Hub, Status};
@@ -29,6 +34,42 @@ pub struct Baseline {
     pub platform: String,
     /// Per hub test file (the file name, as in the report).
     pub files: BTreeMap<String, Entry>,
+    /// The CLI lane's files (`*cli.test.js`); empty when it was not measured.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cli: BTreeMap<String, Entry>,
+}
+
+/// Which run a table is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    /// The Rust hub (`oracle run --hub=rust`).
+    Rust,
+    /// The CLI lane (`oracle run --cli-bin`).
+    Cli,
+}
+
+impl Lane {
+    fn name(self) -> &'static str {
+        match self {
+            Lane::Rust => "rust",
+            Lane::Cli => "cli lane",
+        }
+    }
+
+    fn is(self, r: &RunResult) -> bool {
+        match self {
+            Lane::Rust => r.hub == Hub::Rust && r.cli_bin.is_none(),
+            Lane::Cli => r.cli_bin.is_some(),
+        }
+    }
+
+    /// The lane's files of the oracle set.
+    fn set(self, set: &[String]) -> Vec<String> {
+        set.iter()
+            .filter(|f| self == Lane::Rust || f.ends_with("cli.test.js"))
+            .cloned()
+            .collect()
+    }
 }
 
 /// One file of the baseline.
@@ -61,24 +102,39 @@ pub struct Comparison {
     pub not_run: u32,
     pub baseline_failed: u32,
     pub baseline_not_run: u32,
+    /// The CLI lane's totals, when the baseline has its table and the run the lane's result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cli: Option<Totals>,
 }
 
-/// The numbers of one run: the Rust result on `platform` against the Node result there, for every
-/// file of `set` (a file the Rust run left out counts as never reached in full).
+/// A lane's totals now and in the baseline.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Totals {
+    pub failed: u32,
+    pub not_run: u32,
+    pub baseline_failed: u32,
+    pub baseline_not_run: u32,
+}
+
+/// The numbers of one run: the lane's result on `platform` against the Node result there, for every
+/// file of the lane's part of `set` (a file the lane's run left out counts as never reached in
+/// full).
 pub fn measure(
     results: &[RunResult],
     set: &[String],
     platform: &str,
+    lane: Lane,
 ) -> Result<(String, BTreeMap<String, Entry>), String> {
-    let find = |hub: Hub| {
-        results
-            .iter()
-            .find(|r| r.hub == hub && r.platform == platform)
-    };
-    let rust = find(Hub::Rust).ok_or_else(|| format!("no rust result on {platform}"))?;
-    let node = find(Hub::Node).ok_or_else(|| {
-        format!("no node result on {platform}: checks never reached cannot be counted")
-    })?;
+    let rust = results
+        .iter()
+        .find(|r| lane.is(r) && r.platform == platform)
+        .ok_or_else(|| format!("no {} result on {platform}", lane.name()))?;
+    let node = results
+        .iter()
+        .find(|r| r.hub == Hub::Node && r.cli_bin.is_none() && r.platform == platform)
+        .ok_or_else(|| {
+            format!("no node result on {platform}: checks never reached cannot be counted")
+        })?;
     let node_passed = |file: &str| {
         node.files
             .iter()
@@ -86,7 +142,7 @@ pub fn measure(
             .map_or(0, |f| f.passed)
     };
     let mut files = BTreeMap::new();
-    for file in set {
+    for file in &lane.set(set) {
         let reach = node_passed(file);
         let entry = match rust.files.iter().find(|f| &f.file == file) {
             Some(f) => Entry {
@@ -113,25 +169,55 @@ pub fn compare(base: &Baseline, results: &[RunResult], set: &[String]) -> Compar
         baseline_not_run: base.files.values().map(|e| e.not_run).sum(),
         ..Comparison::default()
     };
-    let (v2_commit, now) = match measure(results, set, &base.platform) {
+    if let Some(now) = lane(base, &base.files, results, set, Lane::Rust, &mut c) {
+        c.failed = now.failed;
+        c.not_run = now.not_run;
+    }
+    if !base.cli.is_empty() {
+        c.cli = lane(base, &base.cli, results, set, Lane::Cli, &mut c);
+    }
+    c
+}
+
+/// One lane against its table: its lines go to `c`; its totals, when it could be measured.
+fn lane(
+    base: &Baseline,
+    table: &BTreeMap<String, Entry>,
+    results: &[RunResult],
+    set: &[String],
+    lane: Lane,
+    c: &mut Comparison,
+) -> Option<Totals> {
+    // The CLI lane's lines say so; the Rust hub's are as they always were.
+    let name = |file: &str| match lane {
+        Lane::Rust => file.to_string(),
+        Lane::Cli => format!("cli lane {file}"),
+    };
+    let (v2_commit, now) = match measure(results, set, &base.platform, lane) {
         Ok(m) => m,
         Err(e) => {
             c.worse.push(e);
-            return c;
+            return None;
         }
     };
-    c.failed = now.values().map(|e| e.failed).sum();
-    c.not_run = now.values().map(|e| e.not_run).sum();
+    let totals = Totals {
+        failed: now.values().map(|e| e.failed).sum(),
+        not_run: now.values().map(|e| e.not_run).sum(),
+        baseline_failed: table.values().map(|e| e.failed).sum(),
+        baseline_not_run: table.values().map(|e| e.not_run).sum(),
+    };
     if v2_commit != base.v2_commit {
         c.worse.push(format!(
-            "the baseline is for v2 {} and the run for v2 {}: take the baseline again (oracle baseline)",
+            "the baseline is for v2 {} and the {} run for v2 {}: take the baseline again (oracle baseline)",
             short(&base.v2_commit),
+            lane.name(),
             short(&v2_commit)
         ));
-        return c;
+        return Some(totals);
     }
-    for (file, n) in &now {
-        let Some(b) = base.files.get(file) else {
+    for (key, n) in &now {
+        let file = &name(key);
+        let Some(b) = table.get(key) else {
             if n.green {
                 c.better.push(format!("{file}: new in the set, green"));
             } else {
@@ -170,14 +256,15 @@ pub fn compare(base: &Baseline, results: &[RunResult], set: &[String]) -> Compar
             c.better.push(line());
         }
     }
-    for file in base.files.keys() {
+    for file in table.keys() {
         if !now.contains_key(file) {
             c.worse.push(format!(
-                "{file}: in the baseline but not in the oracle set: take the baseline again"
+                "{}: in the baseline but not in the oracle set: take the baseline again",
+                name(file)
             ));
         }
     }
-    c
+    Some(totals)
 }
 
 /// A new baseline from a run (`oracle baseline`).
@@ -187,12 +274,30 @@ pub fn take(
     platform: &str,
     source: &str,
 ) -> Result<Baseline, String> {
-    let (v2_commit, files) = measure(results, set, platform)?;
+    let (v2_commit, files) = measure(results, set, platform, Lane::Rust)?;
+    // The CLI lane when the run has it, at the same v2 commit.
+    let cli = if results
+        .iter()
+        .any(|r| Lane::Cli.is(r) && r.platform == platform)
+    {
+        let (cli_commit, cli) = measure(results, set, platform, Lane::Cli)?;
+        if cli_commit != v2_commit {
+            return Err(format!(
+                "the rust run is for v2 {} and the cli lane run for v2 {}",
+                short(&v2_commit),
+                short(&cli_commit)
+            ));
+        }
+        cli
+    } else {
+        BTreeMap::new()
+    };
     Ok(Baseline {
         source: source.to_string(),
         v2_commit,
         platform: platform.to_string(),
         files,
+        cli,
     })
 }
 
@@ -207,6 +312,12 @@ pub fn text(c: &Comparison) -> String {
         c.baseline_not_run,
         if c.worse.is_empty() { "" } else { "  GREW" }
     );
+    if let Some(t) = &c.cli {
+        s += &format!(
+            "  cli lane: failed {} (baseline {}), never reached {} (baseline {})\n",
+            t.failed, t.baseline_failed, t.not_run, t.baseline_not_run
+        );
+    }
     for w in &c.worse {
         s += &format!("  worse: {w}\n");
     }
@@ -248,6 +359,7 @@ mod tests {
             oracle: 1,
             hub,
             hub_bin: None,
+            cli_bin: None,
             platform: "linux-x86_64".into(),
             v2_commit: "c0ffee".into(),
             invariance: vec![],
@@ -394,5 +506,80 @@ mod tests {
         );
         let c = compare(&base(), &[node(), rust((3, 1), Status::Green)], &set()[..2]);
         assert!(c.worse[0].starts_with("c.test.js: in the baseline but not"));
+    }
+
+    fn cli_set() -> Vec<String> {
+        let mut s = set();
+        s.push("x-cli.test.js".into());
+        s
+    }
+
+    fn with_cli(rust_x: (u32, u32), cli_x: (u32, u32)) -> Vec<RunResult> {
+        let mut n = node();
+        n.files.push(file("x-cli.test.js", Status::Green, 30, 0));
+        let mut r = rust((3, 1), Status::Green);
+        r.files
+            .push(file("x-cli.test.js", Status::Transit, rust_x.0, rust_x.1));
+        let mut cli = run(
+            Hub::V2,
+            vec![file("x-cli.test.js", Status::Transit, cli_x.0, cli_x.1)],
+        );
+        cli.cli_bin = Some("faustian".into());
+        vec![n, r, cli]
+    }
+
+    #[test]
+    fn the_cli_lane_has_its_own_table_apart_from_the_rust_hubs() {
+        let b = take(&with_cli((28, 0), (5, 20)), &cli_set(), "linux-x86_64", "t").unwrap();
+        assert_eq!(b.files["x-cli.test.js"].gap(), 2, "the Rust hub's numbers");
+        assert_eq!(
+            b.cli.keys().collect::<Vec<_>>(),
+            ["x-cli.test.js"],
+            "only the CLI tests"
+        );
+        assert_eq!(
+            b.cli["x-cli.test.js"],
+            Entry {
+                green: false,
+                failed: 20,
+                not_run: 5
+            }
+        );
+        // The same numbers: nothing worse, and the report sees no extra hub.
+        let c = compare(&b, &with_cli((28, 0), (5, 20)), &cli_set());
+        assert!(c.worse.is_empty() && c.better.is_empty(), "{c:?}");
+        assert_eq!(c.cli.as_ref().map(|t| (t.failed, t.not_run)), Some((20, 5)));
+        // The CLI lane's gap grew; the Rust hub's is the same.
+        let c = compare(&b, &with_cli((28, 0), (3, 20)), &cli_set());
+        assert_eq!(
+            c.worse,
+            ["cli lane x-cli.test.js: not passed 25 → 27 (failed 20 → 20, never reached 5 → 7)"]
+        );
+        // It fell: better, and the Rust hub's growth is still its own line.
+        let c = compare(&b, &with_cli((20, 0), (10, 2)), &cli_set());
+        assert_eq!(
+            c.better,
+            ["cli lane x-cli.test.js: not passed 25 → 20 (failed 20 → 2, never reached 5 → 18)"]
+        );
+        assert_eq!(
+            c.worse,
+            ["x-cli.test.js: not passed 2 → 10 (failed 0 → 0, never reached 2 → 10)"]
+        );
+        assert!(text(&c).contains("cli lane: failed 2 (baseline 20)"));
+    }
+
+    #[test]
+    fn a_baseline_with_a_cli_table_wants_the_cli_lanes_result() {
+        let b = take(&with_cli((28, 0), (5, 20)), &cli_set(), "linux-x86_64", "t").unwrap();
+        let mut runs = with_cli((28, 0), (5, 20));
+        runs.pop();
+        let c = compare(&b, &runs, &cli_set());
+        assert_eq!(c.worse, ["no cli lane result on linux-x86_64"]);
+        // A baseline without one does not ask for it, and its file has no `cli` key.
+        let plain = base();
+        assert!(plain.cli.is_empty());
+        assert!(!serde_json::to_string(&plain).unwrap().contains("\"cli\""));
+        let c = compare(&plain, &[node(), rust((3, 1), Status::Green)], &set());
+        assert!(c.worse.is_empty() && c.cli.is_none(), "{c:?}");
     }
 }

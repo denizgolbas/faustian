@@ -31,8 +31,8 @@ target/debug/oracle verify --v2=/tmp/v2                        # değişmezlik d
 target/debug/oracle run --hub=node --hub-bin="$BIN" --v2=/tmp/v2 --jobs=2 --out=node.json
 target/debug/oracle run --hub=rust [--hub-bin=<rust hub>] --v2=/tmp/v2 --out=rust.json
 target/debug/oracle report --json node.json rust.json          # hub başına yüzde, iletim tablosu, kayıtlı kümeler, eşitlik CLI sütunu
-target/debug/oracle report --baseline=testing/oracle/transit-baseline.json node.json rust.json   # iletim tablosu büyüdüyse 1
-target/debug/oracle baseline --source="<koşu>" node.json rust.json > testing/oracle/transit-baseline.json   # tabanı yeniden al
+target/debug/oracle report --baseline=testing/oracle/transit-baseline.json node.json rust.json cli.json   # iletim tablosu büyüdüyse 1
+target/debug/oracle baseline --source="<koşu>" node.json rust.json cli.json > testing/oracle/transit-baseline.json   # tabanı yeniden al
 target/debug/oracle discover --v2=/tmp/v2 --v2-commit=<sha> --jobs=6   # kümeyi yeniden çıkarır ve manifest'i yazar
 ```
 
@@ -140,6 +140,8 @@ Rust hub'ın ikilisi gelince (2mwct1) CI'daki `--hub=rust` işi (v3'e push ve PR
 - rust ya da node sonucu yoksa;
 - v2 iğnesi değişmişse.
 
+CLI şeridinin (rfmv8x) kendi tablosu vardır: tabandaki `cli`. Aynı kurallarla, aynı node sonucuna göre sayılır. Rust hub'ın tablosundan ayrı tutulur, çünkü aynı dosya (`cli.test.js`) orada başka bir ikilinin sayısıdır. Satırları `cli lane <dosya>` diye başlar. Tabanda `cli` varsa CLI şeridinin sonucu da gerekir; yoksa rapor kırmızıdır. `oracle baseline`'a CLI şeridinin sonucu da verilirse `cli` tablosunu da yazar.
+
 Sayılar düştüğünde rapor bunu `better:` satırlarında yazar. Aynı PR'da taban `oracle baseline` ile yeniden alınır, böylece tablo yalnız küçülür.
 
 **Eşdeğer olamayan dosyalar.** v3'ün hub'ının bilerek yapmadığı bir şeye dayanan bir dosya, manifest'in `not_equivalent` listesine yazılır: `{path, hub: "rust", why}`. Böyle bir dosya yine koşulur ama o hub için hiçbir zaman yeşil sayılmaz; notu `not equivalent: <why>` olur. Kırmızıysa kırmızı kalır. Liste yalnız `rust`'ı adlandırabilir, yalnız manifest'in hub testlerini ve her girdinin bir sebebi olmalı; yoksa `verify` kırmızıdır. Bugün tek girdi `link-hub`: iki sahte penceresi v2'nin pencere protokolünü konuşuyor, v3'ün hub'ı ise pencere sunmuyor. Kontrollerinin v3 karşılıkları faustiand'ın testlerindedir.
@@ -159,7 +161,7 @@ target/debug/oracle run --hub=v2 --cli-bin=target/debug/faustian --v2=/tmp/v2 --
 - Kabukla (`exec`, `shell: true`) ya da komut satırına gömülü başlatılan bir CLI yönlendirilemez: `unredirected <test> cli-…` yazılır. Preload'u atlayıp koşan bir v2 CLI süreci de kendini aynı biçimde yazar.
 - `--cli-bin` verilince bir dosya ancak en az bir CLI başlatması yönlendirildiyse ve yönlendirilemeyen olmadıysa yeşil sayılır. Geçmeyen dosya **iletimdedir**, şerit kırmızı olmaz. Dosya adı verilmezse manifest'in `cli.test.js` ile biten hub testleri koşar.
 - Çıktının sonunda `CLI lane:` özeti vardır: dosya başına durum, geçen/düşen sayısı ve FAIL satırları. Tam çıktı `--logs` klasöründedir.
-- `oracle.yml`'in `cli` işi bunu Linux'ta koşar. Özet işin özetine yazılır, sonuç ve günlükler `cli-lane-Linux` yapıtındadır. `oracle report`'a girmez, çünkü yüzdeleri 29 dosyalık kümeye göredir.
+- `oracle.yml`'in `cli` işi bunu Linux'ta koşar. Özet işin özetine yazılır, sonuç ve günlükler `cli-lane-Linux` yapıtındadır. `oracle report`'ta hub satırı olmaz, çünkü yüzdeler 29 dosyalık kümeye göredir. Rapor sonucu yalnız iletim tabanının `cli` tablosu için okur (2mwct1).
 - Sınama `tests/cli_lane.rs`'tedir (yalnız Unix).
 
 SEA derlemesi `ORACLE_TRACE=1` ile adım adım izlenir.
