@@ -6334,16 +6334,37 @@ impl Hub {
         }
     }
 
-    /// `mcpClients.list | add | update | remove`: the MCP clients outside Faustian, the proven
-    /// window's only ([`crate::mcp::clients`], refused `proven_window_only`). The log has a client's id, name and grants,
-    /// never its token.
+    /// `mcpClients.list | add | update | remove`: the MCP clients outside Faustian
+    /// ([`crate::mcp::clients`]). `list` only reads, and never has a token or its hash: the
+    /// proven window's and the user's terminal's (a `cli` connection whose process is the user's,
+    /// or any `cli` with `agents.treeCheck` off), plan/19 §3c. `add`, `update` and `remove` are
+    /// the proven window's, or the owner's on a card the terminal opens ([`owner::CARD_OPS`]);
+    /// anyone else is refused `proven_window_only`.
     fn mcp_clients(
         &self,
         conn: &Conn,
         op: &str,
         args: &Map<String, Value>,
     ) -> Result<Value, HubError> {
-        proven_window(conn, op)?;
+        let terminal = conn.role() == Role::Cli
+            && matches!(
+                self.rules(conn),
+                crate::tree::Rules::User | crate::tree::Rules::Unchecked
+            );
+        if !(op == "mcpClients.list" && terminal) {
+            proven_window(conn, op)?;
+        }
+        self.mcp_clients_now(op, args)
+    }
+
+    /// `mcpClients.*` done as asked: the caller's gate, or the owner allowed it on a card. The
+    /// log has a client's id, name and grants, never its token; the token is in `add`'s answer
+    /// only, to the connection that asked.
+    pub(crate) fn mcp_clients_now(
+        &self,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
         let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
         let c = &self.clients;
         let done = match op {
