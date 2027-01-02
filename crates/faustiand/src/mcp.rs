@@ -505,6 +505,14 @@ fn team_words(name: &str, words: &str) -> Value {
 fn team_tool(name: &str, keep: &[&str], words: &str, args: &[(&str, &str)]) -> Value {
     let mut tool = team_words(name, words);
     let schema = &mut tool["inputSchema"];
+    // An argument named here that the table does not have would be left out unseen: a test
+    // building the tools fails on it instead (`every_tools_arguments_are_the_op_tables`).
+    for k in keep.iter().chain(args.iter().map(|(k, _)| k)) {
+        debug_assert!(
+            schema["properties"].get(*k).is_some(),
+            "{name}: {k} is no argument of the op table's"
+        );
+    }
     if let Some(props) = schema["properties"].as_object_mut() {
         props.retain(|k, _| keep.contains(&k.as_str()));
         for (k, said) in args {
@@ -1293,6 +1301,60 @@ mod tests {
         );
         // An op no tool has is the op's own business.
         assert_eq!(bad_args("team.stop", &args(json!({"anything": 1}))), None);
+    }
+
+    /// CLI-1.13: the MCP tools are made from the op table (`schema/ops.json`), so a tool and
+    /// its op cannot drift apart. Each tool, the agents' and the outside clients' own, is the
+    /// table's tool of its op; each of its arguments is one of the op's, with the table's type,
+    /// limits and choices (only its words may be the team's); what it requires the op requires;
+    /// it takes no other argument. An op given a tool in the table is listed or waits in
+    /// `NOT_YET` / the CLI's `NO_TOOL_YET` (`tests/ops_coverage.rs`).
+    #[test]
+    fn every_tools_arguments_are_the_op_tables() {
+        let without_words = |v: &Value| {
+            let mut v = v.clone();
+            if let Some(o) = v.as_object_mut() {
+                o.remove("description");
+            }
+            v
+        };
+        let tools = all_tools();
+        assert!(tools.as_array().unwrap().len() > 30);
+        for t in tools.as_array().unwrap() {
+            let name = t["name"].as_str().unwrap();
+            let op = faustian_proto::generated::ops::OPS
+                .iter()
+                .find(|o| o.tool == Some(name))
+                .unwrap_or_else(|| panic!("{name} is no tool of the op table"));
+            let table = from_ops(op.name);
+            assert_eq!(table["name"], name);
+            let (mine, theirs) = (&t["inputSchema"], &table["inputSchema"]);
+            assert_eq!(mine["type"], "object", "{name}");
+            assert_eq!(
+                mine["additionalProperties"], theirs["additionalProperties"],
+                "{name}"
+            );
+            for (k, p) in mine["properties"].as_object().unwrap() {
+                let Some(q) = theirs["properties"].get(k) else {
+                    panic!("{name}: {k} is no argument of {}", op.name);
+                };
+                assert_eq!(without_words(p), without_words(q), "{name}.{k}");
+            }
+            let required = |s: &Value| -> Vec<String> {
+                s["required"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r.as_str().map(str::to_string))
+                    .collect()
+            };
+            let kept = mine["properties"].as_object().unwrap();
+            let want: Vec<String> = required(theirs)
+                .into_iter()
+                .filter(|r| kept.contains_key(r))
+                .collect();
+            assert_eq!(required(mine), want, "{name}: required");
+        }
     }
 
     /// Once the tools are listed, what the server keeps of the op table is the ops its tools are
