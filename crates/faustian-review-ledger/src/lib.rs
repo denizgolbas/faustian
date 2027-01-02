@@ -44,7 +44,7 @@
 //!   the newer records it does not interpret ([`Body::Newer`]).
 //!
 //! Not here: blobs (the store is ED-M1-30), replay into buffers (ED-M1-33) and the review store
-//! (ED-M1-34). The editor core's `crates/kod_review` shows the replay this reader is for.
+//! (ED-M1-34). The spike `spikes/s4/crates/kod_review` shows the replay this reader is for.
 
 pub mod format;
 #[rustfmt::skip]
