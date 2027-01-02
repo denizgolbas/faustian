@@ -99,8 +99,28 @@ const KINDS: &[(&str, &[Via])] = &[
         "confirmDevice",
         &[Later("device.erase"), Later("device.delete")],
     ),
-    // Item: va2qqd (its services), zzkypd (more of them).
-    ("docker", &[Later("docker.")]),
+    // The containers (xxn13c); the rest of them: items va2qqd (its services), zzkypd (more of
+    // them). `docker.shell` is v3's, a terminal of the hub.
+    (
+        "docker",
+        &[
+            Op("docker.containers"),
+            Later("docker.engines"),
+            Later("docker.projects"),
+            Later("docker.inspect"),
+            Later("docker.logs"),
+            Later("docker.stats"),
+            Later("docker.images"),
+            Later("docker.volumes"),
+            Later("docker.networks"),
+            Later("docker.start"),
+            Later("docker.stop"),
+            Later("docker.restart"),
+            Later("docker.pause"),
+            Later("docker.unpause"),
+            Later("docker.composeUp"),
+        ],
+    ),
     ("transcript", &[Op("chat.read"), Tool("read_chat")]),
     // A work item's chat, opened or taken up again, and what is delivered into it.
     ("itemChat", &[Op("item.start"), Op("item.continue")]),

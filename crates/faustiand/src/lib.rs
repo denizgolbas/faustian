@@ -34,6 +34,7 @@ pub mod attach;
 pub mod chats;
 pub mod compaction;
 pub mod daemon;
+pub mod docker;
 pub mod events;
 pub mod handover;
 pub mod hub;

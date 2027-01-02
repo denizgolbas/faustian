@@ -1038,7 +1038,9 @@ impl BufferSnapshot {
                 inserted += len;
             }
             if removed > 0 || !text.is_empty() {
-                visible.replace(new_start..new_start + removed, text);
+                visible
+                    .replace(new_start..new_start + removed, text)
+                    .expect("an edit's range is checked against the visible text");
             }
             full_ranges.push(FullOffset(full_start)..FullOffset(full_end));
             patch.push(Edit {
@@ -1312,7 +1314,9 @@ impl<'a> Pass<'a, '_> {
         let at = self.new.summary().deleted;
         if range.len() <= COPY_DELETED_UP_TO {
             let text: String = self.old_visible.chunks_in_range(range).collect();
-            self.deleted.replace(at..at, &text);
+            self.deleted
+                .replace(at..at, &text)
+                .expect("a tombstone's place is a char boundary of the deleted text");
         } else {
             let mut rope = self.deleted.slice(0..at);
             rope.append(self.old_visible.slice(range));

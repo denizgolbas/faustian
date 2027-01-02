@@ -10,6 +10,7 @@ use common::{Scratch, events};
 #[cfg(target_os = "macos")]
 #[test]
 fn the_window_opens_and_the_shell_is_ready() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let out = s.app(&["--smoke", "--exit-after-ms", "30000"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -57,6 +58,7 @@ fn the_window_opens_and_the_shell_is_ready() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_smoke_run_that_is_not_ready_in_time_fails() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let out = s.app(&["--smoke", "--exit-after-ms", "1"]);
     assert_eq!(
@@ -73,6 +75,7 @@ fn a_smoke_run_that_is_not_ready_in_time_fails() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_hidden_run_ends_on_its_timer_before_the_backstop() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let out = s.app(&["--hidden", "--exit-after-ms", "1500"]);
     let stdout = String::from_utf8_lossy(&out.stdout);

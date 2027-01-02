@@ -10,14 +10,18 @@ use kod_sum_tree::{ContextLessSummary, Dimension};
 /// A position as (row, column). The column counts **bytes** (UTF-8) from the start of the row.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Hash)]
 pub struct Point {
+    /// Row, counting `\n` from 0.
     pub row: u32,
+    /// Bytes from the start of the row.
     pub column: u32,
 }
 
 /// A position as (row, column). The column counts **UTF-16 code units**, the LSP default encoding.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Hash)]
 pub struct PointUtf16 {
+    /// Row, counting `\n` from 0.
     pub row: u32,
+    /// UTF-16 code units from the start of the row.
     pub column: u32,
 }
 
@@ -30,6 +34,7 @@ pub struct OffsetUtf16(pub usize);
 pub(crate) struct CharCount(pub usize);
 
 impl Point {
+    /// The point at `row`, `column`.
     pub const fn new(row: u32, column: u32) -> Self {
         Self { row, column }
     }
@@ -54,6 +59,7 @@ impl Point {
 }
 
 impl PointUtf16 {
+    /// The point at `row`, `column`.
     pub const fn new(row: u32, column: u32) -> Self {
         Self { row, column }
     }
@@ -84,14 +90,19 @@ pub struct TextSummary {
     pub len: usize,
     /// Chars (Unicode scalar values).
     pub chars: usize,
+    /// UTF-16 code units.
     pub len_utf16: OffsetUtf16,
     /// Number of `\n` as rows, and the byte length of the last row as column.
     pub lines: Point,
+    /// Chars in the first row, without its `\n`.
     pub first_line_chars: u32,
+    /// Chars in the last row (after the last `\n`).
     pub last_line_chars: u32,
+    /// UTF-16 code units in the last row.
     pub last_line_len_utf16: u32,
     /// The row with the most chars; the first such row on a tie.
     pub longest_row: u32,
+    /// Chars in [`TextSummary::longest_row`], without its `\n`.
     pub longest_row_chars: u32,
 }
 
@@ -138,6 +149,8 @@ impl TextSummary {
         s
     }
 
+    /// [`TextSummary::lines`] with the last row measured in UTF-16: the end of the span as a
+    /// [`PointUtf16`].
     pub fn lines_utf16(&self) -> PointUtf16 {
         PointUtf16::new(self.lines.row, self.last_line_len_utf16)
     }

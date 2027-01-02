@@ -128,7 +128,7 @@ fn incremental_reparse_matches_fresh_parse() {
     let mut r = Rng(42);
     for step in 0..120 {
         let (range, ins) = valid_edit(&mut r, &text);
-        let e = apply_edit(&mut rope, range.clone(), ins);
+        let e = apply_edit(&mut rope, range.clone(), ins).unwrap();
         text.replace_range(range, ins);
         tree.edit(&e);
         tree = match parse(&mut p, &rope, Some(&tree), &ParseScope::Full, &cancel, None) {
@@ -224,7 +224,7 @@ fn background_parser_keeps_only_the_newest_version() {
     let mut last = 0;
     for v in 1..=40u64 {
         let (range, ins) = valid_edit(&mut r, &text);
-        let e = apply_edit(&mut rope, range.clone(), ins);
+        let e = apply_edit(&mut rope, range.clone(), ins).unwrap();
         text.replace_range(range, ins);
         bg.submit(v, rope.clone(), vec![e], ParseScope::Full);
         last = v;
@@ -326,7 +326,7 @@ fn input_edit_matches_naive_points() {
         }
         let start = point(&text, range.start);
         let old_end = point(&text, range.end);
-        let e = apply_edit(&mut rope, range.clone(), &ins);
+        let e = apply_edit(&mut rope, range.clone(), &ins).unwrap();
         text.replace_range(range.clone(), &ins);
         let new_end = point(&text, range.start + ins.len());
         assert_eq!(

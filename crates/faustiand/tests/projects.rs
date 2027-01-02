@@ -6476,3 +6476,449 @@ async fn a_projects_files_are_committed_as_v2_commits_them_and_nothing_else() {
     assert_eq!(commits(), "2");
     stop(c, &root).await;
 }
+
+/// The last chat row of item `id` in the runtime file `file`.
+#[cfg(unix)]
+fn last_row(file: &Path, id: &str) -> Value {
+    let r: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    r["items"][id]["chats"]
+        .as_array()
+        .and_then(|l| l.last().cloned())
+        .unwrap_or(Value::Null)
+}
+
+/// The stand-in agent's process id, as it wrote it in its folder.
+#[cfg(unix)]
+fn stub_pid(folder: &Path) -> u32 {
+    std::fs::read_to_string(folder.join("stub.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+/// Chat `chat`'s page now (its last 50 items).
+#[cfg(unix)]
+async fn page(c: &HubClient, chat: &str) -> Value {
+    c.call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap()
+}
+
+/// v2's workitems-close, its first scene (checks 5–9, 16, 18): an item's agent says done; its
+/// chat is closed no sooner than v2's 1.5 s after its last
+/// words, its agent ends, and its session id stays on the item's row. Opened again (Sürdür,
+/// `item.continue`), it is the same chat with the same session and waits for the user: nothing
+/// is sent to it. A follow-up there does not close it, as its item did not finish again: an
+/// item's chat finished after it is closed, and it stays open.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_items_chat_closes_after_its_last_words_and_opens_again_waiting() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let worktree = repo.join(".faustian/worktrees/m0n1p2");
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &a, "You are working on item 3.2").await;
+    let agent = stub_pid(&worktree);
+    let session = last_row(&runtime_file, "m0n1p2")["sessionId"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    assert!(session.starts_with("stub-"), "{session:?}");
+    settled(&mut events).await;
+
+    // 5–9: its agent says done (the review's message is Faustian's, so the chat is not the
+    // user's); closed a moment after its last words, its agent stopped, its session kept.
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "m0n1p2", "comment": "Fixed.\nITEM: done: Fixed it."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, "m0n1p2", "toReview").await;
+    let said = page(&c, &a).await;
+    let last_words = said["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|i| i["kind"] == "agent")
+        .unwrap()
+        .clone();
+    assert!(
+        last_words["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("ITEM: done: Fixed it."),
+        "{last_words}"
+    );
+    until_closed(&c, &a).await;
+    let row = last_row(&runtime_file, "m0n1p2");
+    let (closed, spoke) = (
+        row["closed"].as_u64().unwrap(),
+        last_words["time"].as_u64().unwrap(),
+    );
+    // v2's CLOSE_AFTER_MS: the moment its last words are seen for.
+    let after = 1500;
+    assert!(
+        closed >= spoke + after,
+        "closed {} ms after its last words, before {after}",
+        closed.saturating_sub(spoke)
+    );
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(agent) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("its agent ends");
+    assert_eq!(row["sessionId"], json!(session), "{row}");
+
+    // 16: opened again, the same chat and session, and it waits for the user: idle, nothing
+    // sent to it since the review's message.
+    let opened = c
+        .call_raw("item.continue", json!({"item": "m0n1p2"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&opened["chat"], &opened["resumed"], &opened["sessionId"]),
+        (&json!(a), &json!("reopened"), &json!(session)),
+        "{opened}"
+    );
+    let mut now = Value::Null;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            now = page(&c, &a).await;
+            if now["meta"]["state"] == "idle" {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("not idle: {now}"));
+    let last_user = now["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|i| i["kind"] == "user")
+        .unwrap()
+        .clone();
+    assert!(
+        last_user["text"].as_str().unwrap().starts_with("Fixed."),
+        "something was sent to it: {last_user}"
+    );
+
+    // 18: the user's follow-up there does not close it: its item did not finish again. An
+    // item's chat finished after it is closed (each is looked at a moment after its turn), and
+    // it is still open.
+    agent_says(&c, &a, "Bir de şunu sor: hazır mı?").await;
+    let other = c
+        .call_raw("item.start", json!({"item": "t6v7w8", "account": "claude"}))
+        .await
+        .unwrap();
+    let b = other["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &b, "You are working on item").await;
+    settled(&mut events).await;
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "t6v7w8", "comment": "Go.\nITEM: done: Read it."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, "t6v7w8", "toReview").await;
+    until_closed(&c, &b).await;
+    assert!(open_chats(&c).await.contains(&a), "the follow-up closed it");
+    stop(c, &root).await;
+}
+
+/// v2's workitems-close, its later scenes (checks 21–32): an item set done while its agent's
+/// turn waits on a permission card is not closed (an item's chat finished after it is), and
+/// is closed once the permission is answered and the turn ends; one whose agent asks the user
+/// (`faustian-choices`) at the end, one the user wrote to while it finished, and one finished
+/// with the setting off stay open (idle); a chat started for no item stays open though it says
+/// `ITEM: done`; only the finished items' chats were closed.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_items_chat_waits_for_its_turn_and_stays_open_while_it_is_the_users() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let titles = [
+        "Ödeme adımı",
+        "Giriş sayfası",
+        "Kargo seçimi",
+        "Fatura ekranı",
+        "Profil sayfası",
+    ];
+    let made = c
+        .call_raw(
+            "items.create",
+            json!({"project": "fixt01", "parent": "g0al00",
+                "items": titles.iter().map(|t| json!({"title": t})).collect::<Vec<_>>()}),
+        )
+        .await
+        .unwrap();
+    let id = |title: &str| -> String {
+        made["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["title"] == title)
+            .unwrap_or_else(|| panic!("no {title}: {made}"))["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let start = |item: String| {
+        let c = &c;
+        async move {
+            let r = c
+                .call_raw("item.start", json!({"item": item, "account": "claude"}))
+                .await
+                .unwrap();
+            let chat = r["chat"].as_str().unwrap().to_string();
+            agent_answers(c, &chat, "You are working on item").await;
+            chat
+        }
+    };
+    let reopen = |item: String, comment: &'static str| {
+        let c = &c;
+        async move {
+            c.call_raw("item.reopen", json!({"item": item, "comment": comment}))
+                .await
+                .unwrap();
+        }
+    };
+    let state = |chat: String| {
+        let c = &c;
+        async move {
+            page(c, &chat).await["meta"]["state"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        }
+    };
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+
+    // 21–23: sent back with a permission to ask, the item set done while the card is open: not
+    // closed, though an item's chat finished after it is.
+    let odeme = start(id("Ödeme adımı")).await;
+    settled(&mut events).await;
+    reopen(id("Ödeme adımı"), "permission please").await;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while state(odeme.clone()).await != "permission" {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("its agent asks permission");
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": id("Ödeme adımı"), "status": "done"}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, &id("Ödeme adımı"), "done").await;
+    let giris = start(id("Giriş sayfası")).await;
+    settled(&mut events).await;
+    reopen(
+        id("Giriş sayfası"),
+        "Go.\nITEM: done: Giriş sayfası yapıldı",
+    )
+    .await;
+    until_status(&c, &id("Giriş sayfası"), "toReview").await;
+    until_closed(&c, &giris).await;
+    assert!(open_chats(&c).await.contains(&odeme), "closed mid-turn");
+    assert_eq!(state(odeme.clone()).await, "permission");
+
+    // 25, 26: done with choices for the user: open.
+    let kargo = start(id("Kargo seçimi")).await;
+    settled(&mut events).await;
+    reopen(
+        id("Kargo seçimi"),
+        "Hangisiyle gidelim?\n```faustian-choices\n1. Kargo firması | Yurtiçi | Aras\n```\nITEM: done: Kargo seçimi hazır",
+    )
+    .await;
+    until_status(&c, &id("Kargo seçimi"), "toReview").await;
+
+    // 27, 28: the user writes to it as it finishes: it is theirs, open.
+    let fatura = start(id("Fatura ekranı")).await;
+    settled(&mut events).await;
+    reopen(
+        id("Fatura ekranı"),
+        "Go.\nITEM: done: Fatura ekranı yapıldı",
+    )
+    .await;
+    c.call_raw(
+        "chat.send",
+        json!({"chat": fatura, "text": "Rengi de mavi olsun."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, &id("Fatura ekranı"), "toReview").await;
+    agent_answers(&c, &fatura, "Rengi de mavi olsun.").await;
+
+    // 29, 30: the setting off: it finishes, and its chat stays open.
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.closeFinishedChats", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+    let profil = start(id("Profil sayfası")).await;
+    settled(&mut events).await;
+    reopen(
+        id("Profil sayfası"),
+        "Go.\nITEM: done: Profil sayfası yapıldı",
+    )
+    .await;
+    until_status(&c, &id("Profil sayfası"), "toReview").await;
+    settled(&mut events).await;
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.closeFinishedChats", "choice": "on"}),
+    )
+    .await
+    .unwrap();
+
+    // 31: the user's own chat, though it says ITEM: done.
+    let own = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": repo.to_string_lossy(),
+                "prompt": "Kendi işim\nITEM: done: kendi işim bitti"}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    agent_answers(&c, &own, "Kendi işim").await;
+
+    // 24: the permission answered, the turn ends: closed. Every other chat finished long
+    // before it, so each was looked at, and (32) only the finished items' chats were closed.
+    let card = page(&c, &odeme).await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|i| i["kind"] == "permission")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    c.call_raw(
+        "permission.answer",
+        json!({"chat": odeme, "item": card, "option": "allow"}),
+    )
+    .await
+    .unwrap();
+    until_closed(&c, &odeme).await;
+    let open = open_chats(&c).await;
+    for (chat, open_now) in [
+        (&giris, false),
+        (&odeme, false),
+        (&kargo, true),
+        (&fatura, true),
+        (&profil, true),
+        (&own, true),
+    ] {
+        assert_eq!(open.contains(chat), open_now, "{chat}: {open:?}");
+    }
+    for chat in [&kargo, &fatura, &profil, &own] {
+        assert_eq!(state(chat.clone()).await, "idle", "{chat}");
+    }
+    stop(c, &root).await;
+}
+
+/// v2's workitems test, its progress through the service ("progress: API shows 3/5", green once
+/// the last child is accepted): an item's progress is its accepted children of the counted ones
+/// (a draft is not counted), read again after each change. Accepting a child moves its parent
+/// on; sent back by the review, it moves back; complete once its children and its own work are
+/// accepted.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_accepted_or_reopened_item_moves_its_parents_progress() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let repo = base.join("repo");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let folders = json!([repo.to_string_lossy()]);
+    let parent = || {
+        let c = &c;
+        let folders = folders.clone();
+        async move {
+            let snap = c
+                .call_raw(
+                    "project.snapshot",
+                    json!({"project": "fixt01", "folders": folders}),
+                )
+                .await
+                .unwrap();
+            let it = snap["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["id"] == "d4e5f6")
+                .unwrap()
+                .clone();
+            let p = &it["progress"];
+            (p["done"].clone(), p["total"].clone(), p["complete"].clone())
+        }
+    };
+    let status = |item: &str, to: &str| {
+        c.call_raw(
+            "item.setStatus",
+            json!({"item": item, "status": to, "folders": folders}),
+        )
+    };
+    // Its children m0n1p2 (done) and t6v7w8 (to review); h7j8k9 is a draft.
+    let now = |done: u64, complete: bool| (json!(done), json!(2), json!(complete));
+    assert_eq!(parent().await, now(0, false));
+    status("m0n1p2", "accepted").await.unwrap();
+    assert_eq!(parent().await, now(1, false));
+    // The last child accepted: all its children are, but it has work of its own, still running.
+    status("t6v7w8", "accepted").await.unwrap();
+    assert_eq!(parent().await, now(2, false));
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "t6v7w8", "comment": "Once more.", "folders": folders}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(parent().await, now(1, false));
+    // Itself accepted once its children are: complete.
+    status("t6v7w8", "accepted").await.unwrap();
+    status("d4e5f6", "accepted").await.unwrap();
+    assert_eq!(parent().await, now(2, true));
+    stop(c, &root).await;
+}

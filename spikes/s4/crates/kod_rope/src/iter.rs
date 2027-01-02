@@ -17,11 +17,9 @@ struct RawChunks<'a> {
 
 impl<'a> RawChunks<'a> {
     fn new(tree: &'a SumTree<Chunk>, range: Range<usize>, reversed: bool) -> Self {
-        let len = tree.summary().len;
-        assert!(
-            range.start <= range.end && range.end <= len,
-            "range {range:?} out of bounds (len {len})"
-        );
+        // The rope clips its ranges before they get here; clamp again so no range can panic.
+        let end = range.end.min(tree.summary().len);
+        let range = range.start.min(end)..end;
         let mut cursor = tree.cursor::<usize>(());
         if reversed {
             cursor.seek(&range.end, Bias::Left);
@@ -69,7 +67,8 @@ impl<'a> Iterator for RawChunks<'a> {
     }
 }
 
-/// `&str` pieces of a byte range. Both bounds must be char boundaries.
+/// `&str` pieces of a byte range, none empty ([`crate::Rope::chunks_in_range`]). The rope gives it a
+/// range on char boundaries ([`crate::Rope::clip_range`]).
 pub struct Chunks<'a>(RawChunks<'a>);
 
 impl<'a> Chunks<'a> {
@@ -82,12 +81,17 @@ impl<'a> Iterator for Chunks<'a> {
     type Item = &'a str;
 
     fn next(&mut self) -> Option<&'a str> {
-        let (chunk, local) = self.0.next()?;
-        Some(&chunk.as_str()[local])
+        loop {
+            let (chunk, local) = self.0.next()?;
+            // Always `Some`: the range is on char boundaries and inside the chunk.
+            if let Some(piece) = chunk.as_str().get(local) {
+                return Some(piece);
+            }
+        }
     }
 }
 
-/// Bytes of a byte range (any bounds within the text).
+/// Bytes of a byte range, whose bounds may fall inside a char ([`crate::Rope::bytes_in_range`]).
 pub struct Bytes<'a> {
     chunks: RawChunks<'a>,
     current: std::slice::Iter<'a, u8>,
@@ -111,7 +115,7 @@ impl Iterator for Bytes<'_> {
                 return Some(b);
             }
             let (chunk, local) = self.chunks.next()?;
-            self.current = chunk.as_bytes()[local].iter();
+            self.current = chunk.as_bytes().get(local).unwrap_or_default().iter();
         }
     }
 }

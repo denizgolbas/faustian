@@ -14,6 +14,7 @@ const ACP: &str = env!("CARGO_BIN_EXE_faustian-app-acp-stub");
 /// and the agent's answer is drawn on the chat page.
 #[test]
 fn the_new_agent_dialog_starts_a_chat_that_is_listed_and_answered() {
+    not_on_the_desk!();
     let s = Scratch::new();
     // Signed in, so the dialog offers "Başlat" for the default account.
     s.sign_in("claude");

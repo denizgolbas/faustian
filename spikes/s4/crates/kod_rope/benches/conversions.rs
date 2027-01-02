@@ -175,8 +175,8 @@ fn main() {
                         let mut r = rope.clone();
                         let start = Instant::now();
                         for &o in &edits {
-                            r.replace(o..o, "x");
-                            r.replace(o..o + 1, "");
+                            r.replace(o..o, "x").unwrap();
+                            r.replace(o..o + 1, "").unwrap();
                         }
                         black_box(&r);
                         start.elapsed().as_nanos() as f64 / (2 * edits.len()) as f64

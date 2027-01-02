@@ -1894,6 +1894,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-actions"
+version = "0.0.0"
+dependencies = [
+ "fa-ui",
+ "serde_json",
+]
+
+[[package]]
 name = "fa-chat-live"
 version = "0.0.0"
 dependencies = [
@@ -2059,6 +2067,7 @@ name = "faustian-app"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "fa-actions",
  "fa-chat-live",
  "fa-chat-pane",
  "fa-island-host",

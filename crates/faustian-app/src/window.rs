@@ -2017,6 +2017,14 @@ impl AppWindow {
                 self.split_wanted = true;
                 cx.notify();
             }
+            // v2's command bar (the page's ⌘K, ⌘⇧P, F1, the top bar's button): the key table's
+            // `palette.open`, as the chord gives it, so the page and the key take one way. The
+            // palette itself is gymy0f's; until then that is the `action` line only.
+            PaneApp::Palette(prefix) => {
+                let args = prefix.map(|p| json!({"prefix": p}));
+                self.focus_action_from("palette.open", args.as_ref(), "shell", window);
+                cx.notify();
+            }
             // A pane's head: "Yan sohbeti kapat" / "Bölmeyi kapat" (that one goes), "Odakta aç",
             // a click in it.
             PaneApp::Pane { op, chat } => {

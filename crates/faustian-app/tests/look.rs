@@ -353,6 +353,7 @@ impl Look {
 
 #[test]
 fn the_first_screen_of_a_new_root_says_how_to_sign_in() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let mut l = Look::start(&s, &drv);
@@ -436,6 +437,7 @@ fn needs(l: &Look) -> Result<(Vec<[String; 3]>, String), String> {
 /// and in the order the chat's notices ask for them; the sign-in waits for them.
 #[test]
 fn with_nothing_installed_the_first_screen_says_what_to_install_in_order() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let bare = Bare::new(&s);
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -469,6 +471,7 @@ fn with_nothing_installed_the_first_screen_says_what_to_install_in_order() {
 /// `adapters` folder).
 #[test]
 fn with_node_installed_the_first_screen_says_to_install_the_adapter() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let bare = Bare::new(&s);
     bare.program("node");
@@ -496,6 +499,7 @@ fn with_node_installed_the_first_screen_says_to_install_the_adapter() {
 /// again (the accounts, and with them `setup`, are read again), the screen says how to sign in.
 #[test]
 fn with_only_claude_missing_the_first_screen_says_so_then_how_to_sign_in() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let bare = Bare::new(&s);
     bare.program("node");
@@ -533,6 +537,7 @@ fn with_only_claude_missing_the_first_screen_says_so_then_how_to_sign_in() {
 
 #[test]
 fn the_shell_and_the_chat_draw_something_where_they_belong() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -907,6 +912,7 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
 /// - `15-projects.png`: Projeler with the scene's project and its items.
 #[test]
 fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     common::scene(&s);
     let drv = client::Scratch::new(s.dir.path()).unwrap();
