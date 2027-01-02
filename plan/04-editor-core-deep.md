@@ -91,9 +91,9 @@ Signatures are design targets. Names may change in S4, but the **semantics** wri
 
 ```rust
 pub struct Rope { /* SumTree<Chunk> */ }
-pub struct Chunk { /* ArrayString<CHUNK_MAX> + newline/char/utf16 bitmaps */ }
-pub const CHUNK_MIN: usize = 128;      // S4 tunes; Zed's PR #10321 shows chunk size drives memory
-pub const CHUNK_MAX: usize = 256;
+pub struct Chunk { /* [u8; CHUNK_MAX] + newline/char bitmaps + 4-byte-char count (bitmap with `wide-bits`) */ }
+pub const CHUNK_MIN: usize = 512;      // CHUNK_MAX / 2; Zed's PR #10321 shows chunk size drives memory
+pub const CHUNK_MAX: usize = 1024;     // z10zfo (S4 chose it, §5.2); was 256
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct TextSummary {
@@ -1159,7 +1159,20 @@ The debug watchdog (09 B17) fails tests when the main thread blocks for over 16 
 | > 1 GB or binary | **BigFile viewer**, read-only | Off | No | Accept-only |
 
 **B12 (50 MB, memory ≤ 2× file):**
-- Rope memory depends on chunk size: Zed's 64-byte chunks gave about 2.9× for a 138 MB file (PR #10321). With `CHUNK_MAX = 256`, our estimate is ≈ 1.3–1.5× (ArrayString about 75% full + summaries), but this is **unmeasured**. ED-S4-03 measures it.
+- Rope memory depends on chunk size: Zed's 64-byte chunks gave about 2.9× for a 138 MB file (PR #10321). ED-S4-03 measured ours: at `CHUNK_MAX = 256` the rope alone is 1.82× the file, and 1.45× at 1024 without the 4-byte-char bitmap (plan/p0/s4-editor-cekirdegi.md §3).
+- **Default since z10zfo: `CHUNK_MAX = 1024`, no 4-byte-char bitmap** (the bitmap is the opt-in feature `wide-bits`). The same B4a, B5 and B12 probes (`kod_bench::budgets`, the core's share, no window) at the old and the new default, one after the other on the same machine. s4-measure with `layouts_only`: Linux ubuntu-24.04 (run 53283054266), Windows windows-2025 (53283056920), 5 runs each; macOS macos-15 arm64 (53283059769), 4 runs, since GitHub found no machine for run 3. Each cell is the median of the runs, with the worst run in brackets:
+
+  | probe | Linux 256 | Linux 1024 | Windows 256 | Windows 1024 | macOS 256 | macOS 1024 |
+  |---|---:|---:|---:|---:|---:|---:|
+  | B4a, 1,000 lines, p95 of 200 keys (ms; budget 2) | 0.017 [0.018] | 0.036 [0.038] | 0.021 [0.030] | 0.079 [0.116] | 0.014 [0.029] | 0.048 [0.082] |
+  | B5, 100,000 lines, p95 of 200 keys (ms; budget 2) | 0.024 [0.031] | 0.039 [0.044] | 0.028 [0.032] | 0.042 [0.052] | 0.036 [0.056] | 0.054 [0.067] |
+  | B12, 50 MB: open + first screen's window parse (ms; budget 300) | 115.8 [121.7] | 117.1 [119.0] | 75.0 [78.8] | 68.3 [73.0] | 81.9 [82.8] | 87.4 [154.1] |
+  | B12 memory added, × file (budget 2) | 1.964 [2.000] | 1.726 [1.884] | 1.948 [1.955] | 1.559 [1.562] | 1.925 [1.955] | 1.492 [1.492] |
+
+  The memory metric is PSS on Linux, private bytes on Windows and `phys_footprint` on macOS.
+  - Typing costs 1.5–4 times more per key, as zw4cd2 found: a 1024-byte chunk is copied and rescanned on each edit. The worst run is still 0.116 ms, 6% of the 2 ms.
+  - B12's open time does not change beyond noise. macOS's 154 ms is one run out of four; its other three runs are 83–88 ms.
+  - B12's memory is the reason for the change. At 256 the worst Linux run was at the 2× limit (1.9995×), with no room for anything else. At 1024 the worst run is 1.88×.
 - A tree-sitter tree for 50 MB of code is not counted here, because 50 MB is in the windowed-parse tier above.
 
 ### 5.3 Large diffs
