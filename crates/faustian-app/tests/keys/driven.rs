@@ -665,42 +665,70 @@ pub fn hint_mode(d: &Driven) -> Result<(), String> {
     } else {
         ("Control", "ControlLeft", "ctrlKey: true,")
     };
-    let hints = |after: u64, on: bool| -> Result<u64, String> {
+    // The app's next `name` event after `after` whose data has `field` equal to `want`: its
+    // seq. Order, not time: the hold's timer is the app's, and a slow runner only delays it.
+    let next = |name: &str, after: u64, field: &str, want: Value| -> Result<u64, String> {
         let e = d.call(
             "wait_for",
-            json!({"cond": {"event": "hints", "after": after}, "timeout_ms": WAIT_MS}),
+            json!({"cond": {"event": name, "after": after}, "timeout_ms": WAIT_MS}),
         )?;
-        assert_eq!(e["event"]["data"]["on"], on, "{e}");
-        e["event"]["seq"].as_u64().ok_or("hints with no seq".into())
+        let seq = e["event"]["seq"].as_u64().ok_or("an event with no seq")?;
+        let got = &e["event"]["data"][field];
+        if *got != want {
+            return Err(format!(
+                "{name} after {after}: {field} {got}, not {want}: {e}"
+            ));
+        }
+        Ok(seq)
     };
-    let release = format!(
-        "const e = new KeyboardEvent('keyup', {{ key: '{key}', code: '{code}', bubbles: true }}); \
-         (document.activeElement || document.body).dispatchEvent(e); return true;"
-    );
+    let up = |k: &str, c: &str| {
+        format!(
+            "{{ const e = new KeyboardEvent('keyup', {{ key: '{k}', code: '{c}', bubbles: true }}); \
+             (document.activeElement || document.body).dispatchEvent(e); }}"
+        )
+    };
+    let down = |k: &str, c: &str, mods: &str| {
+        format!(
+            "{{ {} }}",
+            press(k, c, mods).replace("return e.defaultPrevented;", "")
+        )
+    };
     d.start_chat()?;
     // The shell page draws its search box with its key (⌥⌘J, Ctrl+Alt+J).
     d.there("shell", "[aria-keyshortcuts]")?;
     let t = d.last_seq()?;
     // Held for a chord: the key goes down, then K while it is down. No hints.
     d.chat(&format!(
-        "{{ {} }} {{ {} }} return true;",
-        press(key, code, held).replace("return e.defaultPrevented;", ""),
-        press("k", "KeyK", held).replace("return e.defaultPrevented;", "")
+        "{} {} return true;",
+        down(key, code, held),
+        down("k", "KeyK", held)
     ))?;
     let (m, _) = command_key();
     let t = action(d, t, "palette.open", &Value::Null, &format!("{m}-k"))?;
-    d.chat(&release)?;
-    // Held alone: the hints show, in the shell page as well as in the chat.
-    d.chat(&press(key, code, held))?;
-    let t = hints(t, true)?;
-    let count = |island: &str| -> Result<u64, String> {
-        d.call(
-            "island.eval",
-            json!({"island": island,
-                "js": "return document.querySelectorAll('[data-faustian-hint]').length;"}),
-        )
-        .map(|v| v.as_u64().unwrap_or(0))
-    };
+    d.chat(&format!("{} return true;", up(key, code)))?;
+    // The key, then Alt while it is down (Windows and Linux: AltGr is Ctrl+Alt): a hold
+    // starts and ends at once; no hints.
+    let with_alt = held.replace(',', ", altKey: true,");
+    let before_alt = t;
+    d.chat(&format!(
+        "{} {} {} {} return true;",
+        down(key, code, held),
+        down("Alt", "AltRight", &with_alt),
+        up("Alt", "AltRight"),
+        up(key, code)
+    ))?;
+    let t = next("key_mod", t, "alone", json!(true))?;
+    let t = next("key_mod", t, "alone", json!(false))?;
+    // Held alone: first the page's key.mod, then the app's hints, shown in the shell page as
+    // well as in the chat.
+    d.chat(&format!("{} return true;", down(key, code, held)))?;
+    let held_at = next("key_mod", t, "alone", json!(true))?;
+    // The first hints since the key went down with Alt: this hold's, none before it.
+    let on = next("hints", before_alt, "on", json!(true))?;
+    assert!(
+        on > held_at,
+        "hints on ({on}) before the key went down alone ({held_at})"
+    );
     d.call(
         "island.wait_for",
         json!({"island": "shell", "selector": "[data-faustian-hint]", "timeout_ms": WAIT_MS}),
@@ -720,15 +748,32 @@ pub fn hint_mode(d: &Driven) -> Result<(), String> {
             .is_some_and(|all| all.iter().any(|b| b == want)),
         "the search box's key {want} among the badges: {badge}"
     );
+    let none_left = |island: &str| {
+        d.call(
+            "island.wait_for",
+            json!({"island": island, "selector": "body",
+                "until": "return document.querySelectorAll('[data-faustian-hint]').length === 0 || null;",
+                "timeout_ms": WAIT_MS}),
+        )
+    };
     // Let go: they go, everywhere.
-    d.chat(&release)?;
-    hints(t, false)?;
+    d.chat(&format!("{} return true;", up(key, code)))?;
+    let off = next("hints", on, "on", json!(false))?;
+    none_left("shell")?;
+    none_left("chat")?;
+    // Held again, then a click in the page (a ⌘-click): they go as well.
+    d.chat(&format!("{} return true;", down(key, code, held)))?;
+    let on = next("hints", off, "on", json!(true))?;
     d.call(
         "island.wait_for",
-        json!({"island": "shell", "selector": "#root",
-            "until": "return document.querySelectorAll('[data-faustian-hint]').length === 0 || null;",
-            "timeout_ms": WAIT_MS}),
+        json!({"island": "shell", "selector": "[data-faustian-hint]", "timeout_ms": WAIT_MS}),
     )?;
-    assert_eq!(count("chat")?, 0);
+    d.chat(
+        "{ const e = new PointerEvent('pointerdown', { bubbles: true }); \
+         (document.activeElement || document.body).dispatchEvent(e); } return true;",
+    )?;
+    next("hints", on, "on", json!(false))?;
+    none_left("shell")?;
+    d.chat(&format!("{} return true;", up(key, code)))?;
     Ok(())
 }

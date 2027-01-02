@@ -28,9 +28,12 @@
 //   is down true; up, or another key while it is down, or the page losing the keyboard: key.mod
 //   {meta: false, ctrl: false}. The host times the hold (hint mode; a page's timers sleep in a
 //   hidden window).
+// - A click or a scroll while the command key is down alone, or while the hints show:
+//   key.mod {meta: false, ctrl: false} (it ends hint mode, as a key does).
 // - key.hints {on} from the host: on, a badge over each shown element that has
 //   aria-keyshortcuts, with its first key (⌥⌘J on macOS, Ctrl+Alt+J elsewhere: init.platform,
-//   else the engine's navigator.platform); off, none.
+//   else the engine's navigator.platform); off, none. A badge that does not fit in the page is
+//   not drawn; when two touch (a narrow pane), only those of [data-hint-own] elements are left.
 //   The badges are aria-hidden: a screen reader reads aria-keyshortcuts itself.
 // - key.reserved {chords} from the host replaces the reserved list. "*" among them: every
 //   keydown with a chord is sent so (the host waits for the second key of ⌘K ⌘←).
@@ -233,7 +236,8 @@
 
   // Hint mode: the command key held alone (key.mod); the host says when the badges show.
   let modDown = null; // "meta" or "control" while it is down alone
-  let badges = [];
+  let badges = []; // {b, own}
+  let hintsOn = false;
   let mac = false;
 
   function modUp() {
@@ -253,6 +257,14 @@
       }
     }
     if (bare === null || bare !== modDown) modUp();
+  }
+
+  // A click (⌘-click too) or a scroll ends hint mode, as a key does: while the command key is
+  // down alone here, or while the hints show (the keyboard may be in another page).
+  function onPointer() {
+    if (modDown === null && !hintsOn) return;
+    modDown = null;
+    bridge.send("key.mod", { meta: false, ctrl: false });
   }
 
   function onKeyUp(e) {
@@ -279,8 +291,9 @@
   }
 
   function setHints(on) {
-    for (const b of badges) b.remove();
+    for (const { b } of badges) b.remove();
     badges = [];
+    hintsOn = on;
     if (!on) return;
     const height = g.innerHeight || 0;
     const width = g.innerWidth || 0;
@@ -311,8 +324,24 @@
       s.font = "600 11px/20px system-ui, -apple-system, sans-serif";
       s.whiteSpace = "nowrap";
       doc.body.appendChild(b);
-      badges.push(b);
+      badges.push({ b, own: el.hasAttribute("data-hint-own") });
     }
+    // The badges do not cover the page: one that does not fit in it is not drawn; when two
+    // touch (a narrow pane), only the page's own ([data-hint-own]) are left.
+    const box = ({ b }) => b.getClientRects()[0];
+    const fits = (x) => {
+      const r = box(x);
+      return r && r.left >= 0 && r.top >= 0 && r.right <= width && r.bottom <= height;
+    };
+    const touch = (x, y) => {
+      const a = box(x);
+      const c = box(y);
+      return a.left <= c.right && c.left <= a.right && a.top <= c.bottom && c.top <= a.bottom;
+    };
+    let kept = badges.filter(fits);
+    if (kept.some((x, i) => kept.slice(i + 1).some((y) => touch(x, y)))) kept = kept.filter((x) => x.own);
+    for (const x of badges) if (!kept.includes(x)) x.b.remove();
+    badges = kept;
   }
 
   function onKeyDown(e) {
@@ -398,6 +427,8 @@
     if (parts.length) g.addEventListener("keydown", onTabUnused, false);
     g.addEventListener("keyup", onKeyUp, true);
     g.addEventListener("blur", modUp);
+    g.addEventListener("pointerdown", onPointer, true);
+    g.addEventListener("wheel", onPointer, { capture: true, passive: true });
     doc.addEventListener("focusin", onFocusIn);
     doc.addEventListener("focusout", queueReport);
     g.addEventListener("focus", queueReport);

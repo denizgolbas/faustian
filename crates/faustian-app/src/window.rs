@@ -850,7 +850,7 @@ impl AppWindow {
                 .unwrap_or(true)
         });
         // Back in the window (after signing in in a terminal, say): the accounts are read again.
-        cx.observe_window_activation(window, |this, window, _| {
+        cx.observe_window_activation(window, |this, window, cx| {
             faustian_app::wake::wake();
             if window.is_window_active() {
                 this.activated();
@@ -859,6 +859,7 @@ impl AppWindow {
             } else {
                 // The keyboard went to another window: no key will come up here.
                 this.focus_state.hints_end();
+                this.hints_apply(cx);
             }
         })
         .detach();
@@ -999,8 +1000,6 @@ impl AppWindow {
             || self.smoke
             || self.smoke_chat.is_some()
             || self.smoke_shell.is_some()
-            // Hint mode's hold is timed by the tick.
-            || self.focus_state.hints_timing()
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1015,7 +1014,7 @@ impl AppWindow {
         }
         self.watch_pages(window, cx);
         self.keys_tick(cx);
-        self.hints_tick(cx);
+        self.hints_apply(cx);
         self.leave_tick(window, cx);
         self.restart_tick(window, cx);
         if std::mem::take(&mut self.split_wanted) {
@@ -3451,13 +3450,24 @@ impl Render for AppWindow {
                 self.focus_state.in_term(),
             ))
             .on_key_down(cx.listener(Self::focus_key))
-            .on_modifiers_changed(cx.listener(|this, e: &gpui::ModifiersChangedEvent, _, _| {
-                this.focus_state.modifiers(&e.modifiers)
+            .on_modifiers_changed(cx.listener(|this, e: &gpui::ModifiersChangedEvent, _, cx| {
+                this.focus_state.modifiers(&e.modifiers);
+                this.hints_apply(cx);
             }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.focus_state.keyed = false),
             )
+            // A click (⌘-click too) or a scroll ends hint mode, as a key does; in a page
+            // focus.js says so (`key.mod`).
+            .on_any_mouse_down(cx.listener(|this, _, _, cx| {
+                this.focus_state.hints_end();
+                this.hints_apply(cx);
+            }))
+            .on_scroll(cx.listener(|this, _, _, cx| {
+                this.focus_state.hints_end();
+                this.hints_apply(cx);
+            }))
             .child(
                 div()
                     .h(px(TOP_BAR_HEIGHT))

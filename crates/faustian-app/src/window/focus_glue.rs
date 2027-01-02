@@ -113,8 +113,11 @@ pub(super) struct FocusState {
     keys: KeyFile,
     /// Hint mode: the command key held alone; the app holds the time (`faustian_app::hints`).
     hints: Hints,
-    /// What hint mode did since the tick last carried it out.
+    /// What hint mode did since it was last carried out.
     hint_change: Option<Change>,
+    /// The one timer of the hold being timed ([`hints::HOLD`]); dropped (cancelled) when the
+    /// hold ends first.
+    hint_timer: Option<gpui::Task<()>>,
 }
 
 /// How often the tick looks whether keymap.json changed.
@@ -201,6 +204,7 @@ impl FocusState {
             keys,
             hints: Hints::default(),
             hint_change: None,
+            hint_timer: None,
             focus,
             root: cx.focus_handle(),
             handles: HashMap::new(),
@@ -230,19 +234,14 @@ impl FocusState {
     pub(super) fn modifiers(&mut self, m: &gpui::Modifiers) {
         let alone =
             hints::command_alone(Platform::current(), m.control, m.alt, m.shift, m.platform);
-        let change = self.hints.modifiers(alone, Instant::now());
+        let change = self.hints.modifiers(alone);
         self.hint(change);
     }
 
-    /// A key, or the window no longer active: hint mode ends.
+    /// A key, a click, a scroll, or the window no longer active: hint mode ends.
     pub(super) fn hints_end(&mut self) {
         let change = self.hints.end();
         self.hint(change);
-    }
-
-    /// A hold is being timed: the window ticks often.
-    pub(super) fn hints_timing(&self) -> bool {
-        self.hints.timing()
     }
 
     /// The hints show: the top bar draws its stops' keys.
@@ -282,19 +281,20 @@ impl FocusState {
         }
         // Hint mode: the page says when the command key goes down alone and up again; a
         // chord it sends is a key pressed, which ends the hold.
+        // Only the page with the keyboard starts a hold (`hints::page_mod`).
         if env.t == s1_focus::msg::MOD {
-            let said: Option<s1_focus::msg::KeyMod> =
-                env.b.clone().and_then(|b| serde_json::from_value(b).ok());
-            let mac = Platform::current() == Platform::Mac;
-            let alone = said.is_some_and(|m| {
-                if mac {
-                    m.meta && !m.ctrl
-                } else {
-                    m.ctrl && !m.meta
-                }
-            });
-            let change = self.hints.modifiers(alone, Instant::now());
-            self.hint(change);
+            let keyboard = self.focus.owner().on_island().map(str::to_string);
+            let said = hints::page_mod(
+                Platform::current(),
+                keyboard.as_deref(),
+                island,
+                env.b.as_ref(),
+            );
+            report("key_mod", json!({"island": island, "alone": said}));
+            if let Some(alone) = said {
+                let change = self.hints.modifiers(alone);
+                self.hint(change);
+            }
             return true;
         }
         if env.t == s1_focus::msg::CHORD {
@@ -416,11 +416,25 @@ impl AppWindow {
         }
     }
 
-    /// Hint mode from the tick: the hold is timed here, by the app; what changed goes to the
-    /// top bar (drawn again) and to every page (`key.hints`), with a `hints` event line.
-    pub(super) fn hints_tick(&mut self, cx: &mut Context<Self>) {
-        let now = self.focus_state.hints.tick(Instant::now());
-        self.focus_state.hint(now);
+    /// Hint mode carried out (from the tick, a modifier, a click or a scroll, the hold's
+    /// timer): a hold that started gets its one timer, one that ended loses it; what changed
+    /// goes to the top bar (drawn again) and to every page (`key.hints`), with a `hints` event
+    /// line.
+    pub(super) fn hints_apply(&mut self, cx: &mut Context<Self>) {
+        if let Some(n) = self.focus_state.hints.take_start() {
+            self.focus_state.hint_timer = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(hints::HOLD).await;
+                let _ = this.update(cx, |this, cx| {
+                    let change = this.focus_state.hints.fire(n);
+                    this.focus_state.hint(change);
+                    this.hints_apply(cx);
+                });
+            }));
+        } else if !self.focus_state.hints.holding() && !self.focus_state.hints.on() {
+            // Ended before it fired: cancelled. (After it fired the task is over; dropping
+            // it then is a no-op.)
+            self.focus_state.hint_timer = None;
+        }
         let Some(change) = self.focus_state.hint_change.take() else {
             return;
         };
@@ -929,6 +943,7 @@ impl AppWindow {
         };
         // A key was pressed: the command key was held for a chord, not for the hints.
         self.focus_state.hints_end();
+        self.hints_apply(cx);
         self.focus_state.keyed = true;
         if matches!(self.focus_state.focus.owner(), Owner::Native(stop) if stop == focus::RETRY)
             && matches!(chord.to_string().as_str(), "enter" | "space")
