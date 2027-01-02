@@ -1397,6 +1397,14 @@ fn show_waiting(e: &mut Entry, w: &Waiting) {
     }
 }
 
+/// A steered message, taken into the running turn: its user item now, between the agent's
+/// words, which stay one text ([`Chat::interject`]).
+fn show_joining(e: &mut Entry, w: &Waiting) {
+    let from = e.chat.interject();
+    show_waiting(e, w);
+    e.chat.joined_since(from);
+}
+
 /// How long an agent may take to start (spawn, `initialize`, the session): 120 s, or
 /// `FAUSTIAN_AGENT_START_MS`.
 fn start_limit() -> Duration {
@@ -4732,8 +4740,7 @@ impl Hub {
             .with_chat(key, |e| {
                 let (waiting, index) = e.session.steering.remove(&tag)?;
                 if taken {
-                    e.chat.close_open();
-                    show_waiting(e, &waiting);
+                    show_joining(e, &waiting);
                     Some(false)
                 } else {
                     put_back(e, waiting, index);
@@ -4976,8 +4983,7 @@ impl Hub {
                     AgentEvent::Steered { tag, injected, .. } => {
                         if let Some((waiting, index)) = e.session.steering.remove(&tag) {
                             if injected {
-                                e.chat.close_open();
-                                show_waiting(e, &waiting);
+                                show_joining(e, &waiting);
                             } else {
                                 put_back(e, waiting, index);
                                 put_back_one.set(true);
@@ -5540,7 +5546,9 @@ impl Hub {
             let e = Self::chat_of(&mut chats, name)?;
             // A message to a closed chat opens it again.
             let back = self.reopen(e);
-            e.chat.close_open();
+            // What its agent is writing is not cut: the message's user item comes when it goes
+            // ([`Hub::next_turn`]) or joins the turn ([`Hub::steer_in`]), each ending it then, as
+            // v2's `send` queues a message without touching the transcript.
             // A chat whose agent did not start says "send your message again", while what was
             // sent still waits (it reached no agent): the same message again is that one, and
             // the start sends it once. (Its new copies of the same files are not kept twice.)
