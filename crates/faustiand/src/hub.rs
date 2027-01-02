@@ -7889,4 +7889,25 @@ mod tests {
         assert_eq!(tool_detail(&json!({"rawInput": {"other": "x"}})), "");
         assert_eq!(tool_detail(&json!({})), "");
     }
+
+    /// v2's `optionOf`: an effort the tool gives no category is found by its id; a model is
+    /// never taken for one, and a row with neither is no effort.
+    #[test]
+    fn an_effort_is_found_by_its_id_when_the_tool_gives_no_category() {
+        let rows = [
+            json!({"id": "model", "category": "", "current": "opus",
+                "choices": [{"value": "opus"}, {"value": "reasoning-max"}]}),
+            json!({"id": "reasoning_effort", "category": "", "current": "low",
+                "choices": [{"value": "low"}, {"value": "high"}]}),
+        ];
+        assert_eq!(
+            start_setting(&rows, "effort", "high").ok(),
+            Some(Some(("reasoning_effort".to_string(), "high".to_string())))
+        );
+        let none = [json!({"id": "speed", "category": "", "choices": [{"value": "high"}]})];
+        assert_eq!(
+            start_setting(&none, "effort", "high").err().map(|n| n.code),
+            Some("setting_missing")
+        );
+    }
 }

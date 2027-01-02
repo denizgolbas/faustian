@@ -116,6 +116,56 @@ impl KeyTable {
         Ok(table)
     }
 
+    /// A table with no bindings, to be filled with [`KeyTable::set`]: the app's table made
+    /// from the key map's layers (VS Code's base, this table, the user's keymap.json).
+    pub fn empty(name: &str, source: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            source: source.to_string(),
+            mac: BTreeMap::new(),
+            other: BTreeMap::new(),
+        }
+    }
+
+    /// Binds `keys` on `platform`, in place of what it had: one chord, or a sequence of them
+    /// with a space between (`cmd-k cmd-left`). Each chord is kept in its one spelling. A
+    /// sequence is never reserved itself; its first chord is what the handover waits on.
+    pub fn set(&mut self, platform: Platform, keys: &str, binding: Binding) -> Result<(), String> {
+        let parts = keys
+            .split(' ')
+            .map(|c| Chord::parse(c).map(|c| c.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        if parts.is_empty() || (parts.len() > 1 && binding.island) {
+            return Err(format!("key table: {keys:?} cannot be reserved"));
+        }
+        if !valid_action(&binding.action) {
+            return Err(format!("key table: bad action id {:?}", binding.action));
+        }
+        let map = match platform {
+            Platform::Mac => &mut self.mac,
+            Platform::Win | Platform::Linux => &mut self.other,
+        };
+        map.insert(parts.join(" "), binding);
+        Ok(())
+    }
+
+    /// Whether `chord` starts a sequence on `platform` (`cmd-k` of `cmd-k cmd-left`).
+    pub fn starts_sequence(&self, platform: Platform, chord: &str) -> bool {
+        let lead = format!("{chord} ");
+        self.map(platform).keys().any(|k| k.starts_with(&lead))
+    }
+
+    /// The chords that complete a sequence begun with `chord`, sorted.
+    pub fn sequel(&self, platform: Platform, chord: &str) -> Vec<String> {
+        let lead = format!("{chord} ");
+        self.map(platform)
+            .keys()
+            .filter_map(|k| k.strip_prefix(&lead))
+            .filter(|rest| !rest.contains(' '))
+            .map(str::to_string)
+            .collect()
+    }
+
     pub fn builtin(name: &str) -> Option<Self> {
         let (_, text) = BUILTIN.iter().find(|(n, _)| *n == name)?;
         Some(Self::from_json(text).expect("a built-in key table is valid"))
@@ -138,13 +188,20 @@ impl KeyTable {
     }
 
     /// The reserved chords on `platform`, sorted: the `reserved` list of `sys.init` and
-    /// `key.reserved`.
+    /// `key.reserved`. The first chord of a sequence is reserved too, bound alone or not: the
+    /// sequence must start from an island as well.
     pub fn reserved(&self, platform: Platform) -> Vec<String> {
-        self.map(platform)
+        let mut chords: Vec<String> = self
+            .map(platform)
             .iter()
-            .filter(|(_, b)| b.island)
-            .map(|(chord, _)| chord.clone())
-            .collect()
+            .filter_map(|(keys, b)| match keys.split_once(' ') {
+                Some((first, _)) => Some(first.to_string()),
+                None => b.island.then(|| keys.clone()),
+            })
+            .collect();
+        chords.sort();
+        chords.dedup();
+        chords
     }
 
     /// Every chord bound on `platform` with what it is bound to, sorted by chord.
@@ -239,6 +296,52 @@ mod tests {
             plan.binding(Platform::Mac, "alt-cmd-1"),
             klavye.binding(Platform::Mac, "alt-cmd-1")
         );
+    }
+
+    /// The app's table is made from the key map's layers: bindings set in order, a later one
+    /// in place of an earlier, and sequences that the handover completes.
+    #[test]
+    fn a_table_made_binding_by_binding() {
+        let mut t = KeyTable::empty("layers", "test");
+        let b = |action: &str, island| Binding {
+            action: action.into(),
+            args: None,
+            island,
+        };
+        t.set(Platform::Mac, "cmd-k", b("palette.open", true))
+            .unwrap();
+        t.set(Platform::Mac, "cmd-k cmd-left", b("pane.focusPrev", false))
+            .unwrap();
+        t.set(Platform::Mac, "cmd-k  left", b("pane.move", false))
+            .unwrap_err();
+        t.set(Platform::Mac, "cmd-k left", b("pane.move", false))
+            .unwrap();
+        t.set(Platform::Mac, "shift-cmd-p", b("palette.open", true))
+            .unwrap();
+        t.set(Platform::Mac, "cmd-shift-p", b("chat.new", true))
+            .unwrap();
+        assert_eq!(
+            t.binding(Platform::Mac, "shift-cmd-p").unwrap().action,
+            "chat.new"
+        );
+        assert_eq!(t.reserved(Platform::Mac), ["cmd-k", "shift-cmd-p"]);
+        t.set(Platform::Mac, "cmd-e cmd-e", b("chat.new", false))
+            .unwrap();
+        assert_eq!(t.reserved(Platform::Mac), ["cmd-e", "cmd-k", "shift-cmd-p"]);
+        assert!(t.binding(Platform::Mac, "cmd-e").is_none());
+        assert!(t.starts_sequence(Platform::Mac, "cmd-k"));
+        assert!(!t.starts_sequence(Platform::Mac, "cmd-left"));
+        assert!(!t.starts_sequence(Platform::Linux, "cmd-k"));
+        assert_eq!(t.sequel(Platform::Mac, "cmd-k"), ["cmd-left", "left"]);
+        assert_eq!(
+            t.binding(Platform::Mac, "cmd-k cmd-left").unwrap().action,
+            "pane.focusPrev"
+        );
+        assert!(
+            t.set(Platform::Mac, "cmd-k cmd-j", b("chat.new", true))
+                .is_err()
+        );
+        assert!(t.set(Platform::Mac, "cmd-j", b("nodot", false)).is_err());
     }
 
     #[test]

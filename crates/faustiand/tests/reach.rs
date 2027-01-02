@@ -482,3 +482,84 @@ async fn a_chats_peers_are_whom_its_agent_may_write_to_and_follow_each_change() 
     peers_are(a.clone(), json!([p("Uzak Recep", false)])).await;
     stop(app, &root).await;
 }
+
+/// Two chats on the same work but not on the team (one folder inside the other) reach each other
+/// with no question: a message answered in the call, one waited for later with `wait_reply`, and
+/// a stop (v2's mcp-same-work: "send_message with wait: the reply, no question", "wait_reply: no
+/// question", "stop: no question").
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chats_of_one_folder_message_wait_for_and_stop_each_other_without_a_question() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root, Role::Cli)).await.unwrap();
+    let work = dir.path().join("w");
+    let a = start(&c, &work, "hello a", false).await;
+    let b = start(&c, &work.join("sub"), "hello b", false).await;
+    assert_eq!(can_message(&c, &a, &b).await, json!(true));
+
+    let r = tool(
+        &c,
+        &a,
+        "send_message",
+        json!({"chat": b, "text": "near one", "wait": true}),
+    )
+    .await;
+    assert!(
+        r.contains(r#""status":"answered""#) && r.contains("near one"),
+        "{r}"
+    );
+
+    // b busy: the message waits its turn, and a waits for its answer in a later call.
+    c.call_raw("chat.send", json!({"chat": b, "text": "slow 3s"}))
+        .await
+        .unwrap();
+    page_until(&c, &b, |p| p["meta"]["state"] == "running").await;
+    let r = tool(
+        &c,
+        &a,
+        "send_message",
+        json!({"chat": b, "text": "near two"}),
+    )
+    .await;
+    assert!(r.contains(r#""status":"queued""#), "{r}");
+    let id = r
+        .split(r#""messageId":""#)
+        .nth(1)
+        .and_then(|t| t.split('"').next())
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_string();
+    let r = tool(
+        &c,
+        &a,
+        "wait_reply",
+        json!({"messageId": id, "timeoutSeconds": 60}),
+    )
+    .await;
+    assert!(
+        r.contains(r#""status":"answered""#) && r.contains("near two"),
+        "{r}"
+    );
+
+    // b busy again: a stops its turn.
+    c.call_raw("chat.send", json!({"chat": b, "text": "slow 30s"}))
+        .await
+        .unwrap();
+    page_until(&c, &b, |p| p["meta"]["state"] == "running").await;
+    let r = tool(&c, &a, "stop", json!({"chat": b})).await;
+    assert!(!r.contains("refused"), "{r}");
+    page_until(&c, &b, |p| p["meta"]["state"] == "idle").await;
+
+    // No card in either chat: nobody was asked.
+    for chat in [&a, &b] {
+        let p = page_until(&c, chat, |_| true).await;
+        assert!(
+            !p["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["kind"] == "permission"),
+            "{chat}: {p}"
+        );
+    }
+    stop(c, &root).await;
+}

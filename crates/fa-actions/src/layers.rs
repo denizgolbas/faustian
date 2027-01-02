@@ -24,6 +24,9 @@ pub enum Why {
     Args(String),
     /// The entry is not `{key, command, …}`.
     Malformed(String),
+    /// A user's binding with a `when`: the app sets no context keys yet, so it would never
+    /// run. One reason for the app's report and `faustian ui keymap check` (00fyzh).
+    NoContext,
 }
 
 impl Why {
@@ -34,6 +37,7 @@ impl Why {
             Why::When(e) => format!("when: {e}"),
             Why::Args(e) => format!("args: {e}"),
             Why::Malformed(e) => format!("malformed: {e}"),
+            Why::NoContext => "when: the app has no context keys yet".into(),
         }
     }
 }
@@ -260,6 +264,10 @@ pub fn vscode_layer(
                 continue;
             }
         };
+        if when.is_some() && layer == Layer::User {
+            drop(Why::NoContext);
+            continue;
+        }
         let args = e.get("args").cloned().or(fixed);
         if let Err(err) = crate::check(&action, args.as_ref(), crate::Surfaces::KEYMAP) {
             drop(Why::Args(format!("{err:?}")));
@@ -418,6 +426,21 @@ pub struct Invalid {
     pub message: String,
 }
 
+impl Invalid {
+    /// The one sentence the app's notice and `faustian ui keymap check` say.
+    pub fn notice(&self, locale: fa_ui::i18n::Locale) -> String {
+        fa_ui::i18n::text_with(
+            fa_ui::i18n::Key::KeymapInvalid,
+            locale,
+            &[
+                ("line", &self.line),
+                ("column", &self.column),
+                ("message", &self.message),
+            ],
+        )
+    }
+}
+
 /// What `faustian ui keymap check` reports (plan/03 §3.5, UI-1.11).
 #[derive(Clone, Debug)]
 pub struct Check {
@@ -443,14 +466,29 @@ impl Check {
 /// Checks the user's keymap.json (`None`: there is none) over the defaults on `os`. `Err` only
 /// when the shipped files do not read, which their tests rule out.
 pub fn check_user(user: Option<&str>, os: Os) -> Result<Check, String> {
+    load_user(user, os).map(|(_, check)| check)
+}
+
+/// The map in force with the user's keymap.json (`None`: there is none) on `os`, and its
+/// check: what the app puts in force and reports. A file that does not read leaves the
+/// defaults (`Check::invalid` says where).
+pub fn load_user(user: Option<&str>, os: Os) -> Result<(Keymap, Check), String> {
     let invalid = user.and_then(|text| {
         let parsed: Result<Value, _> = serde_json::from_str(&strip_jsonc(text));
         match parsed {
-            Err(e) => Some(Invalid {
-                line: e.line(),
-                column: e.column(),
-                message: e.to_string(),
-            }),
+            Err(e) => {
+                // serde's text ends in " at line L column C", which the fields already hold.
+                let text = e.to_string();
+                let message = match text.rfind(" at line ") {
+                    Some(at) => text[..at].to_string(),
+                    None => text,
+                };
+                Some(Invalid {
+                    line: e.line(),
+                    column: e.column(),
+                    message,
+                })
+            }
             Ok(v) if !v.is_array() => Some(Invalid {
                 line: 1,
                 column: 1,
@@ -469,13 +507,14 @@ pub fn check_user(user: Option<&str>, os: Os) -> Result<Check, String> {
         None => (0, Vec::new()),
     };
     let (map, _) = build(vscode_base(os), &t, FAUSTIAN_KEYS, user, os)?;
-    Ok(Check {
+    let check = Check {
         invalid,
         taken,
         dropped,
         bindings: map.bindings().len(),
         conflicts: crate::conflicts::check(&map),
-    })
+    };
+    Ok((map, check))
 }
 
 #[cfg(test)]
@@ -554,8 +593,14 @@ mod tests {
         assert_eq!(reasons[1], ("pane.split".into(), "key".into()));
         assert!(reasons[2].1.starts_with("when: "));
         assert!(reasons[3].1.starts_with("args: "));
-        assert_eq!(dropped.len(), 4);
-        assert_eq!(entries.len(), 4);
+        // The user's `when` of the kept grammar: the app has no context keys yet.
+        assert_eq!(reasons[4], ("layout.set".into(), Why::NoContext.reason()));
+        assert_eq!(dropped.len(), 5);
+        assert_eq!(entries.len(), 3);
+        // VS Code's own layer keeps its `when`s: they are the defaults' and stay.
+        let (base, dropped) = vscode_layer(file, &t, Layer::Base).unwrap();
+        assert_eq!((base.len(), dropped.len()), (4, 4));
+        assert!(matches!(&base[3], Entry::Add(b) if b.when_text.as_deref() == Some("!inputFocus")));
         assert!(
             matches!(&entries[1], Entry::Add(b) if b.action == "agent.goto" && b.args == Some(json!({"index": 2})))
         );

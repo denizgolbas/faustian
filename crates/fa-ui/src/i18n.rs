@@ -121,6 +121,7 @@ texts! {
     ActPendingAsk { tr: "Ajana sor", en: "Ask the agent" }
     ActThemeSet { tr: "Tema seç", en: "Set theme" }
     ActAppQuit { tr: "Çık", en: "Quit" }
+    KeymapInvalid { tr: "keymap.json okunamadı (satır {line}, sütun {column}): {message}. Varsayılan tuşlar geçerli.", en: "keymap.json does not read (line {line}, column {column}): {message}. The default keys stay." }
 }
 
 /// Diacritic look-alikes for the ASCII letters; the rest of the text stays as it is.
@@ -296,6 +297,17 @@ mod tests {
         assert_eq!(
             text_with(Key::FileSaved, Locale::Tr, &[("file", &"a.rs")]),
             "a.rs kaydedildi"
+        );
+    }
+
+    /// fa-actions' keymap.json notice (00fyzh): the place and serde's words fill in.
+    #[test]
+    fn the_keymap_notice_fills_in() {
+        let args: [(&str, &dyn fmt::Display); 3] =
+            [("line", &2), ("column", &16), ("message", &"expected `,`")];
+        assert_eq!(
+            text_with(Key::KeymapInvalid, Locale::Tr, &args),
+            "keymap.json okunamadı (satır 2, sütun 16): expected `,`. Varsayılan tuşlar geçerli."
         );
     }
 

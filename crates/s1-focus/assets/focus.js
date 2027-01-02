@@ -24,7 +24,8 @@
 // - A keydown whose chord is in the reserved list: preventDefault, stop, key.chord {chord,
 //   repeat}. Never while the key belongs to an input method (isComposing or keyCode 229).
 // - focus.changed {has, editable, role?, label?} whenever any of the four changes.
-// - key.reserved {chords} from the host replaces the reserved list.
+// - key.reserved {chords} from the host replaces the reserved list. "*" among them: every
+//   keydown with a chord is sent so (the host waits for the second key of ⌘K ⌘←).
 // - The focused element was taken out of the page (it drew that part again) and nothing else
 //   took focus: the composer gets it, else the element marked [data-home]. A page script that
 //   knows better (it finds the same element again) does so first; this runs after it.
@@ -225,7 +226,7 @@
   function onKeyDown(e) {
     if (composing(e)) return;
     const chord = chordOf(e);
-    if (chord === null || !reserved.has(chord)) return;
+    if (chord === null || !(reserved.has(chord) || reserved.has("*"))) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     bridge.send("key.chord", { chord, repeat: e.repeat === true });
