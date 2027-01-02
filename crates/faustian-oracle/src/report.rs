@@ -88,6 +88,10 @@ pub struct Report {
     pub missing: Vec<String>,
     pub unwrapped_paths: Vec<String>,
     pub parity_cli: Option<crate::parity::ParityCli>,
+    /// The run against `testing/oracle/transit-baseline.json` (`--baseline`): the transit table
+    /// only shrinks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<crate::baseline::Comparison>,
 }
 
 fn line(r: &RunResult, f: &FileResult) -> TransitLine {
@@ -199,6 +203,7 @@ pub fn build(
         proof,
         unwrapped_paths: UNWRAPPED_PATHS.iter().map(|s| s.to_string()).collect(),
         parity_cli: parity,
+        baseline: None,
     }
 }
 
@@ -268,6 +273,9 @@ pub fn text(rep: &Report) -> String {
             p.exception,
             p.rows.iter().filter(|r| !r.oracle_tests.is_empty()).count()
         );
+    }
+    if let Some(c) = &rep.baseline {
+        s += &crate::baseline::text(c);
     }
     s
 }

@@ -31,6 +31,8 @@ target/debug/oracle verify --v2=/tmp/v2                        # değişmezlik d
 target/debug/oracle run --hub=node --hub-bin="$BIN" --v2=/tmp/v2 --jobs=2 --out=node.json
 target/debug/oracle run --hub=rust [--hub-bin=<rust hub>] --v2=/tmp/v2 --out=rust.json
 target/debug/oracle report --json node.json rust.json          # hub başına yüzde, iletim tablosu, kayıtlı kümeler, eşitlik CLI sütunu
+target/debug/oracle report --baseline=testing/oracle/transit-baseline.json node.json rust.json   # iletim tablosu büyüdüyse 1
+target/debug/oracle baseline --source="<koşu>" node.json rust.json > testing/oracle/transit-baseline.json   # tabanı yeniden al
 target/debug/oracle discover --v2=/tmp/v2 --v2-commit=<sha> --jobs=6   # kümeyi yeniden çıkarır ve manifest'i yazar
 ```
 
@@ -39,7 +41,7 @@ target/debug/oracle discover --v2=/tmp/v2 --v2-commit=<sha> --jobs=6   # kümeyi
 | Kod | Anlamı |
 |---|---|
 | 0 | Tamam. Rust hub'da iletimde dosya olsa da 0'dır. |
-| 1 | node ya da v2 hub'ında kırmızı dosya var, ya da kümeden eksik dosya koşuldu. |
+| 1 | node ya da v2 hub'ında kırmızı dosya var, ya da kümeden eksik dosya koşuldu, ya da `--baseline` ile iletim tablosu büyüdü. |
 | 2 | Kullanım ya da kurulum hatası. |
 | 3 | Değişmezlik bozuk. |
 
@@ -129,6 +131,16 @@ Rust hub'ın ikilisi gelince (2mwct1) CI'daki `--hub=rust` işi (v3'e push ve PR
   - `FAUSTIAN_JOBS_KILL_MS`, `FAUSTIAN_JOBS_QUOTA_MS` (`jobs/runner.js`): iş öldürme ve kota süreleri.
   - `FAUSTIAN_MACHINES_LOOPBACK`, `FAUSTIAN_MACHINES_PAIR_MS`, `FAUSTIAN_MACHINES_PING_MS` (`remote/hub.js`, `remote/peers.js`): makineleri yerel döngüde eşle, süreler.
   - `FAUSTIAN_CHAT`, `FAUSTIAN_CHAT_TOKEN`, `FAUSTIAN_JOB`, `FAUSTIAN_RUN`, `FAUSTIAN_MCP_TOKEN` test ayarı değil, hub'ın çocuklarına verdiği oturum bağlamıdır; protokolün parçası olarak aynen uygulanır.
+
+**İletim tablosu yalnız küçülür (2mwct1).** `testing/oracle/transit-baseline.json` her hub testi için rust'ta (Linux) kaç kontrolün düştüğünü (`failed`) ve kaçına hiç varılmadığını (`not_run`) tutar. `not_run`, aynı rapordaki node sonucuna göre sayılır: node'un o dosyada geçtiği kontroller, eksi rust'ın geçtikleri ve düşürdükleri. Erken çöken ya da zaman aşımına uğrayan bir dosyanın düşeni azdır ama varılmayanı çoktur; yalnız düşene bakmak açığın çoğunu saklar. Bu yüzden `not_run` yeşil dosyalarda da tutulur: rust'ta yeşil bir dosya node'dan az kontrol koşmuş olabilir. CI'daki `oracle report --baseline=…` şu durumlarda kırmızıdır (çıkış 1):
+- bir sayı büyürse;
+- yeşil bir dosya yeşillikten çıkarsa;
+- tabanda olmayan bir dosya yeşil değilse;
+- tabanda olup kümede olmayan bir dosya varsa;
+- rust ya da node sonucu yoksa;
+- v2 iğnesi değişmişse.
+
+Sayılar düştüğünde rapor bunu `better:` satırlarında yazar. Aynı PR'da taban `oracle baseline` ile yeniden alınır, böylece tablo yalnız küçülür.
 
 **Eşdeğer olamayan dosyalar.** v3'ün hub'ının bilerek yapmadığı bir şeye dayanan bir dosya, manifest'in `not_equivalent` listesine yazılır: `{path, hub: "rust", why}`. Böyle bir dosya yine koşulur ama o hub için hiçbir zaman yeşil sayılmaz; notu `not equivalent: <why>` olur. Kırmızıysa kırmızı kalır. Liste yalnız `rust`'ı adlandırabilir, yalnız manifest'in hub testlerini ve her girdinin bir sebebi olmalı; yoksa `verify` kırmızıdır. Bugün tek girdi `link-hub`: iki sahte penceresi v2'nin pencere protokolünü konuşuyor, v3'ün hub'ı ise pencere sunmuyor. Kontrollerinin v3 karşılıkları faustiand'ın testlerindedir.
 

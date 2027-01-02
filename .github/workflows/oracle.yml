@@ -282,8 +282,10 @@ jobs:
             < <(find results \( -name 'oracle-node-*.json' -o -name 'oracle-rust-*.json' \) | sort)
           skipped=()
           [ -z "${{ needs.rust-hub.outputs.crate }}" ] && [ "${{ needs.rust-hub.result }}" = success ] && skipped=(--rust-skipped)
-          target/debug/oracle report "${skipped[@]}" "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-          target/debug/oracle report --json "${skipped[@]}" "${files[@]}" > oracle-report.json || true
+          # 2mwct1: red when the transit table grew against the baseline in the repo.
+          base=--baseline=testing/oracle/transit-baseline.json
+          target/debug/oracle report "$base" "${skipped[@]}" "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          target/debug/oracle report --json "$base" "${skipped[@]}" "${files[@]}" > oracle-report.json || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: oracle-report

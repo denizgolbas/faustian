@@ -3,12 +3,17 @@
 //!   oracle discover --v2=<v2 repo> [--v2-commit=<sha>] [--jobs=N]   find the hub tests, write the manifest
 //!   oracle verify   --v2=<v2 repo>                                    invariance check only
 //!   oracle run      --hub=node|rust|v2 [--hub-bin=<path>] --v2=<v2 repo> [--out=<file>] [--jobs=N] [file …]
-//!   oracle report   [--json] [--rust-skipped] <result.json> …         per-hub percent and the transit table
+//!   oracle report   [--json] [--rust-skipped] [--baseline=<file>] <result.json> …
+//!                                                                     per-hub percent and the transit table; with
+//!                                                                     --baseline, red when the table grew (2mwct1)
+//!   oracle baseline [--platform=linux-x86_64] [--source=<text>] <result.json> …
+//!                                                                     print a new transit baseline from a run
 //!   oracle rust-hub [--manifest-path=<Cargo.toml>]                    print the package building `faustiand` (cargo metadata), or nothing
 //!
 //! Common: --manifest=<path> (testing/oracle/manifest.json), --node=<node> (node on PATH).
 //! Exit codes: 0 ok; 1 tests red (node/v2); 2 usage or setup error; 3 invariance broken.
 
+use faustian_oracle::baseline::{self, Baseline};
 use faustian_oracle::manifest::{self, Entry, Manifest, Role};
 use faustian_oracle::report::{self, RunResult};
 use faustian_oracle::run::{self, Evidence, FileResult, Hub, RunOpts, Status};
@@ -122,10 +127,11 @@ fn main() -> ExitCode {
         "verify" => verify(&a),
         "run" => run_cmd(&a),
         "report" => report_cmd(&a),
+        "baseline" => baseline_cmd(&a),
         "rust-hub" => rust_hub_cmd(&a),
         _ => fail(
             2,
-            "usage: oracle discover|verify|run|report (see crates/faustian-oracle/src/main.rs)",
+            "usage: oracle discover|verify|run|report|baseline|rust-hub (see crates/faustian-oracle/src/main.rs)",
         ),
     }
 }
@@ -470,25 +476,46 @@ fn rust_hub_cmd(a: &Args) -> ExitCode {
     }
 }
 
+/// The result files named on the command line.
+fn load_results(a: &Args) -> Result<Vec<RunResult>, String> {
+    a.rest
+        .iter()
+        .map(|f| {
+            std::fs::read_to_string(f)
+                .map_err(|e| e.to_string())
+                .and_then(|t| serde_json::from_str::<RunResult>(&t).map_err(|e| e.to_string()))
+                .map_err(|e| format!("{f}: {e}"))
+        })
+        .collect()
+}
+
+/// The oracle set as file names, as the report and the baseline name them.
+fn set_names(m: &Manifest) -> Vec<String> {
+    m.hub_tests()
+        .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
+        .collect()
+}
+
 fn report_cmd(a: &Args) -> ExitCode {
     let m = match Manifest::load(&manifest_path(a)) {
         Ok(m) => m,
         Err(e) => return fail(2, e),
     };
-    let mut results = Vec::new();
-    for f in &a.rest {
-        match std::fs::read_to_string(f)
+    let results = match load_results(a) {
+        Ok(r) => r,
+        Err(e) => return fail(2, e),
+    };
+    let set = set_names(&m);
+    let base = match a.get("baseline") {
+        None => None,
+        Some(path) => match std::fs::read_to_string(path)
             .map_err(|e| e.to_string())
-            .and_then(|t| serde_json::from_str::<RunResult>(&t).map_err(|e| e.to_string()))
+            .and_then(|t| serde_json::from_str::<Baseline>(&t).map_err(|e| e.to_string()))
         {
-            Ok(r) => results.push(r),
-            Err(e) => return fail(2, format!("{f}: {e}")),
-        }
-    }
-    let set: Vec<String> = m
-        .hub_tests()
-        .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
-        .collect();
+            Ok(b) => Some(b),
+            Err(e) => return fail(2, format!("{path}: {e}")),
+        },
+    };
     let parity_path = a.path(
         "parity",
         repo_root().join("acceptance").join("v2-parity.yaml"),
@@ -496,7 +523,8 @@ fn report_cmd(a: &Args) -> ExitCode {
     let parity = std::fs::read_to_string(Path::new(&parity_path))
         .ok()
         .map(|y| parity::parse(&y, &set));
-    let rep = report::build(&m, &results, parity, a.get("rust-skipped").is_some());
+    let mut rep = report::build(&m, &results, parity, a.get("rust-skipped").is_some());
+    rep.baseline = base.map(|b| baseline::compare(&b, &results, &set));
     if a.get("json").is_some() {
         println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
     } else {
@@ -507,10 +535,33 @@ fn report_cmd(a: &Args) -> ExitCode {
         || rep
             .hubs
             .iter()
-            .any(|h| !h.invariance_ok || (h.hub != Hub::Rust && !h.ok));
+            .any(|h| !h.invariance_ok || (h.hub != Hub::Rust && !h.ok))
+        // The transit table grew (2mwct1).
+        || rep.baseline.as_ref().is_some_and(|c| !c.worse.is_empty());
     if bad {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// Prints a new transit baseline (2mwct1) from a node and a rust result of one platform.
+fn baseline_cmd(a: &Args) -> ExitCode {
+    let m = match Manifest::load(&manifest_path(a)) {
+        Ok(m) => m,
+        Err(e) => return fail(2, e),
+    };
+    let results = match load_results(a) {
+        Ok(r) => r,
+        Err(e) => return fail(2, e),
+    };
+    let platform = a.get("platform").unwrap_or("linux-x86_64");
+    let source = a.get("source").unwrap_or("");
+    match baseline::take(&results, &set_names(&m), platform, source) {
+        Ok(b) => {
+            println!("{}", serde_json::to_string_pretty(&b).unwrap_or_default());
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(2, e),
     }
 }
