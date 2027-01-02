@@ -1,0 +1,37 @@
+# Temporary (24cw0d): how long kod_rope's and kod_text's proptests take in the test profile as it
+# is, and with those crates (and proptest) built at opt-level 3. Deleted after.
+name: tmp-24cw0d-measure
+on:
+  push:
+    branches: ["tmp/24cw0d-measure"]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+defaults:
+  run:
+    shell: bash
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: ci-full
+      - name: as it is (build)
+        run: cargo nextest run -p kod_rope -p kod_text --locked --lib --no-run
+      - name: as it is (run)
+        run: cargo nextest run -p kod_rope -p kod_text --locked --lib --profile ci --retries 0
+      - name: opt-level 3 (build)
+        run: |
+          cargo --config 'profile.test.package.kod_rope.opt-level=3' --config 'profile.test.package.kod_text.opt-level=3' \
+            --config 'profile.test.package.proptest.opt-level=3' \
+            nextest run -p kod_rope -p kod_text --locked --lib --no-run
+      - name: opt-level 3 (run)
+        run: |
+          cargo --config 'profile.test.package.kod_rope.opt-level=3' --config 'profile.test.package.kod_text.opt-level=3' \
+            --config 'profile.test.package.proptest.opt-level=3' \
+            nextest run -p kod_rope -p kod_text --locked --lib --profile ci --retries 0
