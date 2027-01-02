@@ -236,6 +236,11 @@
       "why": "its chats are v2's fake window's (v2's window protocol, which v3's hub refuses: bye V3_OWNS), and it reads that window's own settings, questions and notes (agentLink.settings(), the questions it shows), which v3 keeps in the hub; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/mcp_same_work.rs"
     },
     {
+      "path": "test/mcp-server.test.js",
+      "hub": "rust",
+      "why": "from its line 60 it builds a fake window (role window) whose chats and settings its agent checks rest on, which v3's hub refuses (bye V3_OWNS); v2's window code does not read the bye, so each settings call waits 120 s and the file reaches the 300 s limit; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/mcp_server.rs"
+    },
+    {
       "path": "test/pair-method.test.js",
       "hub": "rust",
       "why": "a fake window (role window) asks the hub for each pairing code, which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/pair_method.rs"
