@@ -91,6 +91,10 @@ pub struct Report {
     pub missing: Vec<String>,
     pub unwrapped_paths: Vec<String>,
     pub parity_cli: Option<crate::parity::ParityCli>,
+    /// The run against `testing/oracle/transit-baseline.json` (`--baseline`): the transit table
+    /// only shrinks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<crate::baseline::Comparison>,
 }
 
 fn line(r: &RunResult, f: &FileResult) -> TransitLine {
@@ -121,6 +125,11 @@ pub fn build(
     let mut red = Vec::new();
     let mut proof = Vec::new();
     for r in results {
+        // The CLI lane's result (rfmv8x) is no hub's: its files are a few of the set, and its
+        // numbers are the transit baseline's `cli` table, not a hub line.
+        if r.cli_bin.is_some() {
+            continue;
+        }
         if r.hub != Hub::V2 {
             for f in &r.files {
                 proof.push(ProofLine {
@@ -202,6 +211,7 @@ pub fn build(
         proof,
         unwrapped_paths: UNWRAPPED_PATHS.iter().map(|s| s.to_string()).collect(),
         parity_cli: parity,
+        baseline: None,
     }
 }
 
@@ -304,5 +314,44 @@ pub fn text(rep: &Report) -> String {
             p.rows.iter().filter(|r| !r.oracle_tests.is_empty()).count()
         );
     }
+    if let Some(c) = &rep.baseline {
+        s += &crate::baseline::text(c);
+    }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The CLI lane's result names hub v2 (it runs against v2's hub) but is no hub's lane: it adds
+    /// no hub line and nothing to the transit table; its numbers are the baseline's `cli` table.
+    #[test]
+    fn the_cli_lanes_result_is_no_hub_line() {
+        let m = Manifest::load(&crate::repo_root().join("testing/oracle/manifest.json")).unwrap();
+        let cli = RunResult {
+            oracle: 1,
+            hub: Hub::V2,
+            hub_bin: None,
+            cli_bin: Some("target/debug/faustian".into()),
+            platform: "linux-x86_64".into(),
+            v2_commit: m.v2_commit.clone(),
+            invariance: vec![],
+            files: vec![FileResult {
+                file: "cli.test.js".into(),
+                status: Status::Transit,
+                passed: 5,
+                failed: 20,
+                exit: Some(1),
+                seconds: 1,
+                hub_spawns: 1,
+                evidence: Default::default(),
+                failures: vec![],
+                note: None,
+            }],
+        };
+        let rep = build(&m, &[cli], None, false);
+        assert!(rep.hubs.is_empty(), "{:?}", rep.hubs);
+        assert!(rep.transit.is_empty() && rep.red.is_empty());
+    }
 }

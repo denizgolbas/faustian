@@ -3,6 +3,7 @@
 //! Node SEA hub (`--hub=node`, must be green) and the Rust hub (`--hub=rust`, failures are listed
 //! as "in transit"). See `testing/oracle/README.md`.
 
+pub mod baseline;
 pub mod exclude;
 pub mod local;
 pub mod manifest;
