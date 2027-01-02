@@ -22521,6 +22521,91 @@ fn the_users_terminal_asks_the_owner_on_a_card_in_the_window() {
     r.end(steps, "quit");
 }
 
+/// An outside MCP client connected from the user's terminal (g19yb1, plan/19 §3c;
+/// design/app/screens/sahip-karti.js "istemci"): the hub asks the owner on the same card. It says
+/// who asks ("Terminal"), the client's name and what it may do (the grants named as in Settings),
+/// and that its key is never shown there; the line under the title says the request changes the
+/// MCP clients. "Onayla": the terminal gets the new key in its answer, and the window never had
+/// it, not while the card was open nor after.
+#[test]
+fn the_users_terminal_connects_an_mcp_client_on_a_card_that_never_shows_its_key() {
+    not_on_the_desk!();
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
+    let steps = (|| {
+        opening_size(&r)?;
+        let got = s.terminal_asks(
+            "mcpClients.add",
+            json!({"name": "Cursor", "grants": {"start": true}}),
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{OWNER_CARD}[data-state=\"armed\"]"),
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no armed owner card: {e}"))?;
+        let shown = r.call("island.eval", json!({"island": "shell", "js": OWNER_JS}))?;
+        let card = &shown["cards"][0];
+        assert_eq!(
+            (&card["op"], &card["by"]),
+            (
+                &json!("Bir MCP istemcisi bağlamak istiyor"),
+                &json!("Terminal")
+            ),
+            "{shown}"
+        );
+        assert_eq!(
+            card["rows"],
+            json!([
+                ["Ad", "Cursor"],
+                ["Yapabilecekleri", "Okuma, Mesaj, Ajan başlatma"],
+                [
+                    "Anahtar",
+                    "Burada hiç gösterilmez. Onaylarsan yalnız isteyen terminale bir kez \
+                    yazılır; Faustian yalnız özetini saklar."
+                ]
+            ]),
+            "{shown}"
+        );
+        let sub = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.getElementById('fa-owner-p').textContent;"}),
+        )?;
+        assert!(
+            sub.as_str()
+                .unwrap_or_default()
+                .contains("MCP istemcilerini değiştirmek istiyor"),
+            "{sub}"
+        );
+        let id = card["card"].as_str().unwrap_or_default().to_string();
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("[data-k=\"owner-approve:{id}\"]")}),
+        )?;
+        let added = common::terminal_got(&got)?.map_err(|e| format!("not added: {e}"))?;
+        let token = added["token"].as_str().unwrap_or_default().to_string();
+        assert!(token.starts_with("fmcp_"), "{added}");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-owner') ? null : true;"}),
+        )?;
+        // The window never had the key: not in what it drew, not in the page now.
+        let page = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.documentElement.outerHTML + JSON.stringify(window.faustianOwner.drawn());"}),
+        )?;
+        assert!(
+            !page.as_str().unwrap_or_default().contains(&token),
+            "the key reached the window"
+        );
+        assert!(!shown.to_string().contains(&token));
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An owner card left unanswered (its time, `FAUSTIAN_REACH_ASK_SECONDS`, is short here): the
 /// terminal is refused `owner_card_expired` and the card stays in the layer saying so, with no
 /// "Onayla", until "Kapat"; then the layer goes and the chat is drawn again. A window that did

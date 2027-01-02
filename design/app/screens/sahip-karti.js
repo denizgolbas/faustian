@@ -13,7 +13,13 @@
    Kartta: kim istedi (Terminal ya da istemcinin adı), işlem, maskeli hedef (hub'ın `what`'ı: değerler hiç gelmez, anahtara
    benzeyen kısım ••••, değişkenlerin yalnız adı), cevapsız kalırsa ne zaman reddedileceği. "Onayla", hub `armed`
    diyene kadar pasif (kart açıldıktan 1 sn sonra; sayfa zamanlayıcısı değil, olay). Odak "Reddet"te başlar; Onayla'nın
-   kısayolu yok. Esc odaktaki kartı reddeder (kapat = vazgeç). Bitmiş kart (süresi doldu, isteyen gitti) "Kapat"la kalkar. */
+   kısayolu yok. Esc odaktaki kartı reddeder (kapat = vazgeç). Bitmiş kart (süresi doldu, isteyen gitti) "Kapat"la kalkar.
+
+   Dış MCP istemcileri (g19yb1, plan/19 §3c): terminaldeki `faustian mcp clients add | grants | remove` da aynı kartı açar
+   (hub'ın `mcpClients.add | update | remove`'u; yalnız kullanıcının terminali, dış istemci bunları isteyemez). Kartta
+   istemcinin adı ve yapabilecekleri (ayarlardaki adlarıyla), kaldırmada ne olacağı yazar. Anahtar (jeton) kartta hiç
+   yoktur: hub onu onaydan sonra üretir ve yalnız isteyen terminale bir kez yazar; kart bunu "Anahtar" satırında söyler.
+   Katmanın alt yazısı kartların işine göredir: sunucular, istemciler ya da ikisi birden. */
 (function () {
   const { t, ic, btn, D } = F;
 
@@ -51,7 +57,18 @@
     'mcpServers.set': () => t('MCP sunucusunun kime verildiğini değiştirmek istiyor', 'Wants to change who gets an MCP server'),
     'mcpServers.remove': () => t('MCP sunucusunu kaldırmak istiyor', 'Wants to remove an MCP server'),
     'chat.mcpSet': () => t('Bir sohbete MCP sunucusu vermek ya da almak istiyor', 'Wants to give a chat an MCP server or take it away'),
+    'mcpClients.add': () => t('Bir MCP istemcisi bağlamak istiyor', 'Wants to connect an MCP client'),
+    'mcpClients.update': () => t('Bir MCP istemcisinin yapabileceklerini değiştirmek istiyor', 'Wants to change what an MCP client may do'),
+    'mcpClients.remove': () => t('Bir MCP istemcisini kaldırmak istiyor', 'Wants to remove an MCP client'),
   };
+  // Yapabilecekleri, ayarlardaki (ayarlar.js, MCP istemcileri) adlarıyla.
+  const G = {
+    read: () => t('Okuma', 'Reading'), message: () => t('Mesaj', 'Messages'), start: () => t('Ajan başlatma', 'Starting agents'),
+    jobs: () => t('Görevler', 'Jobs'),
+  };
+  const grants = (...g) => g.map(k => G[k]()).join(', ');
+  // Anahtar satırı: jeton kartta hiç yok.
+  const KEY = () => [t('Anahtar', 'Key'), t('Burada hiç gösterilmez. Onaylarsan yalnız isteyen terminale bir kez yazılır; Faustian yalnız özetini saklar.', 'Never shown here. If you approve, it is written once to the terminal that asked; Faustian keeps only its hash.')];
 
   // Uydurma kartlar. what: [ad, değer, mono?]
   const CARDS = () => ({
@@ -64,6 +81,19 @@
       id: 'k2', by: BY.desk(), op: 'mcpServers.edit', until: '14:35',
       what: [[t('Sunucu', 'Server'), t('takvim (Faustian\'da eklendi)', 'takvim (added in Faustian)')], [t('Adres', 'Address'), 'https://takvim.example/mcp', true],
         [t('Değişen başlık', 'Header changed'), t('Authorization (değeri gösterilmez)', 'Authorization (its value is not shown)')], [t('Kaldırılan', 'Removed'), t('yok', 'none')]],
+    },
+    // Dış MCP istemcileri: terminalden.
+    clientAdd: {
+      id: 'k3', by: BY.term(), op: 'mcpClients.add', until: '14:36',
+      what: [[t('Ad', 'Name'), 'Cursor'], [t('Yapabilecekleri', 'May do'), grants('read', 'message', 'start')], KEY()],
+    },
+    clientUpdate: {
+      id: 'k4', by: BY.term(), op: 'mcpClients.update', until: '14:37',
+      what: [[t('İstemci', 'Client'), 'Claude Desktop'], [t('Bundan sonra yapabilecekleri', 'From now on it may do'), grants('read', 'message', 'jobs')]],
+    },
+    clientRemove: {
+      id: 'k5', by: BY.term(), op: 'mcpClients.remove', until: '14:38',
+      what: [[t('İstemci', 'Client'), 'Claude Desktop'], [t('Ne olur', 'What happens'), t('Anahtarı bir daha hiçbir şey açmaz; açık bağlantısı hemen kesilir.', 'Its key opens nothing from then on; its open connection is cut at once.')]],
     },
   });
 
@@ -98,9 +128,14 @@
   function layer(cards, o = {}) {
     const n = cards.length;
     const open = o.open === undefined ? n : o.open;
+    // Açık kartların işine göre: sunucular, istemciler ya da ikisi.
     const sub = open === 0
       ? t('Bekleyen istek kalmadı. Kapatınca pencere kaldığı yerden devam eder.', 'No request is left. Close and the window goes on where it was.')
-      : t('Bu pencerenin dışından gelen bir istek ajanlara verilen MCP sunucularını değiştirmek istiyor. Yalnız bu pencere cevaplar; ajanlar bu kartı görmez.', 'A request from outside this window wants to change the MCP servers given to the agents. Only this window answers; agents never see this card.');
+      : o.kind === 'clients'
+        ? t('Bu pencerenin dışından gelen bir istek Faustian\'a bağlanan MCP istemcilerini değiştirmek istiyor. Yalnız bu pencere cevaplar; ajanlar bu kartı görmez.', 'A request from outside this window wants to change the MCP clients connected to Faustian. Only this window answers; agents never see this card.')
+        : o.kind === 'both'
+          ? t('Bu pencerenin dışından gelen istekler MCP sunucularını ve istemcilerini değiştirmek istiyor. Yalnız bu pencere cevaplar; ajanlar bu kartları görmez.', 'Requests from outside this window want to change the MCP servers and clients. Only this window answers; agents never see these cards.')
+          : t('Bu pencerenin dışından gelen bir istek ajanlara verilen MCP sunucularını değiştirmek istiyor. Yalnız bu pencere cevaplar; ajanlar bu kartı görmez.', 'A request from outside this window wants to change the MCP servers given to the agents. Only this window answers; agents never see this card.');
     return `<div class="scrim" aria-hidden="true"></div><div class="okw"><div class="dialog okd" role="alertdialog" aria-modal="true" aria-labelledby="ok-h" aria-describedby="ok-p">
       <div class="dialog-h">${ic('shield')}<div class="col"><h2 class="t-h3" id="ok-h">${n > 1 ? t(`Onayın gerekiyor · ${n} istek`, `Your approval is needed · ${n} requests`) : t('Onayın gerekiyor', 'Your approval is needed')}</h2><p id="ok-p">${sub}</p></div></div>
       <div class="dialog-b">${cards.join('')}</div>
@@ -134,14 +169,23 @@
       + N(t('Her istekçinin tek kartı olur; iki istekçi iki kart. Yeni kart alta eklenir, odak olduğu yerde kalır, ekran okuyucuya "yeni istek" denir. Her kartın Onayla\'sı kendi armed olayıyla açılır.', 'Each asker has one card; two askers, two cards. A new card goes below, focus stays where it is and a screen reader hears "new request". Each card\'s Approve opens on its own armed event.'), 'left:300px;bottom:24px;max-width:460px'),
     // Dar pencere: kart pencerenin genişliğine iner, düğmeler alt alta geçebilir.
     dar: () => narrowBase()(layer([card(C.add, { armed: true, focus: true })])),
+    // Dış MCP istemcisi bağlamak: terminaldeki `faustian mcp clients add`. Anahtar kartta yok.
+    istemci: () => base() + layer([card(C.clientAdd, { armed: true, focus: true })], { kind: 'clients' })
+      + N(t('Anahtar kartta hiç yok: hub onu yalnız onaydan sonra üretir ve isteyen terminale bir kez yazar; günlüğe, olaylara, bu pencereye gelmez. Reddedilir ya da süresi dolarsa hiçbir şey yazılmaz, terminal reddedildiğini söyler.', 'The key is never on the card: the hub makes it only once approved and writes it once to the terminal that asked; it never reaches the log, the events or this window. Rejected or expired, nothing is written and the terminal says it was refused.'), 'left:300px;bottom:24px;max-width:460px'),
+    // Yapabileceklerini değiştirmek: `faustian mcp clients grants`. Kart sonraki hâlini yazar.
+    'istemci-yetki': () => base() + layer([card(C.clientUpdate, { armed: true, focus: true })], { kind: 'clients' }),
+    // Kaldırmak: `faustian mcp clients remove`. Ne olacağını yazar (v2: "Bağlantısı hemen kesilir").
+    'istemci-kaldir': () => base() + layer([card(C.clientRemove, { armed: true, focus: true })], { kind: 'clients' }),
   };
 
   F.screen({
     id: 'sahip-karti', no: '21', title: ['Sahip kartı', 'Owner card'], css: (F.screens.ajanlar.css || '') + css,
-    states: ['normal', 'kurulmamis', 'sure', 'gitti', 'iki', 'dar'],
+    states: ['normal', 'kurulmamis', 'sure', 'gitti', 'iki', 'dar', 'istemci', 'istemci-yetki', 'istemci-kaldir'],
     extra: {
       normal: ['Kurulmuş kart', 'Armed card'], kurulmamis: ['Kurulmamış kart', 'Card not yet armed'], sure: ['Süresi doldu', 'Expired'],
       gitti: ['İsteyen gitti', 'The asker left'], iki: ['İki istekçi, iki kart', 'Two askers, two cards'], dar: ['Dar pencere', 'Narrow window'],
+      istemci: ['İstemci bağlamak', 'Connecting a client'], 'istemci-yetki': ['İstemcinin yapabilecekleri', 'What a client may do'],
+      'istemci-kaldir': ['İstemciyi kaldırmak', 'Removing a client'],
     },
     render: s => views[s](),
   });
