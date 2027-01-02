@@ -187,6 +187,12 @@ pub const ROWS: &[Row] = &[
     row("mcp.sameWorkFree", K, &[ON]),
     row("mcp.callTimeout", N, &[num(Some(150), 10, Some(900), "s")]),
     row("mcp.waitMax", N, &[num(Some(60), 5, Some(600), "s")]),
+    // The stdio server's messages answered at a time, so its hub connections (g19yb1).
+    row(
+        "mcp.callsAtOnce",
+        K,
+        &[num(Some(32), 1, Some(256), "messages")],
+    ),
     // Accounts, work items, jobs.
     row(
         "accounts.parallelPerAccount",
@@ -495,6 +501,7 @@ pub const LOOSE: &[(&str, &[Loose])] = &[
     // After a denial, asking again waits this long: shorter lets an agent ask sooner.
     ("agents.denyCooldown", &[Down]),
     ("mcp.agentsMayStart", &[Up]),
+    ("mcp.callsAtOnce", &[Up]),
     ("mcp.sameWorkFree", &[Up]),
     ("accounts.parallelPerAccount", &[Up]),
     // The warning shares: earlier or later warnings are neither.
@@ -631,6 +638,14 @@ mod tests {
                 assert_eq!(r.parts[0].default, Some(n), "{key}'s default");
             }
         }
+    }
+
+    /// The stdio server does not read the registry yet (plan/18 §6): its bound is the row's
+    /// default.
+    #[test]
+    fn the_stdio_servers_calls_at_once_are_the_rows_default() {
+        let row = ROWS.iter().find(|r| r.key == "mcp.callsAtOnce").unwrap();
+        assert_eq!(row.parts[0].default, Some(crate::mcp::CALLS_AT_ONCE as i64));
     }
 
     #[test]

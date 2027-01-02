@@ -430,3 +430,66 @@ async fn with_faustian_closed_an_agent_lists_v2s_tools_and_each_says_it_is_not_r
     }
     assert_eq!(answers.len(), 2 + AGENT_TOOLS.len());
 }
+
+/// A team socket that takes every connection, says nothing, and counts how many are open at
+/// once: each is open until the server closes it.
+async fn counted(address: &faustian_link::discover::Address) -> Arc<Mutex<(usize, usize, usize)>> {
+    let seen = Arc::new(Mutex::new((0, 0, 0)));
+    let mut listener = Listener::bind(address).unwrap();
+    let counts = seen.clone();
+    tokio::spawn(async move {
+        while let Ok(io) = listener.accept().await {
+            {
+                let mut c = counts.lock().unwrap();
+                c.0 += 1;
+                c.1 += 1;
+                c.2 = c.2.max(c.1);
+            }
+            let counts = counts.clone();
+            tokio::spawn(async move {
+                let mut lines = tokio::io::BufReader::new(io).lines();
+                while let Ok(Some(_)) = lines.next_line().await {}
+                counts.lock().unwrap().1 -= 1;
+            });
+        }
+    });
+    seen
+}
+
+/// g19yb1: a client that sends many calls at once opens no more than
+/// [`faustiand::mcp::CALLS_AT_ONCE`] hub connections (plan/18 `mcp.callsAtOnce`); the calls past
+/// them wait for one to end and are answered too, none refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn many_calls_at_once_open_no_more_hub_connections_than_the_bound() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path().join("remote")).unwrap();
+    let address = faustiand::team::address(root.path(), &root.address());
+    let seen = counted(&address).await;
+    let most = faustiand::mcp::CALLS_AT_ONCE;
+    let calls = most + 8;
+    let answers = tokio::task::spawn_blocking({
+        let env = vec![
+            ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
+            (
+                "FAUSTIAN_TEAM_ADDRESS",
+                faustiand::team::address_text(&address),
+            ),
+        ];
+        move || run(&[], &env, &vec![list_chats(); calls])
+    });
+    let answers = tokio::time::timeout(Duration::from_secs(120), answers)
+        .await
+        .expect("every call is answered")
+        .unwrap();
+    assert_eq!(answers.len(), calls + 1, "initialize and each call");
+    for (answer, _) in &answers[1..] {
+        assert_eq!(text(answer), faustiand::mcp::NOT_ANSWERING, "{answer}");
+    }
+    let (opened, _, at_once) = *seen.lock().unwrap();
+    assert_eq!(opened, calls, "one connection a call");
+    assert!(
+        at_once <= most,
+        "{at_once} hub connections open at once, more than {most}"
+    );
+}

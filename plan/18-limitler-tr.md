@@ -47,6 +47,7 @@ Bu kural plan/13'teki "ajan kendine fazlasını veremez" kuralıyla aynıdır. H
 | `mcp.sameWorkFree` | açık | açık / kapalı | seçim | MCP | K | v2 ayar · g19yb1 |
 | `mcp.callTimeout` | 150 | 10–900 | sn | MCP araç çağrısı | N | v2 CALL_TIMEOUT · g19yb1 |
 | `mcp.waitMax` (wait_reply en uzun) | 60 | 5–600 | sn | MCP | N | v2 MAX_WAIT · g19yb1 |
+| `mcp.callsAtOnce` (stdio sunucusunun aynı anda cevapladığı mesaj, yani açık hub bağlantısı) | 32 | 1–256 | mesaj | `faustiand mcp` | K | v3, v2'de sınır yok · g19yb1 |
 | `accounts.parallelPerAccount` | sınırsız | 1–32 | ajan | hesap | K | plan/15 · j7br22 |
 | `accounts.quotaWarn` | %80, %95 | %50–%99 | yüzde | kota uyarısı | K | plan · j7br22 |
 | `accounts.usageInterval` | 5 | 1–60 | dk | kullanım okuma | N | v2 usage.js · j7br22 |
@@ -161,4 +162,5 @@ v2'den bilerek ayrılan yerler ve gerekçeleri:
 - **İç içe başlatma (`agents.nestedStart`, xfvwz4):** v2, ajanın açtığı her ajan ajan açmak istediğinde bir kez sorardı. v3'te zincir 2 basamağa kadar sorusuz açılır (`team_depth`); soru bu derinliği aşan başlatmada çıkar, sohbet başına bir kez sorulur. "Hayır" seçilirse eskisi gibi reddedilir.
 - **İşte çalışan ajanlar (`agents.groupRunning`, xfvwz4):** v2 başlatmayı bekletir ve "Devam etsin" notu gösterirdi. v3 `team_group_running {max}` ile reddeder; bazı ajanlar bitince başlatma yeniden denenebilir. v2'nin saatlik `agents.groupStarts` sınırı henüz okunmuyor.
 - **Başlatılamayan sohbete mesaj (xfvwz4):** v2 mesajı hiç iletmezdi ("kapalı ya da başlatılamadı"). v3 sohbeti yeniden başlatmayı dener; başaramazsa bekleyen çağrı hemen `status: "not_started"` alır. Mesaj sohbette kalır ve ajan başlayınca gider.
+- **Stdio sunucusunda aynı anda çağrı (`mcp.callsAtOnce`, g19yb1):** v2'nin sunucusu hub'a tek bağlantıyla gider, üzerinde sınırsız çağrı açardı. v3'te her çağrı boşta bir bağlantı kullanır ya da yenisini açar. Sınır olmasa hatalı bir istemci hub'da binlerce bağlantı açtırabilirdi. En çok 32 mesaj aynı anda cevaplanır. Fazlası reddedilmez, v2'deki gibi sırada bekler: sunucu biri bitene kadar sonraki satırı okumaz. Sunucu ayrı bir süreçtir ve değeri şimdilik kayıttan okumaz, 32'si sabittir (`faustiand::mcp::CALLS_AT_ONCE`, kaydın varsayılanıyla eşitliği test edilir). Kayıttan okunması ayrı iştir.
 - **`read_chat` ve izin sorusu (xfvwz4):** açık soru v2'deki gibi sayfanın `permission` alanındadır. Bu alanı yalnız `permissions` yetkisi olan dış istemci ve kullanıcının kendi `chat.read`'i alır. v2 bunu ajanlara da verirdi; v3 vermez, çünkü ajan soruyu cevaplayamaz ve sorunun neyle ilgili olduğu kullanıcıya aittir. v3 soruları öğe listesinde de vermez.
