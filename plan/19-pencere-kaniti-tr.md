@@ -4,6 +4,8 @@ Koordinatör kararı (29 Aralık 2026). Bunu kuran madde `0zx3k0`'ın "sahip yaz
 
 **Sorun.** Bağlantının rolü (`ui`, `cli`, `client`, …) hello'da bağlananın kendi beyanıdır. `remote/local.cookie` dosyasını aynı kullanıcının her programı okuyabilir. Bu yüzden kabuğu olan bir ajan da kendini `ui` ya da `cli` diye tanıtabilir. Yalnız sahibin yapabileceği işler (limit gevşetmek, onay kartı cevaplamak, bir hesaba giriş başlatmak (`chat.signin`), "sahip yazdı") rolün beyanına bağlı kalamaz. Bu işler yalnız **kanıtlı pencereye** açılır. `cli` hiçbir zaman sahip sayılmaz.
 
+**v2'nin hub'ı (rfmv8x).** CLI, faustiand'a `cli` rolüyle, v2'nin hub'ına `client` rolüyle bağlanır. Nedeni: v2'nin hub'ı `client` dışındaki her rolü pencere sayar; o bağlantıyı pencere olarak sayar, ona yayın yapar, kapanınca pencere olarak düşürür. Rol bağlanmadan önce seçilir (`ctx::local_role`): veri kökündeki `hub.json`'un süreci yaşıyorsa ve `socket`'i bağlanılan adresse hub faustiand'dır. Yoksa, ya da önceki bir faustiand'dan kalmışsa (süreci ölü ya da adresi başka), hub v2'nindir, çünkü v2 `hub.json` yazmaz. `--socket` ya da `-H` ile verilen adreste rol `cli` kalır.
+
 ## 1. El sıkışma (ilk PR)
 
 - **Anahtar K:** Uygulama 32 rastgele bayt üretir (`AppHub::opts_for`, `UiKey`).

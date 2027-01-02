@@ -130,22 +130,30 @@ impl Global {
         }
     }
 
-    /// Where the hub is: `--host`, else `--socket`, else the data root's address.
+    /// Where the hub is: `--host`, else `--socket`, else the data root's address. The role is
+    /// `cli`, except at the data root's address, where [`local_role`] chooses it.
     pub fn connect_opts(&self) -> Result<ConnectOpts, CliError> {
+        // The user's terminal (plan/19: the hub asks the owner for what only the owner allows).
+        let cli = |target| {
+            let mut o = ConnectOpts::new(target, CLIENT_NAME);
+            o.role = Role::Cli;
+            o
+        };
         let mut o = if let Some(host) = &self.host {
-            ConnectOpts::new(host_target(host)?, CLIENT_NAME)
+            cli(host_target(host)?)
         } else if let Some(sock) = &self.socket {
             let s = sock.to_string_lossy();
             if s.starts_with(r"\\.\pipe\") {
-                ConnectOpts::new(Target::Pipe(s.into_owned()), CLIENT_NAME)
+                cli(Target::Pipe(s.into_owned()))
             } else {
-                ConnectOpts::new(Target::Socket(sock.clone()), CLIENT_NAME)
+                cli(Target::Socket(sock.clone()))
             }
         } else {
-            ConnectOpts::local(self.root()?.data_root(), CLIENT_NAME)
+            let root = self.root()?;
+            let mut o = ConnectOpts::local(root.data_root(), CLIENT_NAME);
+            o.role = local_role(&root);
+            o
         };
-        // The user's terminal (plan/19: the hub asks the owner for what only the owner allows).
-        o.role = Role::Cli;
         o.version = env!("CARGO_PKG_VERSION").into();
         o.token = self.token.clone();
         o.chat = self.chat.clone();
@@ -163,6 +171,27 @@ impl Global {
             env("NO_COLOR").as_deref(),
             std::io::stdout().is_terminal(),
         )
+    }
+}
+
+/// The role the CLI says to the hub at `root`'s own address, chosen before it connects (plan/19).
+/// faustiand writes `hub.json` before it listens and knows the user's terminal as `cli`. v2's hub
+/// writes no `hub.json` and knows only `client`: a `cli` it takes for a window (it counts it,
+/// broadcasts to it, and drops it as a window when it goes). So a `hub.json` is faustiand's only
+/// when its process is alive and its `socket` is the address the CLI dials; then the CLI says
+/// `cli`. With none, or one an earlier faustiand left (a dead process, or another address), the
+/// hub there is v2's, and the CLI says `client`. One it cannot read (a link there) is left to
+/// faustiand.
+pub fn local_role(root: &Root) -> Role {
+    match faustian_hub_life::hub_json::read(&root.hub_json()) {
+        Ok(Some(j))
+            if faustian_hub_life::liveness::same_process(j.pid, j.pid_start)
+                && j.socket == root.address_text() =>
+        {
+            Role::Cli
+        }
+        Ok(_) => Role::Client,
+        Err(_) => Role::Cli,
     }
 }
 

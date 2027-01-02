@@ -129,3 +129,46 @@ fn a_script_must_be_frames_the_protocol_reads() {
         assert!(Script::parse(bad).is_err(), "{bad}");
     }
 }
+
+/// `Script::v2`: greeted as v2's hub greets. A `client` gets protocol 3 and its calls answered; a
+/// `cli` (a v3 role v2 does not know) is taken for a window, and its welcome is not one the link
+/// reads. Each hello is recorded with its role.
+#[test]
+fn as_v2_only_a_client_is_a_client() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = Script::parse(SCRIPT).unwrap().v2();
+    let hub = FakeHub::start(script, temp_address(dir.path())).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let link = Link::connect(opts(&hub, Framing::Ndjson)).await.unwrap();
+        let d = link.call_raw("hub.status", json!({}), None).await.unwrap();
+        assert_eq!(d["state"], "ready");
+        link.close().await;
+
+        let mut cli = opts(&hub, Framing::Ndjson);
+        cli.role = faustian_proto::Role::Cli;
+        let Err(e) = Link::connect(cli).await else {
+            panic!("a window's welcome was read as a client's");
+        };
+        assert!(
+            matches!(&e, LinkError::Protocol { why, .. } if why.contains("not a welcome")),
+            "{e:?}"
+        );
+    });
+    let said: Vec<(Value, Value)> = hub
+        .hellos()
+        .iter()
+        .map(|h| (h["role"].clone(), h["client"]["name"].clone()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (json!("client"), json!("fakehub-test")),
+            (json!("cli"), json!("fakehub-test"))
+        ]
+    );
+    assert_eq!(hub.calls().len(), 1, "a window's messages are not calls");
+}

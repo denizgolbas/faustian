@@ -26,6 +26,9 @@ tokio = { version = "1", features = ["rt", "time"] }
 
 [dev-dependencies]
 faustian-fakehub = { path = "../faustian-fakehub" }
+# tests/v2_role.rs starts a real faustiand through the app's starter.
+faustian-hub-client = { path = "../faustian-hub-client" }
 faustiand = { path = "../faustiand" }
 tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 trycmd = "1.2.1"
