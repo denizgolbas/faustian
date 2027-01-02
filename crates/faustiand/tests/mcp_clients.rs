@@ -21,7 +21,7 @@ use std::time::Duration;
 const DESK: &str = "5d1e6f0a9c2b4e7d8a3f1c6b0e9d2a7f4c8b1e5d0a6f3c9b2e7d4a1f8c5b0e3d";
 const BLIND: &str = "a3c8e1f6b9d2a5c0e7f4b1d8a3c6e9f2b5d0a7c4e1f8b3d6a9c2e5f0b7d4a1c8";
 /// The tools a client with v2's default grants (read, message) lists.
-const READ_AND_MESSAGE: [&str; 12] = [
+const READ_AND_MESSAGE: [&str; 13] = [
     "list_chats",
     "read_chat",
     "send_message",
@@ -32,6 +32,7 @@ const READ_AND_MESSAGE: [&str; 12] = [
     "list_projects",
     "set_chat_option",
     "get_limits",
+    "list_machines",
     "list_mcp_servers",
     "list_chat_mcp_servers",
 ];
@@ -266,6 +267,8 @@ async fn an_outside_client_reads_the_chats_with_its_token_as_its_grants_allow() 
                     ("list_chats", json!({})),
                     ("read_chat", json!({"chat": chat})),
                     ("start_agent", json!({"prompt": "hi"})),
+                    ("list_machines", json!({})),
+                    ("list_jobs", json!({})),
                 ],
             )
         })
@@ -291,6 +294,19 @@ async fn an_outside_client_reads_the_chats_with_its_token_as_its_grants_allow() 
     assert_eq!(
         text(&r[3]),
         "team_not_allowed: not allowed: agent.start needs the start grant"
+    );
+    // v2's tools whose ops are not here yet (g19yb1): the grant first, as for any tool, then
+    // what the client is to do, with the item that brings the op.
+    assert_eq!(r[4]["isError"], true);
+    assert_eq!(
+        text(&r[4]),
+        "not_yet: list_machines is not in this Faustian yet: other computers come with work \
+         item 53q4cd. Nothing was done; trying again will not help until then. Tell the user \
+         if the task needs it."
+    );
+    assert_eq!(
+        text(&r[5]),
+        "team_not_allowed: not allowed: jobs.list needs the jobs grant"
     );
 
     // Blind may not read; one the hub does not know, none; no token at all, none.
@@ -346,7 +362,7 @@ async fn an_outside_client_reads_the_chats_with_its_token_as_its_grants_allow() 
     assert_eq!(unknown[1]["isError"], true);
     assert_eq!(text(&none[0]), not_connected);
     assert!(
-        text(&chat_wins[0]).starts_with("Faustian's hub is not reachable"),
+        text(&chat_wins[0]) == faustiand::mcp::NOT_RUNNING,
         "{}",
         text(&chat_wins[0])
     );
@@ -887,6 +903,7 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
             "list_accounts",
             "list_projects",
             "get_limits",
+            "list_machines",
             "list_mcp_servers",
             "list_chat_mcp_servers"
         ]
@@ -1292,6 +1309,7 @@ async fn an_outside_client_answers_a_permission_question_as_its_grants_allow() {
             "list_accounts",
             "list_projects",
             "get_limits",
+            "list_machines",
             "answer_permission",
             "list_mcp_servers",
             "list_chat_mcp_servers"

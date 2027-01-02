@@ -209,7 +209,12 @@ async fn the_server_speaks_mcp_as_v2s_does() {
         assert_eq!(tool["annotations"]["openWorldHint"], false, "{tool}");
         let read = matches!(
             tool["name"].as_str().unwrap(),
-            "list_chats" | "read_chat" | "list_accounts" | "list_projects" | "get_limits"
+            "list_chats"
+                | "read_chat"
+                | "list_accounts"
+                | "list_projects"
+                | "get_limits"
+                | "list_machines"
         );
         assert_eq!(
             tool["annotations"]["readOnlyHint"], read,

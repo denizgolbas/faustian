@@ -256,10 +256,7 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
             Ok(conn) => state.keep(&token, conn),
             Err(Dial::Refused(_)) => return unauthorized(),
             Err(Dial::Down) => {
-                return plain(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Faustian's hub is not reachable",
-                );
+                return plain(StatusCode::SERVICE_UNAVAILABLE, super::NOT_RUNNING);
             }
             Err(Dial::Silent) => {
                 return plain(StatusCode::SERVICE_UNAVAILABLE, super::NOT_ANSWERING);
@@ -280,10 +277,7 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
                 return unauthorized();
             }
             Err(Dial::Down) => {
-                return plain(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Faustian's hub is not reachable",
-                );
+                return plain(StatusCode::SERVICE_UNAVAILABLE, super::NOT_RUNNING);
             }
             Err(Dial::Silent) => {
                 return plain(StatusCode::SERVICE_UNAVAILABLE, super::NOT_ANSWERING);
