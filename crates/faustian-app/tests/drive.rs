@@ -16589,6 +16589,106 @@ fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
     r.end(steps, "quit");
 }
 
+/// 65zm7t: an item's whole row picks it, not only its name: a click on its status cell, on its
+/// second line or on the empty room of its first cell does. A click on another button in the row
+/// is that button's own and picks nothing; a click that ends a text selection picks nothing; its
+/// name stays the button the keyboard reaches (a keyboard's click, `detail` 0, picks as before).
+#[test]
+fn an_items_whole_row_picks_it_but_not_its_own_buttons_or_a_selection() {
+    not_on_the_desk!();
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj", "timeout_ms": 20000}),
+        )?;
+        // The project's items drawn where the view is; after each step drawn again, as the
+        // view does, and the picked row read.
+        let draw = format!(
+            "const el = window.FaustianProjects.screen({}, () => {{}}); \
+             document.querySelector('#root .ajan.fa-pjpage .fa-pj').replaceWith(el); \
+             return [...el.querySelectorAll('tbody tr.sel')].map(t => t.dataset.item);",
+            common::PROJECTS
+        );
+        shell(&draw)?;
+        let row =
+            |id: &str| format!("document.querySelector('#root .fa-pj tr[data-item=\"{id}\"]')");
+        let click = "new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })";
+        let after = |js: String| -> Result<Value, String> { shell(&format!("{js} {draw}")) };
+        // Its status cell.
+        let picked = after(format!(
+            "{}.children[1].dispatchEvent({click});",
+            row("v8m2qe")
+        ))?;
+        assert_eq!(picked, json!(["v8m2qe"]), "a click on the status cell");
+        // Its second line.
+        let picked = after(format!(
+            "{}.querySelector('.fa-pj-sub').dispatchEvent({click});",
+            row("p4c7wz")
+        ))?;
+        assert_eq!(picked, json!(["p4c7wz"]), "a click on the second line");
+        // The empty room of its first cell.
+        let picked = after(format!(
+            "{}.querySelector('td.ttl').dispatchEvent({click});",
+            row("r5d2kf")
+        ))?;
+        assert_eq!(
+            picked,
+            json!(["r5d2kf"]),
+            "a click on the first cell's room"
+        );
+        // A click that ends a text selection (its second line's words selected): nothing.
+        let picked = after(format!(
+            "const sub = {}.querySelector('.fa-pj-sub'); const range = document.createRange(); \
+             range.selectNodeContents(sub); const sel = getSelection(); sel.removeAllRanges(); \
+             sel.addRange(range); sub.dispatchEvent({click}); sel.removeAllRanges();",
+            row("m7q3sb")
+        ))?;
+        assert_eq!(
+            picked,
+            json!(["r5d2kf"]),
+            "a selection's click picks nothing"
+        );
+        // Another button in the row: its own click, no pick.
+        let picked = after(format!(
+            "window.__own = 0; const b = document.createElement('button'); b.type = 'button'; \
+             b.addEventListener('click', () => {{ window.__own += 1; }}); \
+             {}.children[3].append(b); b.dispatchEvent({click});",
+            row("m7q3sb")
+        ))?;
+        assert_eq!(
+            picked,
+            json!(["r5d2kf"]),
+            "a button of the row's own picks nothing"
+        );
+        assert_eq!(
+            shell("return window.__own;")?,
+            json!(1),
+            "the button did its own"
+        );
+        // Its name, as the keyboard clicks it (Enter, Space): picks, as before.
+        let picked = after(format!("{}.querySelector('.nm').click();", row("m7q3sb")))?;
+        assert_eq!(picked, json!(["m7q3sb"]), "the name's keyboard click");
+        assert_eq!(
+            shell(&format!(
+                "return [{r}.querySelector('.nm').tagName, {r}.querySelector('.nm').tabIndex, \
+                   getComputedStyle({r}.children[1]).cursor];",
+                r = row("m7q3sb")
+            ))?,
+            json!(["BUTTON", 0, "default"]),
+            "the name stays the keyboard's button; the row's pointer is the plain one"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail's "Projeler": the projects view beside the rail. The hub here has no project, and the
 /// view says so. A project's items as the pane gives them
 /// (`common::PROJECTS`) are drawn as design/ does: the phases and views with their counts, the
