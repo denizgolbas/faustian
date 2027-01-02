@@ -1059,3 +1059,41 @@ async fn a_folder_reached_through_a_link_is_the_same_work() {
     assert_eq!(row(&far)["canMessage"], "ask", "{listed}");
     stop(c, &root).await;
 }
+
+/// A chat in the home folder is not on the work of every chat under it (v2's
+/// `sameWorkFolder`): the home and a disk's root are too wide to say two chats work on one
+/// thing. A chat in a folder inside the home still is on the work of one inside its folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_in_the_home_folder_is_not_on_the_work_of_every_chat_under_it() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    // The hub's home (HubProgram::own_home).
+    let home = root.path().join("home");
+    let at_home = start(&c, &home, "hello home", true).await;
+    let w = start(&c, &home.join("w"), "hello w", true).await;
+    let under = start(&c, &home.join("w").join("sub"), "hello under", false).await;
+    let row = |listed: &Value, key: &str| {
+        listed["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["chat"] == json!(key))
+            .cloned()
+            .unwrap_or_else(|| panic!("no {key}: {listed}"))
+    };
+    let echo = said(&c, &at_home, &call("list_chats", json!({}))).await;
+    let listed = result(&echo, "list_chats");
+    let ru = row(&listed, &under);
+    assert_eq!(ru["canMessage"], "ask", "{listed}");
+    assert!(ru.get("sameWork").is_none(), "{ru}");
+    let echo = said(&c, &w, &call("list_chats", json!({}))).await;
+    let listed = result(&echo, "list_chats");
+    let ru = row(&listed, &under);
+    assert_eq!(
+        (&ru["canMessage"], &ru["sameWork"]),
+        (&json!(true), &json!("folder")),
+        "{listed}"
+    );
+    stop(c, &root).await;
+}

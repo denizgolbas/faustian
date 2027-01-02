@@ -98,8 +98,15 @@ fn started(chats: &[Chat], by: &str, key: &str) -> bool {
 }
 
 /// The same folder, or one inside the other (whole path components: `/a/b` is not inside
-/// `/a/bc`); empty is no folder.
+/// `/a/bc`); empty is no folder. The home folder and a disk's root are on no one's work (v2's
+/// `sameWorkFolder`): a chat opened there would count as working on everything under it. The
+/// home is the hub's, as the system has it ([`home`]).
 pub fn same_folder(a: &str, b: &str) -> bool {
+    same_folder_at(a, b, home())
+}
+
+/// [`same_folder`] with `home` as the home folder.
+pub fn same_folder_at(a: &str, b: &str, home: Option<&Path>) -> bool {
     if a.trim().is_empty() || b.trim().is_empty() {
         return false;
     }
@@ -112,7 +119,22 @@ pub fn same_folder(a: &str, b: &str) -> bool {
     };
     let (a, b) = (fold(a), fold(b));
     let (a, b) = (Path::new(&a), Path::new(&b));
+    let home = home.map(|h| fold(&h.to_string_lossy()));
+    // The root has no parent: `/`, `C:/`.
+    let wide =
+        |p: &Path| p.parent().is_none() || home.as_deref().is_some_and(|h| p == Path::new(h));
+    if wide(a) || wide(b) {
+        return false;
+    }
     a.starts_with(b) || b.starts_with(a)
+}
+
+/// The hub's home folder as the system has it (a link followed, as chats' folders are:
+/// `Session::real_folder`), read once.
+fn home() -> Option<&'static Path> {
+    static HOME: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| crate::places::home().map(|h| crate::places::real(&h)))
+        .as_deref()
 }
 
 /// `canMessage` for `from` reaching `to`: `true`, `"ask"` or `false`.
@@ -192,6 +214,38 @@ mod tests {
         }
         for w in ["", "Ask", "none", "always", "true"] {
             assert_eq!(Reach::from_word(w), None, "{w:?}");
+        }
+    }
+
+    #[test]
+    fn the_home_folder_and_the_root_are_on_no_ones_work() {
+        // v2's sameWorkFolder: a chat opened in the home folder or at a disk's root would count
+        // as working on everything under it.
+        let home = Some(Path::new("/u/me"));
+        assert!(!same_folder_at("/u/me", "/u/me/w", home), "the home");
+        assert!(!same_folder_at("/u/me/w", "/u/me", home), "either way");
+        assert!(
+            !same_folder_at("/u/me", "/u/me", home),
+            "even the home itself"
+        );
+        assert!(!same_folder_at("/", "/w", home), "the root");
+        assert!(
+            !same_folder_at("/w", "/", None),
+            "the root, with no home known"
+        );
+        assert!(
+            same_folder_at("/u/me/w", "/u/me/w/x", home),
+            "inside the home: as before"
+        );
+        assert!(
+            same_folder_at("/u", "/u/me/w", home),
+            "above the home is no home"
+        );
+        #[cfg(windows)]
+        {
+            let home = Some(Path::new(r"C:\Users\Me"));
+            assert!(!same_folder_at(r"c:\users\me", r"C:\Users\Me\w", home));
+            assert!(!same_folder_at(r"C:\", r"C:\w", home));
         }
     }
 
