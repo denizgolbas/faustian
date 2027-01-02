@@ -111,6 +111,9 @@ async fn windows_are_the_apps_connections_with_the_proven_one_marked() {
     let app = HubClient::connect(window::window(opts(&root, "faustian-app", Role::Ui), &key))
         .await
         .unwrap();
+    // The hub reads a window's proof after its welcome: the window's own first answer says it
+    // was read (one connection's messages are read in order).
+    status(&app).await;
     let st = status(&cli).await;
     let ws = st["windows"].as_array().expect("windows").clone();
     assert_eq!(ws.len(), 1, "{st}");
@@ -131,6 +134,7 @@ async fn windows_are_the_apps_connections_with_the_proven_one_marked() {
     let other = HubClient::connect(opts(&root, "second-window", Role::Ui))
         .await
         .unwrap();
+    status(&other).await;
     let st = status(&cli).await;
     let labels: Vec<(&str, bool)> = st["windows"]
         .as_array()

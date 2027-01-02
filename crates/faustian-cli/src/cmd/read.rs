@@ -673,7 +673,8 @@ fn inside(child: &str, dir: &Path) -> bool {
     }
 }
 
-/// `~` and a relative path, made whole.
+/// `~` and a relative path, made whole. A path from the root stays as it is: on Windows `/p` has
+/// no drive, and the hub's folders are compared as it gives them.
 fn full_path(p: &str) -> PathBuf {
     let home = crate::process_env("HOME").or_else(|| crate::process_env("USERPROFILE"));
     let p = match (p.strip_prefix("~"), home) {
@@ -682,6 +683,9 @@ fn full_path(p: &str) -> PathBuf {
         }
         _ => PathBuf::from(p),
     };
+    if p.has_root() {
+        return p;
+    }
     std::path::absolute(&p).unwrap_or(p)
 }
 
