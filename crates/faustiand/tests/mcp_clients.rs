@@ -1073,6 +1073,25 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
             .any(|i| i["kind"] == "user" && i["label"] == "Starter (MCP)"),
         "{page}"
     );
+    // link-hub 10 (v2: an outside agent's start has its name and no key): the list says who
+    // started it, by name, with no chat; the app's list and the client's list_chats alike.
+    let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == json!(new))
+        .unwrap();
+    assert_eq!(row["startedBy"], json!({"name": "Starter (MCP)"}), "{row}");
+    let r = run(STARTER, vec![("list_chats", json!({}))]).await.unwrap();
+    let row = r[0]["structuredContent"]["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chat"] == json!(new))
+        .cloned()
+        .unwrap_or_else(|| panic!("{}", text(&r[0])));
+    assert_eq!(row["startedBy"], json!({"name": "Starter (MCP)"}), "{row}");
     drop(c);
     app.call_raw("hub.stop", json!({})).await.unwrap();
 }

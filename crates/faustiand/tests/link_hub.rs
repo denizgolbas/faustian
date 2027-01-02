@@ -89,9 +89,9 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         10,
         "list_chats: an outside agent's start has its name and no key",
-        Waits(
-            "g19yb1 HUB-31",
-            "outside MCP clients do not start chats yet; a starter is always a chat key",
+        Test(
+            "crates/faustiand/tests/mcp_clients.rs",
+            "an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_allow",
         ),
     ),
     (
