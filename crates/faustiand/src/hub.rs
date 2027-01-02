@@ -506,6 +506,9 @@ pub struct Hub {
     /// The chats working on an item (`item.start`, `item.continue`), by key: where their
     /// session id is written once known ([`crate::projects::start::session_known`]).
     item_chats: Mutex<HashMap<String, crate::projects::start::Bound>>,
+    /// Those of them waiting on a permission when last looked ([`Hub::publish_list`]): their
+    /// items need the user, and `projects.changed` says so when that starts or ends.
+    item_asking: Mutex<std::collections::HashSet<String>>,
     /// Those chats as their items finish: closed on their own ([`finished`]).
     finished: Mutex<finished::Finished>,
     /// The accounts `accounts.changed` last said ([`Hub::accounts_seen`]): the same again is not
@@ -802,6 +805,12 @@ fn at_work_state(e: &Entry) -> bool {
         "permission" => e.session.busy || !e.session.perms.is_empty(),
         _ => false,
     }
+}
+
+/// Whether an open chat waits for the user: a permission question or a card asking them (v2's
+/// `liveState` `permission`, which makes an item's `needsYou`).
+fn waits_on_you(chat: &Chat) -> bool {
+    !chat.closed && chat.state == "permission"
 }
 
 /// Answers the open permission questions "cancelled" (the turn stopped or ended) and marks
@@ -2062,6 +2071,7 @@ impl Hub {
             sleep_samples: Mutex::new(HashMap::new()),
             signed_in: Mutex::new(signed_in(root)),
             item_chats: Mutex::new(HashMap::new()),
+            item_asking: Mutex::new(std::collections::HashSet::new()),
             finished: Mutex::new(finished::Finished::default()),
             accounts_told: Mutex::new(None),
             rate_told: Mutex::new(RateTold::default()),
@@ -3341,22 +3351,56 @@ impl Hub {
     /// v2's `live` of the items' chat rows in a snapshot (its window's `liveState`, which its
     /// Projects view reads with `closed` to say "sohbet kapandı"): the state of the hub's chat a
     /// row names while that chat is open, else null. The projects' files do not know it.
+    ///
+    /// An item with a chat that has not ended waiting on a permission needs the user, as v2's
+    /// `needsYou` says (its question alone, in the files, [`crate::projects::Project`]): its
+    /// `needsYou` is set, and each item above it counts one more in its progress' `needYou`.
     fn items_live(&self, snap: &mut Value) {
         let chats = self.chats.lock().unwrap();
+        let mut asking = Vec::new();
         let items = snap.get_mut("items").and_then(Value::as_array_mut);
         for it in items.into_iter().flatten() {
             let rows = it
                 .get_mut("runtime")
                 .and_then(|r| r.get_mut("chats"))
                 .and_then(Value::as_array_mut);
+            let mut waits = false;
             for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
-                let live = row
+                let open = row
                     .get("chat")
                     .and_then(Value::as_str)
                     .and_then(|k| chats.get(k))
-                    .filter(|e| !e.chat.closed)
-                    .map_or(Value::Null, |e| json!(e.chat.state.as_str()));
+                    .filter(|e| !e.chat.closed);
+                let ended = row.get("ended").is_some_and(|v| !v.is_null());
+                waits |= !ended && open.is_some_and(|e| waits_on_you(&e.chat));
+                let live = open.map_or(Value::Null, |e| json!(e.chat.state.as_str()));
                 row.insert("live".into(), live);
+            }
+            if waits && it["needsYou"] != true {
+                it["needsYou"] = json!(true);
+                asking.extend(it["id"].as_str().map(String::from));
+            }
+        }
+        drop(chats);
+        let Some(items) = snap.get_mut("items").and_then(Value::as_array_mut) else {
+            return;
+        };
+        let parent: HashMap<String, String> = items
+            .iter()
+            .filter_map(|i| Some((i["id"].as_str()?.into(), i["parent"].as_str()?.into())))
+            .collect();
+        for id in asking {
+            // Its parents, up to the root (at most as many as there are items: no loop).
+            let mut up = parent.get(&id);
+            let mut hops = 0;
+            while let Some(p) = up.filter(|_| hops < items.len()) {
+                if let Some(it) = items.iter_mut().find(|i| i["id"] == p.as_str())
+                    && let Some(n) = it["progress"]["needYou"].as_u64()
+                {
+                    it["progress"]["needYou"] = json!(n + 1);
+                }
+                up = parent.get(p);
+                hops += 1;
             }
         }
     }
@@ -7467,9 +7511,26 @@ impl Hub {
         }
         self.close_handed_over();
         let seen = self.seen();
+        let bound = self.item_chats.lock().unwrap().clone();
         let mut chats = self.chats.lock().unwrap();
         team_ops::set_peers(&mut chats, &seen, &mut self.team.lock().unwrap().peers_seen);
-        self.events.lock().unwrap().list(Self::summaries(&chats));
+        let asking: std::collections::HashSet<String> = bound
+            .keys()
+            .filter(|k| Self::find(&mut chats, k).is_some_and(|e| waits_on_you(&e.chat)))
+            .cloned()
+            .collect();
+        let mut events = self.events.lock().unwrap();
+        events.list(Self::summaries(&chats));
+        drop(chats);
+        let mut was = self.item_asking.lock().unwrap();
+        // v2's `chatsChanged`: an item whose chat starts or stops waiting on a permission is sent
+        // again (its `needsYou`, [`Hub::items_live`]).
+        for key in was.symmetric_difference(&asking) {
+            if let Some(b) = bound.get(key) {
+                events.projects(b.project(), vec![b.item().to_string()]);
+            }
+        }
+        *was = asking;
     }
 
     /// Chats handed over ([`handover`]): one whose new chat is at work, and which has nothing
