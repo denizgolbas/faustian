@@ -2,7 +2,7 @@ name: oracle
 
 # The hub oracle (w0mzyq): v2's black-box hub tests, unchanged, against the Node SEA hub on
 # Windows and Linux (must be green; macOS left out, GitHub is short of macOS arm64 machines), and against the Rust hub (failures go to the transit
-# table, not red). There is no nightly run: schedule and workflow_dispatch only fire for workflow
+# table, not red), and the CLI lane (v3's Rust CLI in place of v2's, rfmv8x). There is no nightly run: schedule and workflow_dispatch only fire for workflow
 # files on the default branch (main), and this file lives on v3 only. The Rust lane runs on every
 # push to v3 instead, and on a PR that touches the paths below; while no crate builds a `faustiand`
 # binary it is skipped, visibly. v2 is checked out at the commit testing/oracle/manifest.json pins;
@@ -25,6 +25,8 @@ on:
       - "crates/faustian-hub-wire/**"
       - "crates/faustian-link/**"
       - "crates/faustian-proto/**"
+      # The CLI lane (rfmv8x) runs v3's CLI in place of v2's.
+      - "crates/faustian-cli/**"
       - "spikes/nbhdjh/sea/**"
       - ".github/workflows/oracle.yml"
 
@@ -109,6 +111,51 @@ jobs:
           path: |
             oracle-node-*.json
             ${{ runner.temp }}/oracle-logs
+          if-no-files-found: ignore
+
+  # The CLI lane (rfmv8x, HUB-35): v2's CLI tests (*cli.test.js) with v3's Rust `faustian` in
+  # place of v2's `node cli/faustian.js` (testing/oracle/preload.js, FAUSTIAN_ORACLE_CLI), against
+  # v2's own hub, so a difference is the CLI's. Its failures are in transit (the job stays green);
+  # its summary is in the job summary and the logs in the artifact. `oracle report` takes its
+  # result only for the transit baseline's `cli` table (2mwct1), never as a hub line.
+  cli:
+    name: CLI lane (Rust faustian, v2 hub)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Pinned v2 commit
+        id: pin
+        run: echo "commit=$(node -p "require('./testing/oracle/manifest.json').v2_commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ steps.pin.outputs.commit }}
+          path: v2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+          key: oracle
+      - name: Build the oracle and the CLI
+        run: cargo build --locked -p faustian-oracle -p faustian-cli
+      - name: oracle run --hub=v2 --cli-bin=faustian
+        run: |
+          set -o pipefail
+          target/debug/oracle run --hub=v2 --cli-bin=target/debug/faustian --v2=v2 --jobs=2 \
+            --logs="$RUNNER_TEMP/cli-lane-logs" --out=cli-lane-Linux.json 2>&1 | tee "$RUNNER_TEMP/cli-lane.txt"
+          { echo '### CLI lane: Rust faustian against v2 hub'; echo '```'; sed -n '/^CLI lane:/,$p' "$RUNNER_TEMP/cli-lane.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: cli-lane-Linux
+          path: |
+            cli-lane-Linux.json
+            ${{ runner.temp }}/cli-lane-logs
           if-no-files-found: ignore
 
   # Is there a Rust hub to measure? A crate under crates/ with a [[bin]] named faustiand (2mwct1).
@@ -252,7 +299,7 @@ jobs:
 
   report:
     name: oracle report
-    needs: [node, rust-hub, rust]
+    needs: [node, cli, rust-hub, rust]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -261,6 +308,12 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: oracle-*
+          merge-multiple: true
+          path: results
+      # The CLI lane's result, for the baseline's `cli` table (rfmv8x; no hub line of its own).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: cli-lane-*
           merge-multiple: true
           path: results
       - name: Rust toolchain (from rust-toolchain.toml)
@@ -279,11 +332,13 @@ jobs:
           # the oracle-report.json of the earlier attempt, which is not a run result.
           files=()
           while IFS= read -r file; do files+=("$file"); done \
-            < <(find results \( -name 'oracle-node-*.json' -o -name 'oracle-rust-*.json' \) | sort)
+            < <(find results \( -name 'oracle-node-*.json' -o -name 'oracle-rust-*.json' -o -name 'cli-lane-*.json' \) | sort)
           skipped=()
           [ -z "${{ needs.rust-hub.outputs.crate }}" ] && [ "${{ needs.rust-hub.result }}" = success ] && skipped=(--rust-skipped)
-          target/debug/oracle report "${skipped[@]}" "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-          target/debug/oracle report --json "${skipped[@]}" "${files[@]}" > oracle-report.json || true
+          # 2mwct1: red when the transit table grew against the baseline in the repo.
+          base=--baseline=testing/oracle/transit-baseline.json
+          target/debug/oracle report "$base" "${skipped[@]}" "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          target/debug/oracle report --json "$base" "${skipped[@]}" "${files[@]}" > oracle-report.json || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: oracle-report

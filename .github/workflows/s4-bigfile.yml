@@ -8,8 +8,8 @@ on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
-      - "spikes/s4/crates/kod_bigfile/**"
-      - "spikes/s4/scripts/bigfile-1g.sh"
+      - "crates/kod_bigfile/**"
+      - "ci/kod/bigfile-1g.sh"
       - ".github/workflows/s4-bigfile.yml"
   workflow_dispatch:
 
@@ -30,7 +30,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: spikes/s4
 
 jobs:
   probe-1g:
@@ -50,10 +49,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: 1 GB fixture run (warm, cold where the cache can be dropped, truncation)
         run: |
-          scripts/bigfile-1g.sh "$RUNNER_TEMP/bigfile-results" 1073741824 cold
+          ci/kod/bigfile-1g.sh "$RUNNER_TEMP/bigfile-results" 1073741824 cold
           {
             echo "### kod_bigfile 1 GB, ${{ matrix.os }}"
             echo '```'

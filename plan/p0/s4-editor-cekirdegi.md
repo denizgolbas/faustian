@@ -62,11 +62,11 @@ Commit: v3 `53a5aec3820a8b7d47ebf66ce45c853f25d67b31` (#1210 ve #1211 birleşmi�
 içinde birden çok ölçümü varsa (ör. 200 tuşun p95'i, 7 turun ortancası) önce o koşunun sayısı alınıyor, sonra
 koşular arası ortanca.
 
-Toplayan: `spikes/s4/scripts/s4-median.py`. İş akışının özet işi koşu başına bunu yapıyor. Bu rapordaki sayılar
+Toplayan: `ci/kod/s4-median.py`. İş akışının özet işi koşu başına bunu yapıyor. Bu rapordaki sayılar
 aynı betiğin bu PR'daki hâliyle, koşuların artifact'larından yeniden hesaplandı. Fark yalnız 1 GB sondasının
 dizi alanlarında: `first_screen_ms`, `end_ms`, `search_*_ms` artık sayılıyor.
 
-Yeniden üretmek için: `gh run download <run>`, sonra `python3 -I spikes/s4/scripts/s4-median.py <dizin>`.
+Yeniden üretmek için: `gh run download <run>`, sonra `python3 -I ci/kod/s4-median.py <dizin>`.
 Dizinde yalnız `*-run1`…`*-run5` bulunmalı.
 
 Bellek ölçütleri: Linux PSS, Windows özel bayt (`PrivateUsage`, özel çalışma kümesinin üst sınırı), macOS
@@ -227,6 +227,14 @@ denenir.
 Bu düzen bu raporda yalnız rope açılışında ölçüldü. B4a/B5/B12 sondaları öntanım (256) ile koştu. Geçişte o
 sondalar bu düzenle bir kez daha koşulmalı.
 
+**z10zfo: öntanım değişmedi, 256 ve bit haritası kaldı.** Sayılar ve gerekçe plan/04-editor-core-deep.md
+§5.2'de (B12).
+- B4a, B5 ve B12 1024 + `no-wide-bits` ile de tutuyor. B12 belleği Linux'ta 1,964×'ten 1,726×'e iniyor.
+- Ama 100 imleçte tuş başına süre 1,2–1,6 kat arttı. p95 2,99 ms'yi Linux'ta 8 durumun 6'sında aşıyor, 256'da
+  yalnız 1'inde.
+- Komut sayısı kitinde 100 imleç 4,3 kat, rope ekleme 7,4 kat arttı.
+- Bellek payını bu bedel olmadan büyütmenin yolları plan/04-deep §5.2'de; hiçbiri henüz ölçülmedi.
+
 ### 5.3 Tam ayrıştırma sınırı: 4 MB
 
 - a2nmkz: tree-sitter ağacı kaynağın ~16,5 katı (gerçek kod, tek bir 3 MB dosya), yoğun girdide 41 katı.
@@ -263,7 +271,7 @@ gidiyor ve yollar paylaşılıyor.
 - **macOS arm64:** 5 koşunun 3'ü; run 2 ve 4 GitHub'ca iptal (§1.2).
 - **Windows soğuk önbellek** (1 GB): ölçülmedi. B10'un bütçesi zaten "sıcak".
 - **Uçtan uca bütçeler:** §4.
-- **B4a, B5 ve B12'nin 1024 + `no-wide-bits` ile koşusu:** §5.2.
+- **B4a, B5 ve B12'nin 1024 + `no-wide-bits` ile koşusu:** z10zfo'da koşuldu; öntanım değişmedi (§5.2).
 
 ## 8. Kaynak raporlar (S4 alt işleri)
 

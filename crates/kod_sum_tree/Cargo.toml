@@ -1,0 +1,23 @@
+[package]
+name = "kod_sum_tree"
+version = "0.0.0"
+description = "Thin re-export of the vendored gpui_sum_tree 0.3.0 (Apache-2.0) for the kod_* crates"
+edition.workspace = true
+license = "MIT AND Apache-2.0"
+publish.workspace = true
+rust-version.workspace = true
+
+# The editor core's lints (spikes/s4's workspace lints, kept per crate: in the root workspace a
+# `[workspace.lints]` would ask every other crate to inherit it).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[features]
+test-support = ["gpui_sum_tree/test-support"]
+
+[dependencies]
+gpui_sum_tree.workspace = true

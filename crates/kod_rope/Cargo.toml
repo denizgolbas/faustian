@@ -1,0 +1,45 @@
+[package]
+name = "kod_rope"
+version = "0.0.0"
+description = "S4 spike: chunked rope on kod_sum_tree, TextSummary, byte/char/UTF-16/line conversions (ED-S4-02)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+# The editor core's lints (spikes/s4's workspace lints, kept per crate: in the root workspace a
+# `[workspace.lints]` would ask every other crate to inherit it).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[features]
+# ED-S4-03 experiment: the tree stores Box<ChunkData> instead of the chunk inline, so inner tree
+# nodes (same enum as leaves) stay small. Off by default.
+boxed-chunks = []
+# ED-S4-03 experiment: no bitmap of 4-byte chars, only their count; UTF-16 conversions scan the
+# chunk when it holds one. Saves CHUNK_MAX / 8 bytes per chunk. Off by default.
+no-wide-bits = []
+
+[dependencies]
+kod_sum_tree.workspace = true
+# Already in the tree through gpui_sum_tree (its from_par_iter); ED-S4-03 uses its pool directly.
+rayon = "1.12"
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+
+# ED-S4-02: conversion cost at 1 MB … 100 MB. Plain harness (no criterion; the shared bench
+# kit is ED-S4-05). Run: cargo bench -p kod_rope --bench conversions
+[[bench]]
+name = "conversions"
+harness = false
+
+# ED-S4-03: open time and memory from a file, seq vs parallel, at the CHUNK_MAX built in
+# (KOD_ROPE_CHUNK_MAX). Run: cargo bench -p kod_rope --bench open
+[[bench]]
+name = "open"
+harness = false

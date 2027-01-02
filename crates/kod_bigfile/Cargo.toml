@@ -1,0 +1,31 @@
+[package]
+name = "kod_bigfile"
+version = "0.0.0"
+description = "S4 spike: big-file viewer core, pread block cache + line index (ED-S4-09)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+# The editor core's lints (spikes/s4's workspace lints, kept per crate: in the root workspace a
+# `[workspace.lints]` would ask every other crate to inherit it).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[dependencies]
+memchr = "2.8"
+
+[dev-dependencies]
+tempfile = "3.27"
+
+# Memory probe for the 1 GB run (macOS phys_footprint). Linux reads /proc, Windows uses kernel32.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = "0.2.192"
+
+# ED-S4-09: 1 GB fixture probe. Run: cargo run --release -p kod_bigfile --example bigfile_probe -- help
+[[example]]
+name = "bigfile_probe"
