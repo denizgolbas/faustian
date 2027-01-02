@@ -162,6 +162,15 @@ pub struct Chat {
     /// `n` of the agent item that is being written, if any.
     pub open_agent: Option<usize>,
     pub open_thought: Option<usize>,
+    /// The user items that joined a running turn (steered, [`Chat::interject`]): not a turn's
+    /// start ([`Chat::turn_reply`]).
+    joined: std::collections::BTreeSet<usize>,
+    /// The agent's item being written was cut by a user item that joined the turn
+    /// ([`Chat::interject`]): its next words go on from it.
+    agent_cut: bool,
+    /// The agent items that go on from the one before them, cut only by a user item that joined
+    /// the turn: one text with it ([`Chat::turn_reply`]).
+    goes_on: std::collections::BTreeSet<usize>,
     pub last_activity: u64,
     /// Changed since it was last saved.
     pub dirty: bool,
@@ -341,6 +350,9 @@ impl Chat {
             subs: Vec::new(),
             open_agent: None,
             open_thought: None,
+            joined: Default::default(),
+            agent_cut: false,
+            goes_on: Default::default(),
             last_activity: now_ms(),
             dirty: true,
             asleep: false,
@@ -1006,27 +1018,32 @@ impl Chat {
     }
 
     /// The agent's own words in its last turn, as v2's session gives them at a turn's end: its
-    /// text items after the last user item (never the user's message, a tool's output or a
+    /// text items since the turn's user item (never a user's message, a tool's output or a
     /// notice), joined by a blank line and trimmed; with the id of the last of them (empty when
-    /// it said nothing).
+    /// it said nothing). A message that joined the turn is not its start, as in v2 (its
+    /// `items.slice(start)`), and the words it cut are one text again, with nothing between
+    /// ([`Chat::interject`]): an `ITEM:` line stays whole.
     pub fn turn_reply(&self) -> (String, String) {
         let from = self
             .items
             .iter()
-            .rposition(|i| i["kind"] == "user")
+            .enumerate()
+            .rposition(|(n, i)| i["kind"] == "user" && !self.joined.contains(&n))
             .map_or(0, |k| k + 1);
-        let said: Vec<&Value> = self.items[from..]
-            .iter()
-            .filter(|i| i["kind"] == "agent")
-            .collect();
-        let text: Vec<&str> = said.iter().filter_map(|i| i["text"].as_str()).collect();
-        let last = said
-            .last()
-            .and_then(|i| i["id"].as_str())
-            .unwrap_or_default();
-        let reply = text.join("\n\n");
+        let mut reply = String::new();
+        let mut last = None;
+        for (n, i) in self.items.iter().enumerate().skip(from) {
+            if i["kind"] != "agent" {
+                continue;
+            }
+            if last.is_some() && !self.goes_on.contains(&n) {
+                reply.push_str("\n\n");
+            }
+            reply.push_str(i["text"].as_str().unwrap_or_default());
+            last = Some(i["id"].as_str().unwrap_or_default());
+        }
         (
-            last.to_string(),
+            last.unwrap_or_default().to_string(),
             crate::projects::frontmatter::js_trim(&reply).to_string(),
         )
     }
@@ -1612,6 +1629,9 @@ impl Chat {
             None => {
                 let n = self.add(kind, text);
                 if kind == "agent" {
+                    if std::mem::take(&mut self.agent_cut) {
+                        self.goes_on.insert(n);
+                    }
                     self.open_agent = Some(n);
                     self.open_thought = None;
                 } else {
@@ -1626,6 +1646,23 @@ impl Chat {
         self.flush_held();
         self.open_agent = None;
         self.open_thought = None;
+        self.agent_cut = false;
+    }
+
+    /// A user item joins the running turn (a steered message): the items being written end
+    /// before it, and the agent's words that go on after it are one text with those before
+    /// ([`Chat::turn_reply`]): the hub cut them, not the agent. Where its items begin, for
+    /// [`Chat::joined_since`] once they are added.
+    pub fn interject(&mut self) -> usize {
+        let cut = self.open_agent.is_some();
+        self.close_open();
+        self.agent_cut = cut;
+        self.items.len()
+    }
+
+    /// The items from `from` on are a message that joined the running turn: not its start.
+    pub fn joined_since(&mut self, from: usize) {
+        self.joined.extend(from..self.items.len());
     }
 
     /// Its agent's settings now: a delta with the meta when they changed (no activity).
@@ -2274,6 +2311,37 @@ mod tests {
         // A turn the agent said nothing in: no reply, and no item.
         c.add("user", "ITEM: done: only the user's");
         assert_eq!(c.turn_reply(), (String::new(), String::new()));
+    }
+
+    /// A message that joins the running turn (steered) shows between the agent's words, but the
+    /// turn's reply is read from the turn's own user item, as v2's, and the words it cut are one
+    /// text again: an `ITEM:` line cut there stays whole. A cut of the agent's own (a tool call)
+    /// is a blank line, as ever.
+    #[test]
+    fn a_message_joining_the_turn_leaves_the_replys_item_line_whole() {
+        let mut c = chat();
+        c.add("user", "Go.");
+        c.stream("agent", "Looked.");
+        c.close_open();
+        c.stream("agent", "echo: Go.\nITEM: ");
+        let from = c.interject();
+        c.add("user", "Rengi de mavi olsun.");
+        c.joined_since(from);
+        c.stream("agent", "done: Fatura ekranı yapıldı");
+        let last = c.items.last().unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            c.turn_reply(),
+            (
+                last,
+                "Looked.\n\necho: Go.\nITEM: done: Fatura ekranı yapıldı".to_string()
+            )
+        );
+        // The next turn (`next_turn` ends what was being written): read from its own user
+        // item, nothing of the last one.
+        c.close_open();
+        c.add("user", "Again.");
+        c.stream("agent", "ITEM: done: again");
+        assert_eq!(c.turn_reply().1, "ITEM: done: again");
     }
 
     #[test]
