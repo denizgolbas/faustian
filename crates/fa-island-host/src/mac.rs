@@ -466,6 +466,61 @@ impl Pump {
     }
 }
 
+/// A window's responder chain, for an edit action sent as the menu bar sends it (orm6oj): Düzen's
+/// items are AppKit's `cut:`, `copy:`, `paste:` and `selectAll:` to the first responder, which
+/// is the web view of the page being typed in (GPUI ties first responder to its focus). A
+/// hidden window is never the key window, so AppKit's own `sendAction:to:nil` would not reach
+/// it; [`Responders::perform`] starts at this window's first responder and walks its chain as
+/// that does. No key or mouse event is made.
+pub struct Responders(Retained<AnyObject>);
+
+impl Responders {
+    /// `None` when the window has no AppKit view.
+    pub fn new(window: &Window) -> Option<Self> {
+        let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
+        else {
+            return None;
+        };
+        // SAFETY: the handle's view is GPUI's live NSView; retaining it keeps it alive.
+        unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<AnyObject>()) }.map(Self)
+    }
+
+    /// Sends `action` (`cut`, `copy`, `paste` or `selectAll`) down the window's responder
+    /// chain from its first responder: whether a responder took it, and the first responder's
+    /// class (`WKWebView` when a page has the keyboard). Main thread, outside any GPUI update.
+    pub fn perform(&self, action: &str) -> Result<(bool, String), String> {
+        let sel = edit_selector(action).ok_or(format!("no edit action {action:?}"))?;
+        // SAFETY: main thread; the view is GPUI's live NSView (retained); the window and its
+        // first responder are nil-checked, and `tryToPerform:with:` is NSResponder's.
+        unsafe {
+            let window: *mut AnyObject = msg_send![&*self.0, window];
+            if window.is_null() {
+                return Err("the view has no window".into());
+            }
+            let first: *mut AnyObject = msg_send![window, firstResponder];
+            if first.is_null() {
+                return Ok((false, "none".into()));
+            }
+            let class = (*first).class().name().to_string_lossy().into_owned();
+            let taken: bool =
+                msg_send![first, tryToPerform: sel, with: std::ptr::null::<AnyObject>()];
+            Ok((taken, class))
+        }
+    }
+}
+
+/// The AppKit action of an edit item's name ([`Responders::perform`]): `cut:`, `copy:`,
+/// `paste:`, `selectAll:`; none for another name.
+fn edit_selector(action: &str) -> Option<objc2::runtime::Sel> {
+    Some(match action {
+        "cut" => objc2::sel!(cut:),
+        "copy" => objc2::sel!(copy:),
+        "paste" => objc2::sel!(paste:),
+        "selectAll" => objc2::sel!(selectAll:),
+        _ => return None,
+    })
+}
+
 /// `len` bytes at `bytes` (an NSData's), copied out; none for an empty or nil buffer (an empty
 /// NSData may give a nil `bytes`, which `slice::from_raw_parts` must not get).
 ///
@@ -481,7 +536,21 @@ unsafe fn copied(bytes: *const u8, len: usize) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rect, copied};
+    use super::{Rect, copied, edit_selector};
+
+    /// Düzen's four items are AppKit's own actions, the ones a text view and WKWebView answer;
+    /// nothing else is sent down the responder chain.
+    #[test]
+    fn the_edit_items_are_appkits_cut_copy_paste_and_select_all() {
+        let name = |a: &str| edit_selector(a).map(|s| s.name().to_string_lossy().into_owned());
+        assert_eq!(name("cut").as_deref(), Some("cut:"));
+        assert_eq!(name("copy").as_deref(), Some("copy:"));
+        assert_eq!(name("paste").as_deref(), Some("paste:"));
+        assert_eq!(name("selectAll").as_deref(), Some("selectAll:"));
+        for other in ["undo", "delete", "select_all", ""] {
+            assert!(edit_selector(other).is_none(), "{other:?}");
+        }
+    }
 
     /// The rect [`Island::size`](super::Island::size) reads `frame` into is the type the
     /// runtime says `-[NSView frame]` gives (a wrong one would read garbage or be refused).

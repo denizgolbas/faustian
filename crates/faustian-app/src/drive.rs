@@ -23,7 +23,9 @@
 //! `until_event: {event, after}` it ends
 //! too, answered `{"event": …}`, once the app says that event after `after`: a wait for what the
 //! page has that the app may make needless, as a place said again), `island.snapshot` (the web view's picture of an island,
-//! as PNG), `close` (the window, as its close button), `quit`. The island calls take
+//! as PNG), `close` (the window, as its close button), `quit`, `menu.items` and `menu.run` (the
+//! menu bar; Düzen's items on macOS down the window's responder chain), `clipboard.read`,
+//! `clipboard.write` (macOS's pasteboard). The island calls take
 //! `island: "shell" | "chat"`; without it they go to the chat once one is open. On every system
 //! one to an island that is there but not drawn (the chat behind another place of the rail, a
 //! pane the layout leaves out) is answered at once with the error `hidden`, and
@@ -580,6 +582,55 @@ mod on {
         with(|d| !d.deadlines.is_empty()).unwrap_or(false)
     }
 
+    /// A Düzen action sent down the window's responder chain (`menu.run`), outside any GPUI
+    /// update: the web view that takes it may call back into the window.
+    #[cfg(target_os = "macos")]
+    fn edit_action(re: u64, action: &str, cx: &mut AsyncWindowContext) -> Response {
+        let chain = cx
+            .update(|window, _| fa_island_host::mac::Responders::new(window))
+            .ok()
+            .flatten();
+        match chain.map(|c| c.perform(action)) {
+            Some(Ok((taken, first))) => Response::ok(
+                re,
+                json!({"system": action, "taken": taken, "first_responder": first}),
+            ),
+            Some(Err(e)) => Response::err(re, "bad_request", e),
+            None => Response::err(re, "gone", "the window has no AppKit view".to_string()),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn edit_action(re: u64, action: &str, _: &mut AsyncWindowContext) -> Response {
+        Response::err(
+            re,
+            "unsupported",
+            format!("{action}: on this system the page takes the key itself; the menu has none"),
+        )
+    }
+
+    /// The `clipboard.*` calls.
+    #[cfg(target_os = "macos")]
+    fn clipboard(re: u64, m: &str, p: &Value) -> Response {
+        use crate::mac::pasteboard;
+        match m {
+            "clipboard.read" => {
+                let (text, change) = pasteboard::read();
+                Response::ok(re, json!({"text": text, "change": change}))
+            }
+            _ => {
+                let written = pasteboard::write(p["text"].as_str().unwrap_or_default());
+                Response::ok(
+                    re,
+                    json!({"written": written, "change": pasteboard::read().1}),
+                )
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn clipboard(re: u64, m: &str, _: &Value) -> Response {
+        Response::err(re, "unsupported", format!("{m}: macOS only"))
+    }
+
     fn call(req: Request, this: &WeakEntity<AppWindow>, cx: &mut AsyncWindowContext) {
         let Request { id: re, m, p } = req;
         let timeout = p["timeout_ms"]
@@ -1011,15 +1062,34 @@ mod on {
                     })
                 })
             }
+            // An item of the menu bar by its name, as choosing it does. Düzen's (Kes, Kopyala,
+            // Yapıştır, Tümünü seç) are the system's action to the first responder: on macOS
+            // sent down the window's responder chain from its first responder, as the menu bar
+            // sends it to a key window (a hidden one never is); answered with whether a
+            // responder took it and the first responder's class (orm6oj). Elsewhere the page
+            // takes those keys itself and the menu has none.
             "menu.run" => {
                 let name = p["name"].as_str().unwrap_or_default().to_string();
                 let ran = cx.update(|_, cx| crate::window::menus::run(&name, cx));
-                with(|d| {
-                    d.send(match ran {
-                        Ok(true) => Response::ok(re, json!({})),
-                        _ => Response::err(re, "no_item", format!("no menu item {name:?}")),
-                    })
-                })
+                let answer = match ran {
+                    Ok(true) => Response::ok(re, json!({})),
+                    _ => match cx
+                        .update(|_, cx| crate::window::menus::system_action(&name, cx))
+                        .ok()
+                        .flatten()
+                    {
+                        Some(action) => edit_action(re, action, cx),
+                        None => Response::err(re, "no_item", format!("no menu item {name:?}")),
+                    },
+                };
+                with(|d| d.send(answer))
+            }
+            // The system pasteboard (macOS, orm6oj): `clipboard.read` its text and change count,
+            // `clipboard.write` {text}. A test calls them only where it may write the pasteboard
+            // (on CI, or with `FAUSTIAN_TEST_CLIPBOARD=1`).
+            "clipboard.read" | "clipboard.write" => {
+                let answer = clipboard(re, &m, &p);
+                with(|d| d.send(answer))
             }
             // The run is over: the app quits without the close question.
             "quit" => {
