@@ -12,6 +12,9 @@ pub struct RunResult {
     pub oracle: u32,
     pub hub: Hub,
     pub hub_bin: Option<String>,
+    /// The CLI lane's binary (`oracle run --cli-bin`); absent in a hub lane's result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli_bin: Option<String>,
     pub platform: String,
     pub v2_commit: String,
     /// Invariance problems found before the run. Any makes the run red.
@@ -205,6 +208,38 @@ pub fn build(
         parity_cli: parity,
         baseline: None,
     }
+}
+
+/// The CLI lane's own summary (`oracle run --cli-bin`): per file its checks and, for one not
+/// green, the failed checks and why. Its files are a few of the set, so no percent of the set.
+pub fn cli_text(r: &RunResult) -> String {
+    let mut s = format!(
+        "CLI lane: {} against hub {} ({})\n",
+        r.cli_bin.as_deref().unwrap_or("-"),
+        r.hub.name(),
+        r.platform
+    );
+    for f in &r.files {
+        s += &format!(
+            "  {:<8} {}: {} passed, {} failed{}\n",
+            match f.status {
+                Status::Green => "green",
+                Status::Transit => "transit",
+                Status::Red => "RED",
+            },
+            f.file,
+            f.passed,
+            f.failed,
+            f.note
+                .as_ref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default()
+        );
+        for x in &f.failures {
+            s += &format!("      FAIL {x}\n");
+        }
+    }
+    s
 }
 
 pub fn text(rep: &Report) -> String {

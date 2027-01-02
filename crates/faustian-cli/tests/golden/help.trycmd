@@ -41,6 +41,7 @@ Commands:
   update      Updates
   daemon      faustiand: start, stop, logs, service
   hub         The hub's life-cycle files, read without connecting
+  ui          The app's windows, panes, actions and keymap
 
 Options:
       --json
@@ -160,6 +161,7 @@ Commands:
   update      Updates
   daemon      faustiand: start, stop, logs, service
   hub         The hub's life-cycle files, read without connecting
+  ui          The app's windows, panes, actions and keymap
 
 Options:
       --json                One JSON document per command (JSON Lines for streams) [env: FAUSTIAN_JSON]
@@ -226,6 +228,7 @@ Commands:
   update      Updates
   daemon      faustiand: start, stop, logs, service
   hub         The hub's life-cycle files, read without connecting
+  ui          The app's windows, panes, actions and keymap
 
 Options:
       --json
@@ -509,6 +512,7 @@ $ faustian help --all
 · faustian daemon tick               Run due jobs (the OS alarm calls it)
 · faustian daemon dial-stdio         The far side of `-H ssh://…`
   faustian hub status                The hub's state from hub.json, without connecting; exit 3 if not running
+  faustian ui keymap check           Check a keymap.json over the default keys (the data root's when no file is given); exit 1 unless clean
 
 · not in this build yet (it says not-available, exit 1)
 

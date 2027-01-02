@@ -146,4 +146,20 @@ Sayılar düştüğünde rapor bunu `better:` satırlarında yazar. Aynı PR'da 
 
 **Yerel çerez.** v3'ün hub'ı her yerel istemciden çerez sınaması ister: welcome bir nonce taşır, istemci `auth {mac: hex(HMAC-SHA256(çerez, nonce ‖ client.name))}` ile cevap verir (plan/11 §6.1). v2'nin istemcileri bunu bilmez. Node olmayan bir hub'da preload onların yerine cevap verir, yalnız Unix soketinde. Çerez soketin yanındaki `local.cookie`'dir (`<FAUSTIAN_HOME>/remote/`). Yalnız o klasör `notScratch` denetiminden geçerse okunur; gerçek evdeki bir çerez hiçbir zaman okunmaz, deneme `refused` yazılır ve dosya kırmızı olur. İstemcinin hello'dan sonra yazdıkları welcome gelene kadar bekletilir, auth ilk gider. Çerez ve mac hiçbir günlüğe, çıktıya ya da hata iletisine yazılmaz. Windows'ta (adlandırılmış boru) cevap verilmez; Rust şeridi Linux'ta koşar.
 
+## CLI şeridi (rfmv8x, HUB-35)
+
+v2'nin CLI testleri (`*cli.test.js`) v3'ün Rust `faustian` ikilisine karşı, **değiştirilmeden** koşar. Hub v2'nin kendi hub'ıdır, yani çıkan her fark CLI'ındır.
+
+```sh
+cargo build -p faustian-oracle -p faustian-cli
+target/debug/oracle run --hub=v2 --cli-bin=target/debug/faustian --v2=/tmp/v2 --out=cli.json
+```
+
+- Kâhin teste `FAUSTIAN_ORACLE_CLI=<ikili>` verir. Preload, `<node> …/cli/faustian.js <argümanlar>` başlatmasını `<ikili> <argümanlar>` yapar. `FAUSTIAN_HOME`'u test vermediyse `<testin HOME'u>/.faustian` yapar. HOME ile `FAUSTIAN_HOME` karalama klasörü değilse başlatmayı reddeder (`refused`). Her başlatmayı `cli <test> <pid> <ikili>` diye günlüğe yazar.
+- Kabukla (`exec`, `shell: true`) ya da komut satırına gömülü başlatılan bir CLI yönlendirilemez: `unredirected <test> cli-…` yazılır. Preload'u atlayıp koşan bir v2 CLI süreci de kendini aynı biçimde yazar.
+- `--cli-bin` verilince bir dosya ancak en az bir CLI başlatması yönlendirildiyse ve yönlendirilemeyen olmadıysa yeşil sayılır. Geçmeyen dosya **iletimdedir**, şerit kırmızı olmaz. Dosya adı verilmezse manifest'in `cli.test.js` ile biten hub testleri koşar.
+- Çıktının sonunda `CLI lane:` özeti vardır: dosya başına durum, geçen/düşen sayısı ve FAIL satırları. Tam çıktı `--logs` klasöründedir.
+- `oracle.yml`'in `cli` işi bunu Linux'ta koşar. Özet işin özetine yazılır, sonuç ve günlükler `cli-lane-Linux` yapıtındadır. `oracle report`'a girmez, çünkü yüzdeleri 29 dosyalık kümeye göredir.
+- Sınama `tests/cli_lane.rs`'tedir (yalnız Unix).
+
 SEA derlemesi `ORACLE_TRACE=1` ile adım adım izlenir.
