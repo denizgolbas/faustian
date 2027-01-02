@@ -31,7 +31,10 @@
 //!   of a chat, newest last, ending before position `before` (the end when not given; `at` is
 //!   an item's position, `total` how many the chat has): its user and agent texts (a message
 //!   another agent or the hub wrote says `from`) and the titles of its tool calls; never a
-//!   permission question, an attachment or a kept image's place. `limit` positions (20 when
+//!   permission question, an attachment or a kept image's place. The question its agent waits
+//!   on (the latest open one) is the page's `permission {id, title, detail, toolKind?, options:
+//!   [{id, label, kind}]}`, as v2's: `id` is the item an outside client with the permissions
+//!   grant answers (`answer_permission`). `limit` positions (20 when
 //!   not given, at most [`limits::READ_LIMIT`]), each text cut at `maxChars` characters (2000
 //!   when not given) as v2 cuts it, and at most [`limits::READ_CHARS`] in all; `nextBefore` (null
 //!   at the start) is the `before` of the page before it, and `more` says there is one.
@@ -841,8 +844,32 @@ pub(super) fn page(e: &Entry, args: &Map<String, Value>) -> Value {
     }
     items.reverse();
     let next = (first > 0).then_some(first);
-    json!({"chat": e.chat.key, "nickname": e.chat.nickname, "state": e.chat.state,
-        "items": items, "total": total, "nextBefore": next, "more": next.is_some()})
+    let mut out = json!({"chat": e.chat.key, "nickname": e.chat.nickname, "state": e.chat.state,
+        "items": items, "total": total, "nextBefore": next, "more": next.is_some()});
+    if let Some(p) = open_question(e, max) {
+        out["permission"] = p;
+    }
+    out
+}
+
+/// The agent's permission question `e` waits on (its latest open one) as v2's page gives it:
+/// `{id, title, detail, toolKind?, options: [{id, label, kind}]}`, the detail cut at `max`;
+/// `id` is what `answer_permission` takes. A card of the hub's own is the user's, not here.
+fn open_question(e: &Entry, max: usize) -> Option<Value> {
+    let (id, &(_, n)) = e.session.perms.iter().max_by_key(|(_, (_, n))| *n)?;
+    let p = e.chat.items.get(n)?;
+    let options: Vec<Value> = p["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|o| json!({"id": o["id"], "label": o["name"], "kind": o["kind"]}))
+        .collect();
+    let mut q = json!({"id": id, "title": p["title"].as_str().unwrap_or(""),
+        "detail": cut(p["detail"].as_str().unwrap_or(""), max), "options": options});
+    if let Some(k) = p["toolKind"].as_str() {
+        q["toolKind"] = json!(k);
+    }
+    Some(q)
 }
 
 /// `text` cut at `max` characters as v2 cuts a page's text: its start, and how many more.
