@@ -12,6 +12,9 @@ serde = { version = "1", features = ["derive"] }
 # off by one ulp, e.g. 15.333549499511719 → 15.33354949951172).
 serde_json = { version = "1", features = ["float_roundtrip"] }
 memchr = "2"
+
+# Used only by the macOS sampler (proc_pidinfo); on Windows it was an unused dependency.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]

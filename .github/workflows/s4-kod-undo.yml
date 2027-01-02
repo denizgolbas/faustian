@@ -14,16 +14,14 @@ on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
-      - "spikes/s4/crates/kod_text/**"
-      - "spikes/s4/crates/kod_rope/**"
-      - "spikes/s4/crates/kod_sum_tree/**"
-      - "spikes/s4/crates/kod_diff/**"
-      - "spikes/s4/crates/kod_review/**"
-      - "spikes/s4/fuzz/**"
-      # Everything the fuzz lock file is resolved from: a new dependency anywhere in the tree of
-      # kod_text must run the lock check here, not surface later on an unrelated push.
-      - "spikes/s4/Cargo.toml"
-      - "spikes/s4/Cargo.lock"
+      - "crates/kod_text/**"
+      - "crates/kod_rope/**"
+      - "crates/kod_sum_tree/**"
+      - "crates/kod_diff/**"
+      - "crates/kod_review/**"
+      # Everything the fuzz lock file is resolved from (crates/kod_text/fuzz is under kod_text):
+      # a new dependency anywhere in the tree of kod_text must run the lock check here, not surface
+      # later on an unrelated push. The root manifest and lock file are the workspace-wide checks'.
       - ".gitattributes"
       - ".github/workflows/s4-kod-undo.yml"
   workflow_dispatch:
@@ -52,7 +50,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: spikes/s4
 
 jobs:
   undo:
@@ -74,7 +71,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: machine
         run: |
           mkdir -p "$RUNNER_TEMP/kod-undo"
@@ -117,6 +113,10 @@ jobs:
     name: fuzz rope_edits
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    defaults:
+      run:
+        # cargo fuzz looks for `fuzz/` here; `fuzz/...` below is crates/kod_text/fuzz.
+        working-directory: crates/kod_text
     env:
       # 60 s in the PR lane; the hand-started run takes its length from the input.
       FUZZ_SECONDS: ${{ github.event_name == 'workflow_dispatch' && inputs.seconds || '60' }}
@@ -140,7 +140,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4/fuzz
+          workspaces: crates/kod_text/fuzz
           key: ${{ env.FUZZ_TOOLCHAIN }}
       - name: fuzz
         run: |
@@ -173,5 +173,5 @@ jobs:
           name: kod-fuzz
           path: |
             ${{ runner.temp }}/kod-fuzz/
-            spikes/s4/fuzz/artifacts/
+            crates/kod_text/fuzz/artifacts/
           if-no-files-found: warn
