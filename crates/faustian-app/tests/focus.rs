@@ -1562,3 +1562,15 @@ fn cmd_shift_p_reaches_the_app_as_palette_open_from_every_focus_place() {
         Ok(())
     });
 }
+
+/// v2's keys, from the key table's layers ([`driven::v2_keys`]).
+#[test]
+fn v2_keys_reach_the_app_as_the_key_tables_actions() {
+    driven(driven::v2_keys);
+}
+
+/// The data root's keymap.json, read and read again ([`driven::keymap_json_is_read_and_read_again`]).
+#[test]
+fn keymap_json_is_read_when_the_window_opens_and_again_when_it_changes() {
+    driven::keymap_json_is_read_and_read_again();
+}

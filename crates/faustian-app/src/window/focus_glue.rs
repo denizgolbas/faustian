@@ -32,15 +32,18 @@
 //! told where; the host has no such calls.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use fa_chat_live::PageIn;
 use faustian_app::focus::{self, AppAction, Focus};
-use faustian_app::term;
+use faustian_app::{keys, lang, term};
 use gpui::{App, Context, FocusHandle, KeyBinding, KeyDownEvent, Keystroke, Window, actions};
 use s1_bridge::{envelope::Envelope, origin::Platform};
 use s1_focus::{
     chord::Chord,
-    handover::{Effect, Owner},
+    handover::{ANY_KEY, Effect, Owner},
+    keymap::KeyTable,
 };
 use serde_json::{Value, json};
 
@@ -105,24 +108,92 @@ pub(super) struct FocusState {
     /// (`fa_island_host::os_focus`).
     #[cfg(not(target_os = "macos"))]
     os: fa_island_host::os_focus::OsFocus,
+    /// The user's keymap.json, watched.
+    keys: KeyFile,
+}
+
+/// How often the tick looks whether keymap.json changed.
+const KEYS_EVERY: Duration = Duration::from_millis(500);
+
+/// The user's keymap.json in the data root (00fyzh): read when the window opens, and again
+/// whenever it changes, which the window's tick looks for every [`KEYS_EVERY`] (the app
+/// holds the timer: a page's sleeps in a hidden window).
+struct KeyFile {
+    path: Option<PathBuf>,
+    /// Its modification time and length when last read; `None`: there was none.
+    seen: Option<(SystemTime, u64)>,
+    looked: Instant,
+    /// What the window says while the file does not read (`Invalid::notice`).
+    notice: Option<String>,
+}
+
+impl KeyFile {
+    fn stamp(path: Option<&Path>) -> Option<(SystemTime, u64)> {
+        let meta = std::fs::metadata(path?).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    }
+
+    /// Reads the file: the table in force with it, and a `keymap` event line.
+    fn read(&mut self, reload: bool) -> KeyTable {
+        self.seen = Self::stamp(self.path.as_deref());
+        let loaded = keys::load_file(self.path.as_deref(), Platform::current());
+        let mut line = loaded.report(self.path.as_deref());
+        line["reload"] = json!(reload);
+        let locale = if lang::turkish() {
+            fa_actions::Locale::Tr
+        } else {
+            fa_actions::Locale::En
+        };
+        self.notice = loaded.check.invalid.as_ref().map(|i| i.notice(locale));
+        line["notice"] = json!(self.notice);
+        report("keymap", line);
+        loaded.table
+    }
+
+    /// Whether the file changed since it was read (looked at every [`KEYS_EVERY`]).
+    fn changed(&mut self) -> bool {
+        if self.looked.elapsed() < KEYS_EVERY {
+            return false;
+        }
+        self.looked = Instant::now();
+        Self::stamp(self.path.as_deref()) != self.seen
+    }
+}
+
+/// Binds the chords of `focus`'s table: the menu items' and the reserved ones (each to
+/// [`ReservedChord`]), all others gone. Again whenever the table changes.
+fn bind_table(focus: &Focus, cx: &mut App) {
+    // The app binds no keys but these and the menu's: clearing them loses nothing else.
+    cx.clear_key_bindings();
+    super::menus::bind(cx, &focus.shortcuts());
+    // `KeyBinding::new` wants a 'static str: a few bytes kept per chord, each time the user's
+    // keymap.json changes.
+    let bindings: Vec<KeyBinding> = focus
+        .reserved()
+        .into_iter()
+        .filter(|chord| chord != ANY_KEY)
+        .map(|chord| {
+            let keystroke: &'static str = Box::leak(chord.into_boxed_str());
+            KeyBinding::new(keystroke, ReservedChord, None)
+        })
+        .collect();
+    cx.bind_keys(bindings);
 }
 
 impl FocusState {
     pub(super) fn new(cx: &mut Context<AppWindow>) -> Self {
-        let focus = Focus::new(Platform::current());
-        // `KeyBinding::new` wants a 'static str; the table is read once per process.
-        let bindings: Vec<KeyBinding> = focus
-            .reserved()
-            .into_iter()
-            .map(|chord| {
-                let keystroke: &'static str = Box::leak(chord.into_boxed_str());
-                KeyBinding::new(keystroke, ReservedChord, None)
-            })
-            .collect();
-        cx.bind_keys(bindings);
+        let mut keys = KeyFile {
+            path: super::data_root().map(|root| keys::path(&root)),
+            seen: None,
+            looked: Instant::now(),
+            notice: None,
+        };
+        let focus = Focus::with_table(Platform::current(), keys.read(false));
+        bind_table(&focus, cx);
         // Only a change is an event line; where the window starts (the title) is not.
         let reported = Some(focus.owner().clone());
         Self {
+            keys,
             focus,
             root: cx.focus_handle(),
             handles: HashMap::new(),
@@ -135,6 +206,11 @@ impl FocusState {
             #[cfg(not(target_os = "macos"))]
             os: Default::default(),
         }
+    }
+
+    /// What the window says while keymap.json does not read.
+    pub(super) fn keys_notice(&self) -> Option<&str> {
+        self.keys.notice.as_deref()
     }
 
     /// The focus handle of a top-bar stop, made when first asked for.
@@ -263,6 +339,44 @@ impl AppWindow {
                 .filter(|t| t.open)
                 .map(|t| &t.page.island),
             _ => None,
+        }
+    }
+
+    /// keymap.json changed since it was read: its table in force, its chords bound, the pages
+    /// told the reserved ones, its notice said (or the last one taken back). From the tick.
+    pub(super) fn keys_tick(&mut self, cx: &mut Context<Self>) {
+        if !self.focus_state.keys.changed() {
+            return;
+        }
+        let before = self.focus_state.keys.notice.clone();
+        let table = self.focus_state.keys.read(true);
+        self.focus_state.focus.set_table(table);
+        bind_table(&self.focus_state.focus, cx);
+        self.post_reserved();
+        let now = self.focus_state.keys.notice.clone();
+        if now != before {
+            self.say_keys_notice(before.as_deref());
+            cx.notify();
+        }
+    }
+
+    /// The pages' reserved chords changed (a sequence waits for its next key, or no longer;
+    /// another key table): every page is told them again, the terminal's too while closed.
+    pub(super) fn post_reserved(&self) {
+        let page = self.focus_state.focus.page_reserved().to_page_script();
+        [focus::SHELL, focus::CHAT]
+            .into_iter()
+            .filter_map(|n| self.focus_island(n))
+            .chain(
+                self.beside
+                    .iter()
+                    .filter_map(|p| p.page().map(|p| &p.island)),
+            )
+            .for_each(|island| island.post(&page));
+        if let Some(t) = &self.term {
+            t.page
+                .island
+                .post(&self.focus_state.focus.term_ready().to_page_script());
         }
     }
 
@@ -446,6 +560,10 @@ impl AppWindow {
                     }
                     #[cfg(not(target_os = "macos"))]
                     self.focus_state.os.clicked_in_island();
+                }
+                Effect::Sequel { waiting } => {
+                    report("sequel", json!({ "waiting": waiting }));
+                    self.post_reserved();
                 }
                 Effect::Run {
                     action,

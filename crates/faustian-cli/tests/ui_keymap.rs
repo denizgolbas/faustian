@@ -129,6 +129,16 @@ fn duplicates_a_broken_file_and_a_missing_one() {
     assert_eq!(doc["invalid"]["line"], 2);
     assert_eq!(doc["invalid"]["column"], 16);
     assert_eq!(doc["taken"], 0);
+    // The text form says it in the app's notice's words (`Invalid::notice`), line and column.
+    let (code, text) = check(dir.path(), &[bad.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(
+        text.contains(
+            "keymap.json does not read (line 2, column 16): expected `,` or `}`. \
+             The default keys stay."
+        ),
+        "{text}"
+    );
 
     // A file given that is not there: not-found, exit 4, an error document.
     let out = Command::new(env!("CARGO_BIN_EXE_faustian"))

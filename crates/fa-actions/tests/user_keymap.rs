@@ -62,13 +62,13 @@ fn an_imported_vscode_file_works() {
     // One of ours, with arguments that fit its schema.
     let run = map.resolve(&["ctrl-alt-n".to_string()], &cx).run.unwrap();
     assert_eq!(run, ("agent.new".to_string(), Some(json!({"count": 2}))));
-    // A `when` of the kept grammar: true without the key set.
-    assert_eq!(
-        press(&map, &["cmd-k", "cmd-o"], &cx).as_deref(),
-        Some("project.open")
+    // A user's binding with a `when` is not taken: the app sets no context keys yet, so it
+    // would never run. VS Code's own ⌘K ⌘O (open folder) is what the chord does.
+    assert!(
+        !map.bindings()
+            .iter()
+            .any(|b| b.layer == Layer::User && b.when.is_some())
     );
-    let quick = Context::new().set("inQuickOpen", true);
-    assert_eq!(press(&map, &["cmd-k", "cmd-o"], &quick), None);
     // The removal took VS Code's ⌘J (the panel) away; the Faustian layer's ⌘J, a new chat, runs.
     assert!(
         !map.bindings()
@@ -82,12 +82,21 @@ fn an_imported_vscode_file_works() {
         .iter()
         .map(|d| (d.command.as_str(), &d.why))
         .collect();
-    assert_eq!(why.len(), 2, "{why:?}");
+    assert_eq!(why.len(), 3, "{why:?}");
     assert_eq!(why[0], ("workbench.action.selectTheme", &Why::Unmapped));
+    // A `when` outside the kept grammar says so; one inside it, that the app has no keys yet.
     assert!(matches!(
         why[1],
         ("workbench.action.quickOpen", Why::When(_))
     ));
+    assert_eq!(
+        why[2],
+        ("workbench.action.files.openFolder", &Why::NoContext)
+    );
+    assert_eq!(
+        Why::NoContext.reason(),
+        "when: the app has no context keys yet"
+    );
 }
 
 #[test]
@@ -113,8 +122,8 @@ fn the_shipped_maps_are_clean() {
 fn check_reports_the_users_file() {
     let c = layers::check_user(Some(IMPORTED), Os::Mac).unwrap();
     assert!(c.invalid.is_none());
-    assert_eq!(c.taken, 4);
-    assert_eq!(c.dropped.len(), 2);
+    assert_eq!(c.taken, 3);
+    assert_eq!(c.dropped.len(), 3);
     assert!(!c.clean(), "two entries were not taken");
 
     // Two entries of the user's on the same key and `when`, doing different things: the first
@@ -147,6 +156,16 @@ fn a_file_that_does_not_read_keeps_the_defaults_and_says_where() {
     let c = layers::check_user(Some(bad), Os::Mac).unwrap();
     let inv = c.invalid.as_ref().expect("invalid");
     assert_eq!((inv.line, inv.column), (4, 26), "{}", inv.message);
+    // The message does not say the place twice; the notice is one sentence in each language.
+    assert_eq!(inv.message, "expected `,` or `}`");
+    assert_eq!(
+        inv.notice(fa_actions::Locale::En),
+        "keymap.json does not read (line 4, column 26): expected `,` or `}`. The default keys stay."
+    );
+    assert!(
+        inv.notice(fa_actions::Locale::Tr)
+            .starts_with("keymap.json okunamadı (satır 4, sütun 26)")
+    );
     assert!(!c.clean());
     assert_eq!(c.taken, 0);
     assert!(c.conflicts.duplicates.is_empty(), "the defaults' report");
