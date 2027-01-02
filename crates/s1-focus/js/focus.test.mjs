@@ -249,6 +249,29 @@ test("key.reserved replaces the list", () => {
   assert.equal(p.of("key.chord").length, 1);
 });
 
+test("\"*\" in the list: every key goes to the host, a bare modifier and composition not", () => {
+  const p = page();
+  p.host("key.reserved", { chords: ["ctrl-k", "*"] });
+  for (const e of [
+    { key: "ArrowLeft", code: "ArrowLeft", ctrlKey: true },
+    K,
+    { key: "Escape", code: "Escape" },
+  ]) {
+    assert.equal(p.press(e).defaultPrevented, true);
+  }
+  assert.equal(p.press({ key: "Shift", code: "ShiftLeft" }).defaultPrevented, false);
+  assert.equal(p.press({ ...K, isComposing: true }).defaultPrevented, false);
+  assert.deepEqual(
+    p.of("key.chord").map((b) => b.chord),
+    ["ctrl-left", "k", "escape"],
+  );
+  assert.deepEqual(p.of("focus.leave"), []); // Escape was the host's, not a way out
+  // The wait ended: the list without "*" again.
+  p.host("key.reserved", { chords: ["ctrl-k"] });
+  assert.equal(p.press(K).defaultPrevented, false);
+  assert.equal(p.of("key.chord").length, 3);
+});
+
 test("focus.enter: first, last, restore, composer", () => {
   const p = page();
   p.host("focus.enter", { entry: "first" });

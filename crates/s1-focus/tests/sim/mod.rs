@@ -216,6 +216,8 @@ impl Sim {
                     self.page_said(said);
                 }
                 Effect::BlurNative => self.test.input(Input::NativeFocus(None)),
+                // The host posts `key.reserved`; the page's list is the handover's again.
+                Effect::Sequel { .. } => self.page.reserved = self.handover.reserved(),
                 Effect::Run { action, source, .. } => {
                     self.test.input(Input::Ran { action, source })
                 }
