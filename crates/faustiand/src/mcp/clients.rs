@@ -32,7 +32,7 @@ pub const GRANTS: [(&str, bool); 8] = [
 
 /// The team ops an outside client reaches, each as its grant allows (v2's table);
 /// `project.create`'s grant is an agent's alone.
-pub const CLIENT_OPS: [&str; 19] = [
+pub const CLIENT_OPS: [&str; 27] = [
     "team.list",
     "team.read",
     "team.accounts",
@@ -52,6 +52,15 @@ pub const CLIENT_OPS: [&str; 19] = [
     "team.mcpSet",
     "team.mcpRemove",
     "team.chatMcpSet",
+    // v2's, not in v3 yet (crate::mcp::NOT_YET): listed by their grants, refused not_yet.
+    "team.machines",
+    "team.jobs",
+    "team.runJob",
+    "team.jobHistory",
+    "team.run",
+    "team.cancelRun",
+    "team.createJob",
+    "team.updateJob",
 ];
 
 /// How often a client's `lastSeen` is written while it keeps calling (v2: once a minute).

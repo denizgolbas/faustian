@@ -48,8 +48,9 @@ fn every_op_has_a_command_or_a_reason() {
     );
 }
 
-/// The `tool` ops the team server has no tool for yet (none is the CLI's: they come with the
-/// items of their areas). The list only shrinks: an op here that gets its tool fails until
+/// The `tool` ops the team server does not list to its agents (none is the CLI's: they come
+/// with the items of their areas, or are an outside client's or the user's only). v2's tools
+/// whose ops wait for their items are listed (`faustiand::mcp::NOT_YET`), so not here. The list only shrinks: an op here that gets its tool fails until
 /// its line goes.
 const NO_TOOL_YET: &[&str] = &[
     "mcpServers.list",
@@ -60,22 +61,8 @@ const NO_TOOL_YET: &[&str] = &[
     "permission.answer",
     "chat.mcp",
     "chat.mcpSet",
-    "machines.list",
-    "jobs.list",
     "jobs.create",
     "jobs.update",
-    "jobs.run",
-    "jobs.history",
-    "runs.get",
-    "runs.cancel",
-    "browser.open",
-    "browser.list",
-    "browser.navigate",
-    "browser.read",
-    "browser.screenshot",
-    "browser.click",
-    "browser.type",
-    "browser.close",
     "changes.list",
     "changes.get",
     "changes.diff",

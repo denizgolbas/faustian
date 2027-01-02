@@ -485,6 +485,12 @@ impl Hub {
     }
 }
 
+/// A v2 tool whose op v3 does not have yet ([`crate::mcp::NOT_YET`]): `not_yet {tool, item}`.
+fn not_yet(op: &str) -> Notice {
+    let (tool, item, words) = crate::mcp::not_yet_notice(op).expect("an op of NOT_YET");
+    Notice::new("not_yet", json!({"tool": tool, "item": item}), words)
+}
+
 fn team_off() -> Notice {
     Notice::new(
         "team_off",
@@ -1127,8 +1133,11 @@ impl Hub {
         // `agentsIf`): a tool the user has not let agents use is not listed.
         if op == "team.whoami" {
             let may = self.reach.lock().unwrap().saved.may_create_projects;
+            // v2's defaults where v3 has no switch yet: the agent browser on
+            // (faustian.browser.agents, n7aczp), running jobs off (agentsMayRun, ffpya0).
             return Ok(Answer::Now(
-                json!({"role": "chat", "mayCreateProjects": may}),
+                json!({"role": "chat", "mayCreateProjects": may,
+                "mayBrowse": true, "mayRunJobs": false}),
             ));
         }
         // What a chat's token may do: v2's table ([`crate::mcp::agent_may`]), here as there.
@@ -1166,6 +1175,7 @@ impl Hub {
             "team.updateItems" => self.team_items(&me, "items.update", args),
             "team.limits" => self.team_limits(args),
             "team.setLimit" => self.team_set_limit(&me, args),
+            _ if crate::mcp::not_yet_notice(op).is_some() => Err(not_yet(op)),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
@@ -1317,6 +1327,7 @@ impl Hub {
                 let question = c.grants.contains(&"permissions");
                 find(&chats, name).map(|e| Answer::Now(page(e, args, question)))
             }
+            _ if crate::mcp::not_yet_notice(op).is_some() => Err(not_yet(op)),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
