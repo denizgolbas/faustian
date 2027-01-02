@@ -10,7 +10,7 @@
 //! the page being typed in (the composer, a dialog's field). The table has no chords for them
 //! or for the window's; those are the system's.
 
-use faustian_app::focus::{Focus, menu_context};
+use faustian_app::focus::{Focus, Shortcut, menu_context};
 use faustian_app::lang;
 use gpui::{
     App, Context, KeyBinding, Menu, MenuItem, OsAction, OwnedMenuItem, PromptLevel, SharedString,
@@ -48,12 +48,29 @@ const SPLIT: &str = "pane.split";
 const DRAWER: &str = "drawer.toggle";
 const SETTINGS: &str = "settings.open";
 
-/// Sets the menu bar, its chords and what its items do (once, before the window opens).
+/// Sets the menu bar, its chords and what its items do (once, before the window opens). The
+/// chords are the built-in table's until the window reads the user's keymap.json
+/// ([`bind`] again).
 pub fn install(cx: &mut App) {
-    // The window's handover reads the same table; this one only names the chords.
+    bind(cx, &Focus::new(Platform::current()).shortcuts());
+    cx.on_action(|_: &About, cx| on_window(cx, |w, window, cx| w.about(window, cx)));
+    cx.on_action(|_: &Quit, cx| on_window(cx, |w, window, _| w.menu_run(QUIT, window)));
+    cx.on_action(|_: &NewAgent, cx| on_window(cx, |w, window, _| w.menu_run(NEW_AGENT, window)));
+    cx.on_action(|_: &CloseWindow, cx| on_window(cx, |w, window, _| w.menu_run(CLOSE, window)));
+    cx.on_action(|_: &Split, cx| on_window(cx, |w, window, _| w.menu_run(SPLIT, window)));
+    cx.on_action(|_: &Drawer, cx| on_window(cx, |w, window, _| w.menu_run(DRAWER, window)));
+    cx.on_action(|_: &Settings, cx| on_window(cx, |w, window, _| w.menu_run(SETTINGS, window)));
+    cx.on_action(|_: &Minimize, cx| on_window(cx, |_, window, _| window.minimize_window()));
+    cx.on_action(|_: &Zoom, cx| on_window(cx, |_, window, _| window.zoom_window()));
+}
+
+/// Binds the chords of the app's items in `shortcuts` (the window's key table) and Düzen's,
+/// and sets the menu bar again, which shows them. After `cx.clear_key_bindings()` when the
+/// table changes.
+pub fn bind(cx: &mut App, shortcuts: &[Shortcut]) {
     let platform = Platform::current();
-    let shortcuts = Focus::new(platform).shortcuts();
-    // `KeyBinding::new` wants a 'static str; the table is read once per process.
+    // `KeyBinding::new` wants a 'static str: a few bytes kept per chord, each time the user's
+    // keymap.json changes.
     let chord = |action: &str| -> Option<&'static str> {
         shortcuts
             .iter()
@@ -90,17 +107,7 @@ pub fn install(cx: &mut App) {
         ]);
     }
     cx.bind_keys(bindings);
-
-    cx.on_action(|_: &About, cx| on_window(cx, |w, window, cx| w.about(window, cx)));
-    cx.on_action(|_: &Quit, cx| on_window(cx, |w, window, _| w.menu_run(QUIT, window)));
-    cx.on_action(|_: &NewAgent, cx| on_window(cx, |w, window, _| w.menu_run(NEW_AGENT, window)));
-    cx.on_action(|_: &CloseWindow, cx| on_window(cx, |w, window, _| w.menu_run(CLOSE, window)));
-    cx.on_action(|_: &Split, cx| on_window(cx, |w, window, _| w.menu_run(SPLIT, window)));
-    cx.on_action(|_: &Drawer, cx| on_window(cx, |w, window, _| w.menu_run(DRAWER, window)));
-    cx.on_action(|_: &Settings, cx| on_window(cx, |w, window, _| w.menu_run(SETTINGS, window)));
-    cx.on_action(|_: &Minimize, cx| on_window(cx, |_, window, _| window.minimize_window()));
-    cx.on_action(|_: &Zoom, cx| on_window(cx, |_, window, _| window.zoom_window()));
-
+    // The menu bar shows the chords bound when it is set.
     cx.set_menus(menus());
 }
 

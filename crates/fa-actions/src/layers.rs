@@ -466,6 +466,13 @@ impl Check {
 /// Checks the user's keymap.json (`None`: there is none) over the defaults on `os`. `Err` only
 /// when the shipped files do not read, which their tests rule out.
 pub fn check_user(user: Option<&str>, os: Os) -> Result<Check, String> {
+    load_user(user, os).map(|(_, check)| check)
+}
+
+/// The map in force with the user's keymap.json (`None`: there is none) on `os`, and its
+/// check: what the app puts in force and reports. A file that does not read leaves the
+/// defaults (`Check::invalid` says where).
+pub fn load_user(user: Option<&str>, os: Os) -> Result<(Keymap, Check), String> {
     let invalid = user.and_then(|text| {
         let parsed: Result<Value, _> = serde_json::from_str(&strip_jsonc(text));
         match parsed {
@@ -500,13 +507,14 @@ pub fn check_user(user: Option<&str>, os: Os) -> Result<Check, String> {
         None => (0, Vec::new()),
     };
     let (map, _) = build(vscode_base(os), &t, FAUSTIAN_KEYS, user, os)?;
-    Ok(Check {
+    let check = Check {
         invalid,
         taken,
         dropped,
         bindings: map.bindings().len(),
         conflicts: crate::conflicts::check(&map),
-    })
+    };
+    Ok((map, check))
 }
 
 #[cfg(test)]

@@ -24,7 +24,9 @@
 //! In the list, Up and Down move between the rows and Enter opens a row's chat; that part is
 //! the page's (`assets/shell/focus-start.js`).
 //!
-//! The key table is data (`s1_focus::keymap`): `klavye`, the one in force (plan/13, D-G).
+//! The key table is data (`s1_focus::keymap`): the window's is made from the layers of
+//! plan/03 §3.5 (`crate::keys`: VS Code's base, `klavye`, the user's keymap.json); `klavye`
+//! alone (plan/13, D-G) is what [`Focus::new`] takes.
 
 use s1_bridge::{envelope::Envelope, origin::Platform};
 use s1_focus::{
@@ -407,9 +409,14 @@ pub struct Focus {
 }
 
 impl Focus {
-    /// Starts with the title as owner and no account button.
+    /// Starts with the title as owner and no account button, under the built-in table.
     pub fn new(platform: Platform) -> Self {
         let table = KeyTable::builtin(DEFAULT).expect("the default key table is built in");
+        Self::with_table(platform, table)
+    }
+
+    /// [`Focus::new`] under `table` (the layers with the user's keymap.json: `crate::keys`).
+    pub fn with_table(platform: Platform, table: KeyTable) -> Self {
         Self {
             platform,
             handover: Handover::new(
@@ -439,6 +446,12 @@ impl Focus {
     /// The chords the app keeps while the island has the keyboard (the key table's).
     pub fn reserved(&self) -> Vec<String> {
         self.handover.reserved()
+    }
+
+    /// Puts another key table in force (keymap.json changed). The pages must be told the
+    /// reserved chords again (`key.reserved`).
+    pub fn set_table(&mut self, table: KeyTable) {
+        self.handover.set_table(table);
     }
 
     /// The key table in force as a menu bar needs it: each action once per set of arguments,
@@ -628,7 +641,8 @@ impl Focus {
 
     /// A key GPUI dispatched in the window.
     pub fn key(&mut self, chord: &Chord) -> Vec<Effect> {
-        if self.in_term() {
+        // The key after ⌘K is the sequence's whatever it is, in the terminal too.
+        if self.in_term() && self.handover.pending().is_none() {
             return match term_chord(&chord.to_string()).map(|c| Chord::parse(&c)) {
                 Some(Ok(chord)) => self.handover.native_key(&chord),
                 _ => vec![],
@@ -660,6 +674,7 @@ impl Focus {
         if island == TERM
             && env.t == msg::CHORD
             && self.in_term()
+            && self.handover.pending().is_none()
             && let Some(said) = env.b.as_ref().and_then(|b| b["chord"].as_str())
         {
             let Some(chord) = term_chord(said) else {
@@ -693,10 +708,7 @@ impl Focus {
     /// reserved chords (`key.reserved`); a chat page also gets the keyboard, in its composer
     /// (when it is shown: [`Focus::set_chat`]).
     pub fn page_ready(&mut self, chat: bool) -> (Envelope, Vec<Effect>) {
-        let reserved = Envelope::event(
-            msg::RESERVED,
-            Some(json!({ "chords": self.handover.reserved() })),
-        );
+        let reserved = self.page_reserved();
         let effects = if chat {
             self.composer_wanted = true;
             self.give_composer()
@@ -704,6 +716,14 @@ impl Focus {
             vec![]
         };
         (reserved, effects)
+    }
+
+    /// `key.reserved` for a page other than the terminal's: [`Focus::reserved`].
+    pub fn page_reserved(&self) -> Envelope {
+        Envelope::event(
+            msg::RESERVED,
+            Some(json!({ "chords": self.handover.reserved() })),
+        )
     }
 
     /// The terminal's page is ready: what to post to it, its reserved chords
