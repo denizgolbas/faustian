@@ -14,7 +14,9 @@
 //!   (`label`: the sender's nickname, `from`: its key), waiting its turn as the user's would
 //!   (never into a running turn). The turn that takes it answers it: the answer comes back to
 //!   the sender as a message the same way; with `wait`, in this call (`status: "answered"`,
-//!   `answer`) when it comes within `timeoutSeconds`, else as a message (`status: "waiting"`).
+//!   `answer`) when it comes within `timeoutSeconds`, else as a message (`status: "waiting"`);
+//!   when the chat's agent cannot be started (again), at once `status: "not_started"` with `why`
+//!   (the start's notice code), the message still waiting there ([`Hub::team_not_started`]).
 //!   Refused: `team_own_chat {}`, `team_closed {chat}`, `team_empty {}`, `team_too_long {max}`,
 //!   `team_hops {max}` (the chat says the chain stopped), `team_rate {max, seconds}`,
 //!   `team_pending {max}`, `team_circle {chat}` (that chat waits for this one's answer). To a
@@ -1962,6 +1964,30 @@ impl Hub {
         drop(chats);
         self.next_turn(&p.from);
         self.with_chat(&p.from, set_waiting);
+    }
+
+    /// Chat `e`'s agent could not start (`why`): a call waiting for the answer of a team message
+    /// to it hears so at once, `status: "not_started"` with `why` (the start's notice code),
+    /// instead of waiting its time out (v2 refused a message to a chat that could not start:
+    /// "{name} is closed or could not start"). The message stays in the chat and goes once its
+    /// agent starts; its answer then comes as a new message (to an outside client: its
+    /// wait_reply).
+    pub(in crate::hub) fn team_not_started(&self, e: &Entry, why: &Notice) {
+        let mut st = self.team.lock().unwrap();
+        let name = &e.chat.nickname;
+        for (id, p) in st.pending.iter_mut().filter(|(_, p)| p.to == e.chat.key) {
+            let Some(w) = p.waiter.take() else {
+                continue;
+            };
+            let _ = w.send(Ok(json!({
+                "messageId": id.to_string(), "chat": e.chat.key, "nickname": name,
+                "status": "not_started", "why": why.code,
+                "note": format!(
+                    "{name} could not start: {} The message waits and goes once it starts; its answer then comes to your chat as a new message, or call wait_reply with this messageId.",
+                    why.text.trim()
+                ),
+            })));
+        }
     }
 
     /// Team message `msg` will get no answer (the user took it back): its waiting call hears

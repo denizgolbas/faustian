@@ -438,3 +438,53 @@ async fn messages_waiting_for_their_answers_are_at_most_the_registrys() {
     );
     stop(c, &root).await;
 }
+
+/// A message that waits for its answer (`wait`) to a chat whose agent cannot be started again
+/// is answered at once, `status: "not_started"` with the start's notice code, not left to wait
+/// its time out (v2 refused it: "closed or could not start"); the message stays in that chat.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_message_to_a_chat_that_cannot_start_is_answered_at_once() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(window::proven(opts(&root, None)))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    // Its agent never opens a session: the chat fails, and fails again when woken.
+    let gone = dir.path().join("no-session-b");
+    std::fs::create_dir_all(&gone).unwrap();
+    let b = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": gone.to_string_lossy(), "team": true}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    page_until(&c, &b, |p| p["meta"]["state"] == "failed").await;
+
+    let asked = std::time::Instant::now();
+    let r = said(
+        &c,
+        &a,
+        &send(json!({"chat": b, "text": "are you there", "wait": true, "timeoutSeconds": 15})),
+    )
+    .await;
+    assert!(r.contains("\"status\":\"not_started\""), "{r}");
+    assert!(r.contains("\"why\":\""), "{r}");
+    assert!(
+        asked.elapsed() < Duration::from_secs(12),
+        "answered before its wait ran out: {:?}",
+        asked.elapsed()
+    );
+    let page = page_until(&c, &b, |p| p["meta"]["state"] == "failed").await;
+    assert_eq!(
+        page["meta"]["queued"].as_array().map(Vec::len),
+        Some(1),
+        "{page}"
+    );
+    stop(c, &root).await;
+}

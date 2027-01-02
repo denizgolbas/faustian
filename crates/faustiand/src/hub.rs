@@ -3862,6 +3862,7 @@ impl Hub {
                 e.chat.close_open();
                 e.chat.start_notice(&why);
                 e.chat.fail_start(why.code);
+                me.team_not_started(e, &why);
             });
         };
         // What is missing, one step at a time and each with its own command: the `claude`
