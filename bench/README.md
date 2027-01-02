@@ -1,12 +1,12 @@
 # Bench harness (S12)
 
-The plan/09 §4 harness: one set of scenarios, run against v3 (`faustian --bench`) and against v2
+The plan/09 §4 harness: one set of scenarios, run against v3 (`faustian-bench --bench`) and against v2
 (`bench/v2/bench.mjs`), both writing the same result file. The S12 report with the first numbers
 is `spikes/7sveb0/RAPOR.md`.
 
 | Part | Where |
 |---|---|
-| `faustian --bench <scenario>` (stand-in until the app binary exists) | `crates/faustian-bench/src/bin/faustian.rs` |
+| `faustian-bench --bench <scenario>` (stand-in until the app binary exists) | `crates/faustian-bench/src/bin/faustian-bench.rs` |
 | Scenarios, `Target` trait, headless stand-in | `crates/faustian-bench/src/{scenarios,target}.rs` |
 | Outside measurement: process tree, memory, CPU, wakeups, start time | `crates/faustian-bench/src/sample.rs`, CLI `fbench-probe` |
 | 1 GB log viewer core (`pread`, sparse line index) | `crates/faustian-bench/src/viewer.rs` |
@@ -18,8 +18,8 @@ is `spikes/7sveb0/RAPOR.md`.
 
 ```sh
 cargo build --release -p faustian-bench        # from the repo root (workspace)
-./target/release/faustian --bench all --bench-out v3.json            # or one scenario; --quick for a short run
-./target/release/faustian --bench open-1gb --data-dir /tmp/s12/data   # writes the 1 GiB log once
+./target/release/faustian-bench --bench all --bench-out v3.json            # or one scenario; --quick for a short run
+./target/release/faustian-bench --bench open-1gb --data-dir /tmp/s12/data   # writes the 1 GiB log once
 
 bench/v2/prepare.sh                         # hidden copy of /Applications/Faustian.app in /tmp/s12/v2
 node bench/v2/bench.mjs all --out /tmp/s12/out   # refuses to run for now: see "Safety" below
@@ -125,7 +125,7 @@ drivers; v2 also has `first-launch` and `scroll-chat-5000`. Waiting for the prod
 ## Where measurements run
 
 - **Real numbers:** by hand on the owner's Mac, only when it is quiet (no heavy builds, swap
-  not full). Run `faustian --bench all` and `node bench/v2/bench.mjs all`, then keep the JSON
+  not full). Run `faustian-bench --bench all` and `node bench/v2/bench.mjs all`, then keep the JSON
   files under `spikes/<item>/results`. Set `FAUSTIAN_REF_MACHINE=owner-mac` to label them.
 - **Windows and Linux:** only on free GitHub-hosted runners through `bench-smoke.yml`, started
   by hand (`workflow_dispatch`). Those runs prove the scenarios work there. They are not timing

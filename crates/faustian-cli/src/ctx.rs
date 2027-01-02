@@ -59,7 +59,7 @@ fn seconds(flag: &str, v: &str) -> Result<Duration, CliError> {
         .ok()
         .filter(|s| s.is_finite() && *s >= 0.0)
         .map(Duration::from_secs_f64)
-        .ok_or_else(|| CliError::usage(format!("--{flag} {v:?}: give seconds")))
+        .ok_or_else(|| CliError::usage(format!("--{flag} `{v}`: give seconds")))
 }
 
 impl Global {
@@ -183,7 +183,7 @@ pub fn host_target(url: &str) -> Result<Target, CliError> {
             .map_err(|e| CliError::usage(format!("-H: {e}")));
     }
     Err(CliError::usage(format!(
-        "-H {url:?}: give unix:///path, npipe:////./pipe/name or ssh://[user@]host[:port]"
+        "-H `{url}`: give unix:///path, npipe:////./pipe/name or ssh://[user@]host[:port]"
     )))
 }
 

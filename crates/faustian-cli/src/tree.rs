@@ -240,7 +240,7 @@ pub const GLOBALS: &[Global] = &[
         None,
         Some("DIR"),
         Some("FAUSTIAN_HOME"),
-        "Data root (default ~/.faustian-preview)",
+        "Data root (default: the app's data root)",
     ),
     g(
         "socket",

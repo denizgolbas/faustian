@@ -1,0 +1,36 @@
+// Every hub error code (schema/hub/envelope.json x-codes), as golden.error {code[, what]} answers it.
+{"call": {"op": "golden.error", "args": {"code": "NOT_FOUND", "what": "chat"}}, "result": {"ok": false, "code": "NOT_FOUND", "error": "no chat named x", "detail": {"what": "chat"}}}
+{"call": {"op": "golden.error", "args": {"code": "NOT_FOUND", "what": "account"}}, "result": {"ok": false, "code": "NOT_FOUND", "error": "no account named x", "detail": {"what": "account"}}}
+{"call": {"op": "golden.error", "args": {"code": "NOT_FOUND", "what": "job"}}, "result": {"ok": false, "code": "NOT_FOUND", "error": "no job named x", "detail": {"what": "job"}}}
+{"call": {"op": "golden.error", "args": {"code": "NOT_FOUND", "what": "run"}}, "result": {"ok": false, "code": "NOT_FOUND", "error": "no run named x", "detail": {"what": "run"}}}
+{"call": {"op": "golden.error", "args": {"code": "NOT_FOUND", "what": "device"}}, "result": {"ok": false, "code": "NOT_FOUND", "error": "no device named x", "detail": {"what": "device"}}}
+{"call": {"op": "golden.error", "args": {"code": "NOT_FOUND", "what": "machine"}}, "result": {"ok": false, "code": "NOT_FOUND", "error": "no machine named x", "detail": {"what": "machine"}}}
+{"call": {"op": "golden.error", "args": {"code": "BAD_ARGS"}}, "result": {"ok": false, "code": "BAD_ARGS", "error": "bad args (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "UNKNOWN_OP"}}, "result": {"ok": false, "code": "UNKNOWN_OP", "error": "unknown op (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "NOT_FOUND"}}, "result": {"ok": false, "code": "NOT_FOUND", "error": "not found (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "AMBIGUOUS"}}, "result": {"ok": false, "code": "AMBIGUOUS", "error": "ambiguous (golden)", "detail": {"candidates": [{"key": "w1:c1", "nickname": "Deli Recep"}, {"key": "w1:c2", "nickname": "K\u00f6r Recep"}]}}}
+{"call": {"op": "golden.error", "args": {"code": "REFUSED"}}, "result": {"ok": false, "code": "REFUSED", "error": "refused (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "NOT_CONNECTED"}}, "result": {"ok": false, "code": "NOT_CONNECTED", "error": "not connected (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "UNAUTHENTICATED"}}, "result": {"ok": false, "code": "UNAUTHENTICATED", "error": "unauthenticated (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "NEEDS_CONFIRM"}}, "result": {"ok": false, "code": "NEEDS_CONFIRM", "error": "needs confirm (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "MANAGED"}}, "result": {"ok": false, "code": "MANAGED", "error": "managed (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "PERMISSION_WAITING"}}, "result": {"ok": false, "code": "PERMISSION_WAITING", "error": "permission waiting (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "SKIPPED"}}, "result": {"ok": false, "code": "SKIPPED", "error": "skipped (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "OFFLINE"}}, "result": {"ok": false, "code": "OFFLINE", "error": "offline (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "NO_WINDOW"}}, "result": {"ok": false, "code": "NO_WINDOW", "error": "no window (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "PROTOCOL"}}, "result": {"ok": false, "code": "PROTOCOL", "error": "protocol (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "V3_OWNS"}}, "result": {"ok": false, "code": "V3_OWNS", "error": "v3 owns (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "CONFLICT"}}, "result": {"ok": false, "code": "CONFLICT", "error": "conflict (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "LIMIT"}}, "result": {"ok": false, "code": "LIMIT", "error": "limit (golden)", "detail": {"resetsAt": 1767225600000}}}
+{"call": {"op": "golden.error", "args": {"code": "AUTH"}}, "result": {"ok": false, "code": "AUTH", "error": "auth (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "TIMEOUT"}}, "result": {"ok": false, "code": "TIMEOUT", "error": "timeout (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "RATE_LIMITED"}}, "result": {"ok": false, "code": "RATE_LIMITED", "error": "rate limited (golden)", "retryAfterMs": 500}}
+{"call": {"op": "golden.error", "args": {"code": "DRAINING"}}, "result": {"ok": false, "code": "DRAINING", "error": "draining (golden)", "retryAfterMs": 500}}
+{"call": {"op": "golden.error", "args": {"code": "TOO_LARGE"}}, "result": {"ok": false, "code": "TOO_LARGE", "error": "too large (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "TOO_SLOW"}}, "result": {"ok": false, "code": "TOO_SLOW", "error": "too slow (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "INTERNAL"}}, "result": {"ok": false, "code": "INTERNAL", "error": "internal (golden)"}}
+{"call": {"op": "golden.error", "args": {"code": "FAILED"}}, "result": {"ok": false, "code": "FAILED", "error": "failed (golden)"}}
+// A code this build does not know (a newer hub): read as failed.
+{"call": {"op": "golden.error", "args": {"code": "FROM_THE_FUTURE"}}, "result": {"ok": false, "code": "FROM_THE_FUTURE", "error": "new"}}
+// The hub ends the connection.
+{"call": {"op": "golden.bye"}, "bye": {"code": "DRAINING", "error": "upgrading"}}

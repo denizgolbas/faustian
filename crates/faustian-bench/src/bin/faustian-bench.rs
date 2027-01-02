@@ -1,14 +1,15 @@
-//! `faustian --bench <scenario> [--bench-out result.json] [--runs N] [--quick]`
+//! `faustian-bench --bench <scenario> [--bench-out result.json] [--runs N] [--quick]`
 //!
 //! Stand-in for the product binary's bench switch until the app exists; the app keeps the same
-//! flags. Exit code: 0 all gates met (or none), 1 a gate missed, 2 the scenario could not run.
+//! flags. Its own name, not `faustian`: that is the CLI's (faustian-cli), and two binaries of one
+//! name in the workspace clash in the target folder. Exit code: 0 all gates met (or none), 1 a gate missed, 2 the scenario could not run.
 
 use faustian_bench::scenarios::{self, Opts};
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: faustian --bench <scenario|all> [--bench-out FILE] [--runs N] [--quick] [--data-dir DIR] [--big-log-bytes N]\n\
+        "usage: faustian-bench --bench <scenario|all> [--bench-out FILE] [--runs N] [--quick] [--data-dir DIR] [--big-log-bytes N]\n\
          scenarios: {}\nby name only (show a window, GitHub-hosted runner only): {}\nlater (need the window): {}",
         scenarios::READY.join(", "),
         scenarios::WINDOWED.join(", "),

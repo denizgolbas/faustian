@@ -210,14 +210,7 @@ pub(crate) fn items(cx: &App) -> Value {
                             Some(json!({
                                 "name": name.to_string(),
                                 "chord": chord,
-                                "system": os_action.map(|o| match o {
-                                    OsAction::Cut => "cut",
-                                    OsAction::Copy => "copy",
-                                    OsAction::Paste => "paste",
-                                    OsAction::SelectAll => "selectAll",
-                                    OsAction::Undo => "undo",
-                                    OsAction::Redo => "redo",
-                                }),
+                                "system": os_action.map(system_name),
                             }))
                         }
                         _ => None,
@@ -229,9 +222,38 @@ pub(crate) fn items(cx: &App) -> Value {
     )
 }
 
+/// The system's name of a Düzen action (AppKit's selector, without its colon).
+fn system_name(o: OsAction) -> &'static str {
+    match o {
+        OsAction::Cut => "cut",
+        OsAction::Copy => "copy",
+        OsAction::Paste => "paste",
+        OsAction::SelectAll => "selectAll",
+        OsAction::Undo => "undo",
+        OsAction::Redo => "redo",
+    }
+}
+
+/// The system action of the item named `name` (Düzen's: `cut`, `copy`, `paste`, `selectAll`),
+/// none for an item of the app's or no item: what the driver's `menu.run` sends down the
+/// window's responder chain (orm6oj).
+#[cfg_attr(not(feature = "automation"), allow(dead_code))]
+pub(crate) fn system_action(name: &str, cx: &App) -> Option<&'static str> {
+    cx.get_menus().unwrap_or_default().iter().find_map(|m| {
+        m.items.iter().find_map(|i| match i {
+            OwnedMenuItem::Action {
+                name: n,
+                os_action: Some(o),
+                ..
+            } if n.as_str() == name => Some(system_name(*o)),
+            _ => None,
+        })
+    })
+}
+
 /// Runs the menu item named `name` as choosing it does (the test driver's `menu.run`); false
-/// when there is none. Düzen's items go to the first responder, which only a real event
-/// reaches: they are not run here.
+/// when there is none. Düzen's items go to the first responder: they are not run here, the
+/// driver sends them itself ([`system_action`]).
 #[cfg_attr(not(feature = "automation"), allow(dead_code))]
 pub(crate) fn run(name: &str, cx: &mut App) -> bool {
     let action = cx.get_menus().unwrap_or_default().iter().find_map(|m| {
