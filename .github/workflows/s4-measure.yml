@@ -12,6 +12,8 @@ name: s4-measure
 #   - the kit's criterion wall clock (kod_bench, every scenario)
 #   - B9–B11: kod_bigfile's 1 GB probe (warm)
 #   - B4a, B5, B12, B20–B23 (core share) and kod_rope vs Ropey, once kod_bench has them (#1210)
+# With layouts_only (z10zfo), each job runs only B4a, B5 and B12, at CHUNK_MAX 256 and at 1024 +
+# no-wide-bits.
 # Then one Linux job puts the 5 together: the median of the runs and the worst value of each
 # number (ci/kod/s4-median.py), into the job summary and an artifact.
 #
@@ -31,6 +33,10 @@ on:
         type: choice
         options: [macos-15, macos-15-intel, ubuntu-24.04, windows-2025]
         default: macos-15
+      layouts_only:
+        description: "z10zfo: only B4a, B5 and B12, at CHUNK_MAX 256 and at 1024 + no-wide-bits"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,32 +100,32 @@ jobs:
       # Every measuring step runs even when one before it failed (the job still fails), so one
       # broken probe does not take the other numbers with it.
       - name: ED-S4-03 rope open per CHUNK_MAX
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.layouts_only }}
         run: |
           ci/kod/rope-open-sweep.sh "$RUNNER_TEMP/out/rope-open" "64 128 256 512 1024" "inline"
           ci/kod/rope-open-sweep.sh "$RUNNER_TEMP/out/rope-open" "1024" "inline-nowide"
       - name: ED-S4-03 open 1 MB / 100 MB, process memory
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.layouts_only }}
         run: cargo run --locked --release -p kod_bench --example open_mem -- "$RUNNER_TEMP/open" 1,100 > "$RUNNER_TEMP/out/open-mem.jsonl"
       - name: ED-S4-04 anchors
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.layouts_only }}
         run: cargo bench --locked -p kod_text --bench anchors > "$RUNNER_TEMP/out/anchors.md"
       - name: ED-S4-07 multi-cursor
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.layouts_only }}
         run: |
           cargo bench --locked -p kod_select --bench multi_cursor > "$RUNNER_TEMP/out/multi-cursor.md"
           cargo run --locked --release -p kod_select --example phases > "$RUNNER_TEMP/out/multi-cursor-phases.md"
       - name: kit wall clock (criterion, every scenario)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.layouts_only }}
         run: |
           cargo bench --locked -p kod_bench --bench s4 > "$RUNNER_TEMP/criterion.txt" 2>&1
           py=python3; [ "$RUNNER_OS" = Windows ] && py=python
           "$py" ci/kod/bench-table.py > "$RUNNER_TEMP/out/kit-wall.md"
       - name: B9–B11 1 GB viewer
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.layouts_only }}
         run: ci/kod/bigfile-1g.sh "$RUNNER_TEMP/out/bigfile"
       - name: B4a, B5, B12, B20–B23 core share; kod_rope vs Ropey
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.layouts_only }}
         run: |
           if [ ! -f crates/kod_bench/examples/budgets.rs ]; then
             echo "::warning::kod_bench has no budgets example on this commit (#1210 not in); skipped"
@@ -127,6 +133,22 @@ jobs:
           fi
           cargo run --locked --release -p kod_bench --example budgets -- "$RUNNER_TEMP/budgets" > "$RUNNER_TEMP/out/budgets.jsonl"
           cargo run --locked --release -p kod_bench --example ropey_compare -- 1,100 > "$RUNNER_TEMP/out/ropey-compare.jsonl"
+      # z10zfo (plan/p0/s4-editor-cekirdegi.md §5.2): the same B4a, B5 and B12 probes at the old
+      # default (CHUNK_MAX 256 with the 4-byte-char bitmap) and at 1024 without it, one after the
+      # other on the same machine. Odd runs start with 256, even runs with 1024, so neither layout
+      # always gets the fresher machine.
+      - name: B4a, B5, B12 at CHUNK_MAX 256 and at 1024 + no-wide-bits
+        if: ${{ !cancelled() && inputs.layouts_only }}
+        run: |
+          at_256() {
+            KOD_ROPE_CHUNK_MAX=256 cargo run --locked --release -p kod_bench \
+              --example budgets -- "$RUNNER_TEMP/budgets" b4a,b5,b12 > "$RUNNER_TEMP/out/budgets-256.jsonl"
+          }
+          at_1024_nowide() {
+            KOD_ROPE_CHUNK_MAX=1024 cargo run --locked --release -p kod_bench --features kod_rope/no-wide-bits \
+              --example budgets -- "$RUNNER_TEMP/budgets" b4a,b5,b12 > "$RUNNER_TEMP/out/budgets-1024-nowide.jsonl"
+          }
+          if [ $(( ${{ matrix.run }} % 2 )) = 1 ]; then at_256; at_1024_nowide; else at_1024_nowide; at_256; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ always() }}
         with:
