@@ -153,6 +153,23 @@
     }), { meta: t('1 terminal hata ile çıktı · 1 bağlantı koptu', '1 terminal exited with an error · 1 connection lost'), bell: 3 });
   }
 
+  /** Giriş terminali 0 dışında bir kodla bitti: bant girişin tamamlanmadığını söyler, "Tekrar dene" aynı girişi
+      aynı sekmede yeniden başlatır (hub'ın term.rerun'u). Yanında bir konteyner kabuğu: kendi simgesi, kabın adı. */
+  function signInFailed() {
+    const lines = [
+      o('tx2', t('Claude Code · giriş', 'Claude Code · sign-in')),
+      o('', t('Tarayıcıda giriş sayfası açıldı; yanıt bekleniyor…', 'Opened the sign-in page in the browser; waiting for the answer…')),
+      o('', `<span class="terr">✗</span> ${t('Giriş yanıtı gelmedi (zaman aşımı).', 'No answer to the sign-in (timed out).')}`),
+    ].join('');
+    return frame(drawer({
+      tabs: [['user', 'zsh · kumbara', {}], ['user', t('İş · Claude', 'Work · Claude'), { sel: true, dot: 'err', dotText: t('hata ile çıktı', 'exited with error') }], ['docker', 'kumbara-db', {}]],
+      body: term({
+        title: t('İş · Claude', 'Work · Claude'), meta: t('giriş', 'sign-in'), focus: true, status: st('err', t('Çıkış kodu 1', 'Exit code 1')), lines,
+        banner: `<div class="term-ro err" role="alert">${ic('alert', 'xs')}<span>${t('Giriş tamamlanmadı: süreç 1 koduyla çıktı.', 'The sign-in did not finish: the process exited with code 1.')}</span>${btn(t('Tekrar dene', 'Try again'), { sm: true, kbd: '⌘R' })}${btn(t('Hatayı ajana ver', 'Give the error to an agent'), { sm: true, kind: 'ghost', kbd: '⌘L' })}</div>`,
+      }),
+    }), { meta: t('Giriş tamamlanmadı · Tekrar dene aynı sekmede yeniden başlatır', 'The sign-in did not finish · Try again starts it again in the same tab') });
+  }
+
   function many() {
     const dbLines = [
       o('', `${P('kumbara-db')}psql -U uygulama kumbara`),
@@ -256,14 +273,14 @@
 
   F.screen({
     id: 'terminal', no: '16', title: ['Terminal', 'Terminal'],
-    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'sag', 'ajan', 'ajan-bitti', 'ajan-yeniden'],
-    extra: { sag: ['Çekmece sağda', 'Drawer on the right'], ajan: ['Ajan komutu sürüyor', 'Agent command running'], 'ajan-bitti': ['Ajan kapandı', 'Agent ended'], 'ajan-yeniden': ['Kapatılıp yeniden açıldı', 'Closed, then opened again'] },
+    states: ['normal', 'bos', 'yukleniyor', 'hata', 'giris-hata', 'cok', 'sag', 'ajan', 'ajan-bitti', 'ajan-yeniden'],
+    extra: { 'giris-hata': ['Giriş tamamlanmadı', 'Sign-in did not finish'], sag: ['Çekmece sağda', 'Drawer on the right'], ajan: ['Ajan komutu sürüyor', 'Agent command running'], 'ajan-bitti': ['Ajan kapandı', 'Agent ended'], 'ajan-yeniden': ['Kapatılıp yeniden açıldı', 'Closed, then opened again'] },
     css: F.codeView.CSS + `
       .tup { flex: 1; min-height: 0; display: flex; }
       .tup .kwrap { flex: 1; padding-bottom: 0; }
       .tside { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 480px; }
       .tside .kwrap { padding-right: 0; }
     ` + DRAWER_CSS,
-    render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, cok: many, sag: side, ajan: agentRun, 'ajan-bitti': agentEnded, 'ajan-yeniden': agentAgain })[s](),
+    render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, 'giris-hata': signInFailed, cok: many, sag: side, ajan: agentRun, 'ajan-bitti': agentEnded, 'ajan-yeniden': agentAgain })[s](),
   });
 })();

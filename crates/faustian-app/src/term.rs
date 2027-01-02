@@ -153,6 +153,13 @@ pub enum PageIn {
     /// Not the page's: the window's, for "Giriş yap" of this account. The drawer shows the
     /// terminal the hub opens for its sign-in (`accounts.signIn`).
     SignIn(String),
+    /// Not the page's: the window's, for a shell in this container (the shell page's
+    /// `dockerShell`), as `user` when given. The drawer shows the terminal the hub opens for it
+    /// (`docker.shell`).
+    Docker {
+        container: String,
+        user: Option<String>,
+    },
     /// Files dropped on the drawer, by their paths: typed into the shown terminal
     /// ([`typed_paths`]).
     Dropped(Vec<String>),
@@ -379,7 +386,11 @@ pub fn pick(list: &Value) -> Option<(String, String)> {
 /// The hub's `purpose` of an agent's terminal: read-only, the commands a chat's agent runs.
 const AGENT: &str = "agent";
 
-/// The user's terminals, the sign-ins' and the agents' in a `term.list` answer, in the hub's
+/// The hub's `purpose` of a container's shell (`docker.shell`): its tab says the container.
+const DOCKER: &str = "docker";
+
+/// The user's terminals, the sign-ins', the agents' and the containers' shells in a `term.list`
+/// answer, in the hub's
 /// order but each group's together, where its first one is (the terminals side by side in one
 /// tab).
 fn shown_rows(list: &Value) -> Vec<&Value> {
@@ -388,7 +399,10 @@ fn shown_rows(list: &Value) -> Vec<&Value> {
         .map(|l| {
             l.iter()
                 .filter(|t| {
-                    t["purpose"] == "user" || t["purpose"] == "signin" || t["purpose"] == AGENT
+                    t["purpose"] == "user"
+                        || t["purpose"] == "signin"
+                        || t["purpose"] == AGENT
+                        || t["purpose"] == DOCKER
                 })
                 .collect()
         })
@@ -453,11 +467,12 @@ pub fn tagged(envs: Vec<Envelope>, term: &str) -> Vec<Envelope> {
         .collect()
 }
 
-/// `term.tabs` for the page from a `term.list` answer: the user's terminals, the sign-ins' and
-/// the agents', in the hub's order with a group's together ([`shown_rows`]; the bridge's first
-/// 64), each with its title, whether its program ended and whether with an error
-/// ([`ended_badly`]), and its group when it shares a tab; an agent's is `readOnly`, `busy`
-/// while one of its commands runs; `shown` is the one the drawer shows first.
+/// `term.tabs` for the page from a `term.list` answer: the user's terminals, the sign-ins', the
+/// agents' and the containers' shells, in the hub's order with a group's together
+/// ([`shown_rows`]; the bridge's first 64), each with its title, whether its program ended and
+/// whether with an error ([`ended_badly`]), and its group when it shares a tab; an agent's is
+/// `readOnly`, `busy` while one of its commands runs; a sign-in's is `signIn`; a container's
+/// shell says its `container`; `shown` is the one the drawer shows first.
 pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
     let rows = shown_rows(list);
     let shared = |g: &str| {
@@ -477,6 +492,15 @@ pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
             });
             if ended_badly(&t["exit"]) {
                 tab["failed"] = json!(true);
+            }
+            // A sign-in's band says the sign-in did not finish, and offers to try again.
+            if t["purpose"] == "signin" {
+                tab["signIn"] = json!(true);
+            }
+            if t["purpose"] == DOCKER
+                && let Some(c) = t["container"].as_str()
+            {
+                tab["container"] = json!(c);
             }
             if t["purpose"] == AGENT {
                 tab["readOnly"] = json!(true);
@@ -742,6 +766,11 @@ enum Show {
     Again,
     /// "Giriş yap" of this account ([`sign_in`]).
     SignIn(String),
+    /// A shell in this container, as this user ([`docker_shell`]).
+    Docker {
+        container: String,
+        user: Option<String>,
+    },
     /// The tab of this terminal.
     Tab(String),
     /// A new terminal of the user's.
@@ -758,7 +787,7 @@ async fn calls(app: AppHub, mut queue: mpsc::UnboundedReceiver<(&'static str, Va
 
 /// Runs the terminal island against the hub until `page` closes: what the page says comes in on
 /// `page`, the envelopes to post to it go out on `post`. `folder`: where a new terminal starts.
-/// A [`PageIn::SignIn`] before the page is ready waits for it.
+/// A [`PageIn::SignIn`] or [`PageIn::Docker`] before the page is ready waits for it.
 ///
 /// The drawer shows one terminal, or two side by side: the shown one and its group's other
 /// ([`partner`]; the hub's `term.open` `beside`, asked for with `term.beside`). Each is
@@ -780,8 +809,8 @@ pub async fn run(
     let mut side: Option<(String, String)> = None;
     let mut side_size: (u64, u64) = (80, 24);
     let mut ready = false;
-    // "Giriş yap" asked before the page was ready.
-    let mut asked: Option<String> = None;
+    // "Giriş yap" or a container's shell asked before the page was ready.
+    let mut asked: Option<Show> = None;
     // The agents' terminals, as the last tabs the page got say: nothing is typed into them.
     let read_only = std::sync::Mutex::new(std::collections::HashSet::<String>::new());
     let send = |envs: Vec<Envelope>| {
@@ -807,13 +836,21 @@ pub async fn run(
             got = page.recv() => match got {
                 Some(PageIn::Ready) => {
                     ready = true;
-                    show = Some(asked.take().map_or(Show::Again, Show::SignIn));
+                    show = Some(asked.take().unwrap_or(Show::Again));
                 }
                 Some(PageIn::SignIn(account)) => {
                     if ready {
                         show = Some(Show::SignIn(account));
                     } else {
-                        asked = Some(account);
+                        asked = Some(Show::SignIn(account));
+                    }
+                }
+                Some(PageIn::Docker { container, user }) => {
+                    let wanted = Show::Docker { container, user };
+                    if ready {
+                        show = Some(wanted);
+                    } else {
+                        asked = Some(wanted);
                     }
                 }
                 Some(PageIn::Gone) => {
@@ -1061,6 +1098,10 @@ pub async fn run(
         let shown = match (show, term.clone()) {
             // "Giriş yap": the hub's terminal for the account's sign-in.
             (Show::SignIn(a), _) => sign_in(&app, &a, size).await,
+            // A container's shell: the hub's terminal for it.
+            (Show::Docker { container, user }, _) => {
+                docker_shell(&app, &container, user.as_deref(), size).await
+            }
             (Show::Tab(t), _) => match app.hub().call_raw("term.list", json!({})).await {
                 Ok(list) => {
                     let title = title_of(&list, &t).unwrap_or_default();
@@ -1179,6 +1220,41 @@ async fn sign_in(
     attach(app, shown, size).await
 }
 
+/// The terminal the hub opens for a shell in `container` (`docker.shell`, as `user` when given),
+/// subscribed as [`attach`]; its title is the one `term.list` gives it (the container's name).
+async fn docker_shell(
+    app: &AppHub,
+    container: &str,
+    user: Option<&str>,
+    size: (u64, u64),
+) -> Result<((String, String), EventStream, Vec<Envelope>), LinkError> {
+    let (op, args) = docker_shell_call(container, user, size);
+    let answer = app.hub().call_raw(op, args).await?;
+    let list = app.hub().call_raw("term.list", json!({})).await?;
+    let shown = signed_in(&answer, &list, container).ok_or_else(|| LinkError::Hub {
+        code: None,
+        message: "docker.shell named no terminal".into(),
+        detail: None,
+        retry_after_ms: None,
+    })?;
+    attach(app, shown, size).await
+}
+
+/// The hub call for a shell in `container` at the page's size: `docker.shell` with the
+/// container, the user when given, and the size. The hub checks the names, finds docker (or
+/// podman) and runs it; the app sends no command of its own.
+fn docker_shell_call(
+    container: &str,
+    user: Option<&str>,
+    size: (u64, u64),
+) -> (&'static str, Value) {
+    let mut args = json!({ "container": container, "cols": size.0, "rows": size.1 });
+    if let Some(u) = user {
+        args["user"] = json!(u);
+    }
+    ("docker.shell", args)
+}
+
 /// The hub call for "Giriş yap" of `account` at the page's size: `accounts.signIn` with the
 /// account and the size only. The hub picks the program, its folder and its environment; the
 /// app sends no command, no folder and no environment of its own.
@@ -1225,6 +1301,23 @@ mod tests {
         assert_eq!(args, json!({"id": "claude", "cols": 120, "rows": 30}));
     }
 
+    /// A container's shell asks the hub's `docker.shell` for the container (and the user, when
+    /// given) at the page's size, and nothing more: the command is the hub's.
+    #[test]
+    fn a_containers_shell_is_the_hubs_docker_shell() {
+        assert_eq!(
+            docker_shell_call("shop-db-1", None, (120, 30)),
+            (
+                "docker.shell",
+                json!({"container": "shop-db-1", "cols": 120, "rows": 30})
+            )
+        );
+        assert_eq!(
+            docker_shell_call("shop-db-1", Some("node:node"), (80, 24)).1,
+            json!({"container": "shop-db-1", "user": "node:node", "cols": 80, "rows": 24})
+        );
+    }
+
     /// The drawer subscribes to the terminal `accounts.signIn` names, titled as `term.list`
     /// has it; `again: true` names the one from before, so the drawer goes back to the same
     /// terminal. An answer with no terminal gives none (the drawer says it did not open).
@@ -1251,10 +1344,11 @@ mod tests {
         assert_eq!(signed_in(&json!({"term": ""}), &list, "claude"), None);
     }
 
-    /// The tabs are the user's terminals, the sign-ins' and the agents', in the hub's order, each
-    /// saying whether its program ended, and whether with an error (a code other than 0 or a
-    /// signal; not when the user closed it); an agent's is read-only and says whether one of its
-    /// commands runs; another purpose's are not shown, and no shown one is absent.
+    /// The tabs are the user's terminals, the sign-ins', the agents' and the containers' shells,
+    /// in the hub's order, each saying whether its program ended, and whether with an error (a
+    /// code other than 0 or a signal; not when the user closed it); an agent's is read-only and
+    /// says whether one of its commands runs; a sign-in's says so; a container's shell says its
+    /// container; another purpose's are not shown, and no shown one is absent.
     #[test]
     fn the_tabs_are_the_users_and_the_sign_ins_terminals() {
         let list = json!({"terms": [
@@ -1272,6 +1366,8 @@ mod tests {
             {"term": "t7", "title": "sleep", "purpose": "user",
              "exit": {"code": 1, "signal": "Terminated", "closed": false}},
             {"term": "t8", "title": "sh", "purpose": "user", "group": "t1"},
+            {"term": "t11", "title": "shop-db-1", "purpose": "docker", "container": "shop-db-1",
+             "exit": {"code": 137, "closed": false}},
         ]});
         let env = tabs(&list, Some("t2"));
         assert_eq!(env.t, "term.tabs");
@@ -1280,13 +1376,15 @@ mod tests {
             json!({"tabs": [
                 {"term": "t1", "title": "zsh", "ended": false, "group": "t1"},
                 {"term": "t8", "title": "sh", "ended": false, "group": "t1"},
-                {"term": "t2", "title": "İş", "ended": true},
+                {"term": "t2", "title": "İş", "ended": true, "signIn": true},
                 {"term": "t3", "title": "Ödeme · pnpm test", "ended": false, "readOnly": true, "busy": true, "chat": "w:c"},
                 {"term": "t4", "title": "zsh", "ended": false},
                 {"term": "t9", "title": "Fatura", "ended": true, "readOnly": true, "busy": false, "chat": "w:d"},
                 {"term": "t5", "title": "make", "ended": true, "failed": true},
                 {"term": "t6", "title": "vim", "ended": true},
                 {"term": "t7", "title": "sleep", "ended": true, "failed": true},
+                {"term": "t11", "title": "shop-db-1", "ended": true, "failed": true,
+                 "container": "shop-db-1"},
             ], "shown": "t2"})
         );
         assert_eq!(

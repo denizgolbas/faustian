@@ -1742,6 +1742,224 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
     });
 }
 
+/// A sign-in whose program ends with an error (a code other than 0) says so on its band: the
+/// sign-in did not finish, and the band's button is "Tekrar dene" (⌘R; Ctrl+R), which starts the
+/// same sign-in again in the same tab (the hub's `term.rerun`). Here `claude` is the test's own
+/// file: first one that ends with 1, then one that ends with 0, after which no band shows.
+#[test]
+fn a_sign_in_that_ends_with_an_error_offers_to_try_again_in_its_tab() {
+    let s = Scratch::new();
+    let account = s.home().join("accounts").join("claude");
+    std::fs::create_dir_all(&account).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut env = quiet_shell(&s);
+    env.push(("FAUSTIAN_TEST_ACP", String::new()));
+    for (k, v) in s.tools() {
+        env.push((k, v.to_string_lossy().into_owned()));
+    }
+    stand_in(
+        &s,
+        "claude",
+        "#!/bin/sh\necho giris olmadi\nexit 1\n",
+        "@echo giris olmadi\r\n@exit /b 1\r\n",
+    );
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        d.new_agent()?;
+        let find = "[...document.querySelectorAll('.na-modal .foot button')]\
+             .find((b) => b.textContent.trim() === 'Giriş yap')";
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": WAIT_MS,
+                   "until": format!("return ({find}) ? true : null;")}),
+        )
+        .map_err(|e| format!("the dialog has no \"Giriş yap\": {e}"))?;
+        let t = d.last_seq()?;
+        d.shell(&format!(
+            "const b = {find}; b.focus(); b.click(); return true;"
+        ))?;
+        d.event("sign_in", t)?;
+        d.event("drawer", t)?;
+        d.event("term_ready", t)?;
+        let band = "return [document.getElementById('err').hidden, \
+             document.getElementById('err-text').textContent, \
+             document.getElementById('rerun').textContent];";
+        let said = |d: &Driven, hidden: bool, state: &str| -> Result<Value, String> {
+            d.call(
+                "island.wait_for",
+                json!({"island": "term", "selector": "#drawer", "timeout_ms": WAIT_MS,
+                       "until": format!(
+                           "return document.getElementById('err').hidden === {hidden} && \
+                              document.getElementById('state').textContent === {} ? true : null;",
+                           json!(state))}),
+            )
+            .map_err(|e| {
+                let seen = in_term(
+                    d,
+                    &format!("return [{SHOWN_JS}, document.getElementById('state').textContent];"),
+                )
+                .unwrap_or_default();
+                let band = in_term(d, band).unwrap_or_default();
+                format!(
+                    "waiting for {state:?}, band hidden {hidden}: {e}; it says {seen}, band {band}"
+                )
+            })?;
+            in_term(d, band)
+        };
+        // It ended with 1: its band says the sign-in did not finish, and offers to try again.
+        assert_eq!(
+            said(d, false, "bitti, çıkış kodu 1")?,
+            json!([
+                false,
+                "Giriş tamamlanmadı: süreç 1 koduyla çıktı.",
+                "Tekrar dene"
+            ])
+        );
+        shows(d, "giris olmadi")?;
+        let (keys, said_keys) = if cfg!(target_os = "macos") {
+            ("Meta+R", "⌘R")
+        } else {
+            ("Control+R", "Ctrl+R")
+        };
+        assert_eq!(
+            in_term(
+                d,
+                "const r = document.getElementById('rerun'); \
+                 return [r.getAttribute('aria-keyshortcuts'), r.title];"
+            )?,
+            json!([keys, format!("Tekrar dene ({said_keys})")])
+        );
+        let id = "return document.querySelector('#tabs [aria-selected=true]').dataset.term;";
+        let before = in_term(d, id)?;
+        assert_eq!(in_term(d, &format!("return {SHOWN_JS};"))?, json!("claude"));
+        // Tried again, it ends well: the same tab, and no band.
+        stand_in(
+            &s,
+            "claude",
+            "#!/bin/sh\necho giris tamam\n",
+            "@echo giris tamam\r\n",
+        );
+        in_term(d, "document.getElementById('rerun').click(); return true;")?;
+        said(d, true, "bitti, çıkış kodu 0")?;
+        shows(d, "giris tamam")?;
+        assert_eq!(in_term(d, id)?, before, "the same tab");
+        assert_eq!(in_term(d, &format!("return {SHOWN_JS};"))?, json!("claude"));
+        Ok(())
+    });
+}
+
+/// A container's shell opens in the drawer when the shell page asks for it (`dockerShell`, the
+/// way the Docker page will): the hub's `docker.shell` runs docker, here the test's own file,
+/// which writes what it was given and ends; its tab is the container's name with the
+/// container's mark, and says it is a container. A chat's page cannot open one: the same message
+/// from it is refused, and the window's log says why (its `postMessage`), or its bridge refuses
+/// the shell's message (`shell.pageMsg`); docker never runs for either.
+#[test]
+fn a_containers_shell_opens_in_the_drawer_from_the_shell_page_only() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    // docker, where the hub looks for programs (the test's own folder, [`Scratch`]'s env).
+    let bin = s.dir.path().join("none").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let seen = bin.join("docker-seen.txt");
+    let docker = bin.join(if cfg!(windows) {
+        "docker.cmd"
+    } else {
+        "docker"
+    });
+    std::fs::write(
+        &docker,
+        shell(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"${0%/*}/docker-seen.txt\"\necho konteyner kabugu hazir\n",
+            "@echo %* > \"%~dp0docker-seen.txt\"\r\n@echo konteyner kabugu hazir\r\n",
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        new_chat(d)?;
+        let ask = json!({"type": "areaMsg", "area": "ajanlar",
+                         "msg": {"op": "dockerShell", "container": "shop-db-1"}});
+        let in_chat = |js: String| d.call("island.eval", json!({"island": "chat", "js": js}));
+        // From the chat's page, as its v2 page posts: refused, and the log says why.
+        let t = d.last_seq()?;
+        in_chat(format!(
+            "window.postMessage({{ faustianChat: true, msg: {ask} }}, '*'); return true;"
+        ))?;
+        let log = d.call(
+            "wait_for",
+            json!({"cond": {"event": "page_log", "after": t}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(log["event"]["data"]["island"], "chat", "{log}");
+        assert_eq!(log["event"]["data"]["level"], "warn", "{log}");
+        let said = log["event"]["data"]["msg"].as_str().unwrap_or_default();
+        assert!(said.contains("dockerShell refused"), "{log}");
+        // Through its bridge, as the shell's message: the bridge refuses it.
+        let t2 = d.last_seq()?;
+        in_chat(format!(
+            "window.faustianBridge.send('shell.pageMsg', {{ page: 'v2', msg: {ask} }}); return true;"
+        ))?;
+        let dropped = d.call(
+            "wait_for",
+            json!({"cond": {"event": "dropped", "after": t2}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(dropped["event"]["data"]["why"], "Denied", "{dropped}");
+        // From the shell page: the drawer opens on the container's shell.
+        let t3 = d.last_seq()?;
+        d.shell(&format!("window.faustianShell.post({ask}); return true;"))?;
+        let asked = d.call(
+            "wait_for",
+            json!({"cond": {"event": "docker_shell", "after": t3}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(asked["event"]["data"]["container"], "shop-db-1", "{asked}");
+        d.event("drawer", t3)?;
+        d.event("term_ready", t3)?;
+        shows(d, "konteyner kabugu hazir")?;
+        let tab = d.call(
+            "island.wait_for",
+            json!({"island": "term", "timeout_ms": WAIT_MS, "until":
+                "const b = document.querySelector('#tabs [role=tab][data-container]'); \
+                 return b && b.getAttribute('aria-selected') === 'true' ? JSON.stringify([ \
+                   b.dataset.container, b.querySelector('.ell').textContent, \
+                   !!b.querySelector('svg.box'), b.querySelector('.sr-only').textContent]) : null;"}),
+        )
+        .map_err(|e| {
+            let seen = in_term(d, TABS_JS).unwrap_or_default();
+            format!("waiting for the container's tab: {e}; tabs {seen}")
+        })?;
+        assert_eq!(
+            serde_json::from_str::<Value>(tab["text"].as_str().unwrap_or("null")).unwrap(),
+            json!(["shop-db-1", "shop-db-1", true, ", konteyner"])
+        );
+        // docker was run once, by the shell page's ask: docker exec in the container.
+        let args = std::fs::read_to_string(&seen).map_err(|e| format!("docker never ran: {e}"))?;
+        assert!(
+            args.contains("exec") && args.contains("shop-db-1"),
+            "docker was given {args:?}"
+        );
+        let asks: Vec<Value> = d
+            .call("events", json!({}))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) > t && e["name"] == "docker_shell")
+            .cloned()
+            .collect();
+        assert_eq!(asks.len(), 1, "only the shell page's: {asks:?}");
+        Ok(())
+    });
+}
+
 /// The drawer has a tab for each of the hub's terminals it can show, the shown one selected.
 /// "+" opens a new terminal and shows it, as Ctrl+Shift+` pressed in the terminal does; a click
 /// on a tab shows that terminal again, as it was. A tab's × closes its terminal in the hub,

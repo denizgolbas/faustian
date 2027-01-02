@@ -3045,6 +3045,7 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     // "Giriş yap": the dialog is told how (the hub's command, to copy); the window is told.
     let out = p.on_page(&area(json!({"op": "newSignIn", "account": "claude"})));
     assert_eq!(apps(&out), vec![&App::SignIn("claude".into())]);
+
     assert!(calls(&out).is_empty());
     let m = page_msg(&out)["msg"].clone();
     assert_eq!(
@@ -3057,6 +3058,36 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
         "{said}"
     );
     assert!(said.contains("/login"), "{said}");
+
+    // A container's shell (xssa3k): the window is told, as the user when given; no container,
+    // nothing. The hub checks the names.
+    let docker = p.on_page(&area(
+        json!({"op": "dockerShell", "container": "shop-db-1"}),
+    ));
+    assert_eq!(
+        apps(&docker),
+        vec![&App::DockerShell {
+            container: "shop-db-1".into(),
+            user: None
+        }]
+    );
+    assert!(calls(&docker).is_empty());
+    let docker = p.on_page(&area(
+        json!({"op": "dockerShell", "container": "shop-db-1", "user": "node:node"}),
+    ));
+    assert_eq!(
+        apps(&docker),
+        vec![&App::DockerShell {
+            container: "shop-db-1".into(),
+            user: Some("node:node".into())
+        }]
+    );
+    for bare in [
+        json!({"op": "dockerShell"}),
+        json!({"op": "dockerShell", "container": " "}),
+    ] {
+        assert!(p.on_page(&area(bare)).is_empty());
+    }
 
     // Signed in meanwhile: the window says so, the dialog gets the accounts again.
     let out = p.read_accounts();

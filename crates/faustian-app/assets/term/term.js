@@ -63,6 +63,11 @@
       stoppedBy: (g) => `Süreç ${g} sinyaliyle durdu.`,
       stoppedAny: "Süreç bir sinyalle durdu.",
       rerun: "Yeniden çalıştır",
+      signInFailed: (c) => `Giriş tamamlanmadı: süreç ${c} koduyla çıktı.`,
+      signInStoppedBy: (g) => `Giriş tamamlanmadı: süreç ${g} sinyaliyle durdu.`,
+      signInStoppedAny: "Giriş tamamlanmadı: süreç bir sinyalle durdu.",
+      retry: "Tekrar dene",
+      tabContainer: "konteyner",
       toAgent: "Hatayı ajana ver",
       lastLines: (t) => `${t} terminalinin son satırları:`,
       fromTerm: (t) => `${t} terminalinden:`,
@@ -118,6 +123,11 @@
       stoppedBy: (g) => `The process was stopped by ${g}.`,
       stoppedAny: "The process was stopped by a signal.",
       rerun: "Run again",
+      signInFailed: (c) => `The sign-in did not finish: the process exited with code ${c}.`,
+      signInStoppedBy: (g) => `The sign-in did not finish: the process was stopped by ${g}.`,
+      signInStoppedAny: "The sign-in did not finish: the process was stopped by a signal.",
+      retry: "Try again",
+      tabContainer: "container",
       toAgent: "Give the error to an agent",
       lastLines: (t) => `Last lines of the ${t} terminal:`,
       fromTerm: (t) => `From the ${t} terminal:`,
@@ -212,7 +222,8 @@
     true,
   );
 
-  // The tabs: [{term, title, ended, failed, group}] and the shown one's id. Before the window says
+  // The tabs: [{term, title, ended, failed, group, readOnly, busy, chatName, signIn, container}] and
+  // the shown one's id. Before the window says
   // them, one tab for the terminal being opened. The terminals of one group share a tab (the
   // split): it is drawn once, where its first one is, with both names; it is its first one's.
   const tablist = $("tabs");
@@ -254,10 +265,19 @@
           if (t.chatName) b.append(avatar(t.chatName));
           b.append(lockIcon());
         }
+        // A container's shell (the hub's docker.shell): the container's mark, its name the tab's.
+        if (t.container) b.append(containerIcon());
         const label = document.createElement("span");
         label.className = "ell";
         label.textContent = name;
         b.append(label);
+        if (t.container) {
+          b.dataset.container = t.container;
+          const said = document.createElement("span");
+          said.className = "sr-only";
+          said.textContent = `, ${W.tabContainer}`;
+          b.append(said);
+        }
         if (t.readOnly) {
           b.dataset.readOnly = "true";
           const said = document.createElement("span");
@@ -345,6 +365,27 @@
     const arch = document.createElementNS(ns, "path");
     arch.setAttribute("d", "M7 11V7a5 5 0 0 1 10 0v4");
     svg.append(rect, arch);
+    return svg;
+  }
+
+  // A container (Lucide's "container", ISC), drawn as the lock is.
+  function containerIcon() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "lock box");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of [
+      "M22 7.7c0-.6-.4-1.2-.8-1.5l-6.3-3.9a1.72 1.72 0 0 0-1.7 0l-10.3 6c-.5.2-.9.8-.9 1.4v6.6c0 .5.4 1.2.8 1.5l6.3 3.9a1.72 1.72 0 0 0 1.7 0l10.3-6c.5-.3.9-1 .9-1.5Z",
+      "M10 21.9V14L2.1 9.1",
+      "m10 14 11.9-6.9",
+      "M14 19.8v-8.1",
+      "M18 17.5V9.4",
+    ]) {
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
     return svg;
   }
 
@@ -1004,7 +1045,16 @@
     // An agent's terminal ends with its agent: no band of a program's error.
     err.hidden = cur().ro || !(stopped || code !== 0);
     if (!err.hidden) {
-      $("err-text").textContent = signal ? W.stoppedBy(signal) : stopped ? W.stoppedAny : W.exitedWith(code);
+      // A sign-in's (the hub's accounts.signIn) says the sign-in did not finish, and its Run
+      // again is Try again: the same sign-in in the same tab.
+      const id = cur().id || shown;
+      const signIn = tabs.some((x) => x.term === id && x.signIn);
+      $("err-text").textContent = signIn
+        ? signal ? W.signInStoppedBy(signal) : stopped ? W.signInStoppedAny : W.signInFailed(code)
+        : signal ? W.stoppedBy(signal) : stopped ? W.stoppedAny : W.exitedWith(code);
+      const rerun = $("rerun");
+      rerun.textContent = signIn ? W.retry : W.rerun;
+      rerun.title = `${rerun.textContent} (${mac ? "⌘R" : "Ctrl+R"})`;
     }
   }
   B.on("term.state", (env) => {
@@ -1082,6 +1132,8 @@
         readOnly: t.readOnly === true,
         busy: t.busy === true,
         chatName: typeof t.chatName === "string" ? t.chatName : "",
+        signIn: t.signIn === true,
+        container: typeof t.container === "string" ? t.container : "",
       }));
     if (!tabs.length) tabs = [{ term: null, title: W.terminal, ended: false }];
     // A tab being renamed is drawn anew when its field closes.
@@ -1090,6 +1142,8 @@
       drawTabs();
     }
     sayReadOnly();
+    // Whether the shown one is a sign-in may be said after how it ended.
+    drawBand();
   });
   drawTabs();
 

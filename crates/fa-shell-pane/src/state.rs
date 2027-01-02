@@ -2162,6 +2162,13 @@ pub enum Ask {
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
     SignIn(String),
+    /// A shell in this container, as this user when given (`dockerShell {container, user}`):
+    /// the window opens the drawer on the hub's terminal for it (`docker.shell`, which checks the
+    /// names). Only the shell page asks it: a chat's page has no way here.
+    DockerShell {
+        container: String,
+        user: Option<String>,
+    },
     /// Read what this computer lacks again (the dialog's "Yeniden denetle", while
     /// [`Shell::setup_step`] says a step): the accounts are read again.
     SetupCheck,
@@ -2562,6 +2569,12 @@ pub fn ask(m: &Value) -> Ask {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
                 Some("newSignIn") => text(&a["account"]).map_or(Ask::Nothing, Ask::SignIn),
+                Some("dockerShell") => {
+                    text(&a["container"]).map_or(Ask::Nothing, |container| Ask::DockerShell {
+                        container,
+                        user: text(&a["user"]),
+                    })
+                }
                 Some("newSetupCheck") => Ask::SetupCheck,
                 Some("newFolder") => Ask::Folder,
                 Some("newAttach") => Ask::Files,

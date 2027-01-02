@@ -95,6 +95,12 @@ pub enum App {
     /// command, to copy into a terminal; the app starts nothing itself). The window may report
     /// it, and sends `ShellIn::Accounts` when the accounts should be read again.
     SignIn(String),
+    /// The shell page asked for a shell in this container, as this user when given: the window
+    /// opens the drawer on the hub's terminal for it (`docker.shell`).
+    DockerShell {
+        container: String,
+        user: Option<String>,
+    },
     /// "Klasör seç…" was pressed in the new agent dialog: the window opens its folder picker
     /// and sends what was picked back ([`ShellPane::folder_picked`], `ShellIn::Folder`).
     PickFolder,
@@ -1693,6 +1699,9 @@ impl ShellPane {
                     .collect();
                 out.push(Out::App(App::SignIn(account)));
                 out
+            }
+            Ask::DockerShell { container, user } => {
+                vec![Out::App(App::DockerShell { container, user })]
             }
             // "Yeniden denetle": the hub looks again at what this computer has; the dialog gets
             // its accounts with the next step (or none).

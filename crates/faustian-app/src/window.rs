@@ -2170,6 +2170,24 @@ impl AppWindow {
                     let _ = t.to_pane.send(term::PageIn::SignIn(account));
                 }
             }
+            // A container's shell, asked by the shell page (and only by it: a chat's page cannot
+            // send the shell's messages; its bridge refuses them): the drawer opens on the
+            // terminal the hub opens for it (`docker.shell`, through `term::run`). The keyboard
+            // goes there.
+            PaneApp::DockerShell { container, user } => {
+                report(
+                    "docker_shell",
+                    json!({"ms": ms(self.started), "container": container}),
+                );
+                if !self.term.as_ref().is_some_and(|t| t.open) {
+                    self.toggle_drawer(window, cx);
+                } else if self.term.as_ref().is_some_and(|t| t.page.ready) {
+                    self.focus_state.focus_term();
+                }
+                if let Some(t) = &self.term {
+                    let _ = t.to_pane.send(term::PageIn::Docker { container, user });
+                }
+            }
             // "Klasör seç…" (or ⌘O in the dialog): the system's folder picker; what it gives goes
             // to the pane ([`Self::folder_picked`]). Under the test driver no panel opens: the
             // driver's `folder.pick` gives the folder instead.
