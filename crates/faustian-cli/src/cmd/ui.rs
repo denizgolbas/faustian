@@ -99,11 +99,17 @@ pub fn keymap_check(ctx: &mut Ctx, m: &ArgMatches) -> Result<i32, CliError> {
         duplicates: check.conflicts.duplicates.iter().map(conflict).collect(),
         shadowed: check.conflicts.shadowed.iter().map(conflict).collect(),
     };
-    ctx.out.doc(&doc, |w| text_form(w, &doc))?;
+    // The sentence the app's notice says too.
+    let notice = check
+        .invalid
+        .as_ref()
+        .map(|i| i.notice(fa_actions::Locale::En));
+    ctx.out
+        .doc(&doc, |w| text_form(w, &doc, notice.as_deref()))?;
     Ok(if doc.clean { code::OK } else { code::FAILED })
 }
 
-fn text_form(w: &mut dyn Write, d: &KeymapCheckDoc) -> std::io::Result<()> {
+fn text_form(w: &mut dyn Write, d: &KeymapCheckDoc, notice: Option<&str>) -> std::io::Result<()> {
     match &d.file {
         Some(f) => writeln!(w, "{f}: {}", if d.clean { "clean" } else { "not clean" })?,
         None => writeln!(
@@ -112,12 +118,8 @@ fn text_form(w: &mut dyn Write, d: &KeymapCheckDoc) -> std::io::Result<()> {
             if d.clean { "clean" } else { "not clean" }
         )?,
     }
-    if let Some(i) = &d.invalid {
-        writeln!(
-            w,
-            "  does not read (line {}, column {}): {}; the app keeps the defaults",
-            i.line, i.column, i.message
-        )?;
+    if let Some(n) = notice {
+        writeln!(w, "  {n}")?;
     }
     writeln!(
         w,

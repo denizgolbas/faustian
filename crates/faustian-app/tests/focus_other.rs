@@ -162,6 +162,18 @@ fn tab_goes_from_the_top_bar_into_a_page_and_back_out_both_ways() {
     driven(driven::tab_round);
 }
 
+/// v2's keys with Ctrl, from the key table's layers ([`driven::v2_keys`]).
+#[test]
+fn v2_keys_reach_the_app_as_the_key_tables_actions() {
+    driven(driven::v2_keys);
+}
+
+/// The data root's keymap.json, read and read again ([`driven::keymap_json_is_read_and_read_again`]).
+#[test]
+fn keymap_json_is_read_when_the_window_opens_and_again_when_it_changes() {
+    driven::keymap_json_is_read_and_read_again();
+}
+
 /// Keys typed through the OS (`SendInput`): they go to whatever has the OS focus, as a user's.
 #[cfg(windows)]
 mod os_keys {

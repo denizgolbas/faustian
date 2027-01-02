@@ -55,7 +55,7 @@ A file that does not read: where it stops; the app keeps the defaults.
 $ faustian ui keymap check bad.json
 ? 1
 bad.json: not clean
-  does not read (line 2, column 16): expected `,` or `}` at line 2 column 16; the app keeps the defaults
+  keymap.json does not read (line 2, column 16): expected `,` or `}`. The default keys stay.
   0 entries taken, 0 not; [..] bindings in force ([..])
   [..] default bindings give way to Faustian's keys (--json lists them)
 
