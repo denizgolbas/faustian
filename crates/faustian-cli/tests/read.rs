@@ -112,10 +112,13 @@ fn run(h: &Hub, args: &[&str]) -> Run {
     run_env(h, args, &[])
 }
 
+/// Field names and v2's type words (`typeof`, with `array` and `null`).
+type Fields = &'static [(&'static str, &'static str)];
+
 /// v2's `matches(doc, name)` (`cli.test.js`) with the entry of v2's `cli/schema.json`: each
 /// field of the entry with its type, `v` 1, and each item of its list with the item fields.
 fn v2_mismatch(doc: &Value, name: &str) -> Option<String> {
-    let (fields, list, items): (&[(&str, &str)], &str, &[(&str, &str)]) = match name {
+    let (fields, list, items): (Fields, &str, Fields) = match name {
         "status" => (&[("v", "number"), ("running", "boolean")], "", &[]),
         "status.running" => (
             &[
