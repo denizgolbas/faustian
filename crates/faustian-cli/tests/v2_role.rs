@@ -82,42 +82,62 @@ fn v2s_hub_writes_no_hub_json_and_the_cli_says_client() {
     );
 }
 
-/// A `hub.json` left by a faustiand that is gone (its process is not the one it names) is not
-/// faustiand's: the hub at the address is v2's.
+/// A `hub.json` an earlier faustiand left, while v2's hub runs at the address: not faustiand's,
+/// so the CLI says `client`. Left by a faustiand that is gone (the file names a process that
+/// is not the one that wrote it), or by one whose socket was another address (its process
+/// alive: this test's own).
 #[test]
-fn a_gone_faustiands_hub_json_does_not_make_the_cli_say_cli() {
+fn an_earlier_faustiands_hub_json_does_not_make_the_cli_say_cli() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("R"));
     let hub = v2_hub(&root);
     let pid = std::process::id();
-    let gone = HubJson {
+    let start = liveness::process_start(pid);
+    let left = |pid_start: Option<u64>, socket: String| HubJson {
         v: hub_json::VERSION,
         pid,
-        // Another process with this pid (a pid used again): not the one that wrote the file.
-        pid_start: liveness::process_start(pid)
-            .map(|s| s.wrapping_add(1))
-            .or(Some(1)),
+        pid_start,
         version: "3.0.0".into(),
         build: "dev".into(),
         protocol: faustian_proto::PROTOCOL,
-        socket: root.address_text(),
+        socket,
         http_port: None,
         mcp_port: None,
         started: 1,
         state: HubState::Ready,
         crashes: Vec::new(),
     };
-    std::fs::create_dir_all(root.hub_json().parent().unwrap()).unwrap();
-    hub_json::write(&root.hub_json(), &gone).unwrap();
-    let out = faustian(&root, dir.path(), &["chats", "--json"]);
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(hub.hellos()[0]["hello"], "client");
+    let elsewhere = dir.path().join("other").join("hub.sock");
+    for (why, file) in [
+        (
+            "its process is gone (a pid used again)",
+            left(
+                start.map(|s| s.wrapping_add(1)).or(Some(1)),
+                root.address_text(),
+            ),
+        ),
+        (
+            "its socket was another address",
+            left(start, elsewhere.display().to_string()),
+        ),
+    ] {
+        std::fs::create_dir_all(root.hub_json().parent().unwrap()).unwrap();
+        hub_json::write(&root.hub_json(), &file).unwrap();
+        let out = faustian(&root, dir.path(), &["chats", "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{why}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let hellos = hub.hellos();
+        assert_eq!(
+            hellos.last().unwrap()["hello"],
+            "client",
+            "{why}: {hellos:?}"
+        );
+    }
 }
 
 /// faustiand, as before: the CLI says `cli` (faustiand's `hub.metrics` keeps the role of a

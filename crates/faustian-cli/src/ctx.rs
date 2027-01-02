@@ -177,16 +177,21 @@ impl Global {
 /// The role the CLI says to the hub at `root`'s own address, chosen before it connects (plan/19).
 /// faustiand writes `hub.json` before it listens and knows the user's terminal as `cli`. v2's hub
 /// writes no `hub.json` and knows only `client`: a `cli` it takes for a window (it counts it,
-/// broadcasts to it, and drops it as a window when it goes). So a `hub.json` whose process is
-/// alive is faustiand's, and the CLI says `cli`; with none, or a dead hub's, the hub there is
-/// v2's, and the CLI says `client`. One it cannot read (a link there) is left to faustiand.
+/// broadcasts to it, and drops it as a window when it goes). So a `hub.json` is faustiand's only
+/// when its process is alive and its `socket` is the address the CLI dials; then the CLI says
+/// `cli`. With none, or one an earlier faustiand left (a dead process, or another address), the
+/// hub there is v2's, and the CLI says `client`. One it cannot read (a link there) is left to
+/// faustiand.
 pub fn local_role(root: &Root) -> Role {
     match faustian_hub_life::hub_json::read(&root.hub_json()) {
-        Ok(None) => Role::Client,
-        Ok(Some(j)) if !faustian_hub_life::liveness::same_process(j.pid, j.pid_start) => {
-            Role::Client
+        Ok(Some(j))
+            if faustian_hub_life::liveness::same_process(j.pid, j.pid_start)
+                && j.socket == root.address_text() =>
+        {
+            Role::Cli
         }
-        _ => Role::Cli,
+        Ok(_) => Role::Client,
+        Err(_) => Role::Cli,
     }
 }
 
