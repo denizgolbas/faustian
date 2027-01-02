@@ -156,7 +156,8 @@
 //!
 //! The team ("Ekip"): the MCP servers `session/new` and `session/load` give are written to
 //! `mcp.json` in the session's folder (a scratch one only, as `stub.pid`). A prompt containing
-//! "team-call <tool> <json args>" (to the line's end; no args: `{}`) starts the "faustian"
+//! "team-call <tool> <json args>" (to the line's end; no args: `{}`; "team-repeat <n> <tool>
+//! <json args>": the same call n times, one after the other) starts the "faustian"
 //! server as given, speaks MCP to it (initialize, then tools/call) and adds " [team <tool>:
 //! <the result's text>]" to its echo (" [team <tool> refused: <text>]" when the result is an
 //! error, or the answer a JSON-RPC error; " [no team]" without the server); "team-tools" adds " [tools <names>]". In a folder
@@ -1027,7 +1028,19 @@ fn main() {
                         "content": [{"type": "content", "content": {"type": "text", "text": format!("```console\n{long}\n```")}}]}),
                     );
                 }
-                if let Some(at) = cue.find("team-call ") {
+                // "team-repeat <n> <tool> <json args>": the same call n times in the turn.
+                if let Some(at) = cue.find("team-repeat ") {
+                    let line = cue[at + "team-repeat ".len()..]
+                        .lines()
+                        .next()
+                        .unwrap_or("");
+                    let (n, rest) = line.split_once(' ').unwrap_or((line, ""));
+                    let (tool, args) = rest.split_once(' ').unwrap_or((rest, "{}"));
+                    let args: Value = serde_json::from_str(args.trim()).unwrap_or(json!({}));
+                    for _ in 0..n.parse::<usize>().unwrap_or(0) {
+                        answer.push_str(&team_call(&servers, "tools/call", tool, args.clone()));
+                    }
+                } else if let Some(at) = cue.find("team-call ") {
                     let line = cue[at + "team-call ".len()..].lines().next().unwrap_or("");
                     let (tool, args) = line.split_once(' ').unwrap_or((line, "{}"));
                     let args = serde_json::from_str(args.trim()).unwrap_or(json!({}));

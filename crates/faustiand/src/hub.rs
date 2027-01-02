@@ -183,6 +183,14 @@ struct Session {
     turn_msg: Option<u64>,
     /// When it sent its last team messages (for [`crate::team::may_send`]).
     team_sent: VecDeque<Instant>,
+    /// When, in the last hour, it sent messages to chats on its work, and started agents on its
+    /// work (plan/18 `agents.sameWorkHourly`, `agents.sameWorkStarts`); forgotten when the user
+    /// writes to it.
+    same_sent: VecDeque<Instant>,
+    same_starts: VecDeque<Instant>,
+    /// The folder of the work-item project whose item the chat works on (the reach rules'
+    /// `project`: [`crate::reach`]), once it is bound to one.
+    work_project: Option<String>,
     /// The turn's answer to a team message, to go back once the turn is over.
     reply_out: Option<(u64, String)>,
     /// What the agent's session has cost so far, as it says it (`usage_update`'s `cost`), and
@@ -407,6 +415,9 @@ impl Session {
             handover: None,
             team_token: None,
             turn_hops: 0,
+            same_sent: VecDeque::new(),
+            same_starts: VecDeque::new(),
+            work_project: None,
             turn_msg: None,
             team_sent: VecDeque::new(),
             reply_out: None,
@@ -3349,11 +3360,18 @@ impl Hub {
     /// Chat `chat` works on the item `b` keeps: its session id goes in its runtime row once
     /// known, here when the agent opened its session already, else when it does
     /// ([`Hub::session_opened`], which reads this after the chat has its id).
+    /// Chat `chat` works on an item of the project `b` is in: the reach rules' `project`.
+    fn set_work_project(&self, chat: &str, b: &crate::projects::start::Bound) {
+        let folder = b.folder().to_string_lossy().into_owned();
+        self.with_chat(chat, |e| e.session.work_project = Some(folder));
+    }
+
     fn bind_item_chat(&self, chat: &str, b: crate::projects::start::Bound) {
         self.item_chats
             .lock()
             .unwrap()
             .insert(chat.to_string(), b.clone());
+        self.set_work_project(chat, &b);
         self.seen_at_bind(chat, &b);
         let known = self
             .with_chat(chat, |e| e.session.session_id.as_ref().map(|s| s.0.clone()))
@@ -4867,6 +4885,11 @@ impl Hub {
             s.plan = None;
             e.chat.close_open();
             s.turn_hops = next.hops;
+            // The user wrote to it: its same-work guards start again (v2's `userWrote`).
+            if next.from.is_none() && next.label.is_none() {
+                s.same_sent.clear();
+                s.same_starts.clear();
+            }
             s.turn_msg = next.from.as_ref().and_then(|f| f.msg);
             let agent = s.agent.clone()?;
             let text = team_ops::prompt_text(&next);
@@ -7438,8 +7461,8 @@ impl Hub {
             me.deliver_summaries();
         }
         self.close_handed_over();
-        let mut chats = self.chats.lock().unwrap();
         let seen = self.seen();
+        let mut chats = self.chats.lock().unwrap();
         team_ops::set_peers(&mut chats, &seen, &mut self.team.lock().unwrap().peers_seen);
         self.events.lock().unwrap().list(Self::summaries(&chats));
     }

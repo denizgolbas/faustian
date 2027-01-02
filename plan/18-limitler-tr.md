@@ -148,3 +148,12 @@ Koruyucu (K) bir limitin MCP'den gevşetilmesi, kart yerine bu yolla da uygulana
   - ffpya0, j7br22, 2fv6gv;
   - srgfc4, va2qqd, 9m2nc5;
   - 6z0rqg, xq2je7, 79sv81.
+
+## 6. Bilerek farklı
+
+v2'den bilerek ayrılan yerler ve gerekçeleri:
+
+- **Aynı işte ajan açma (`agents.sameWorkStarts`, xfvwz4):**
+  - v2 gibi, aynı işteki açış yalnız saatlik korumaya sayılır; art arda mesaj, bekleyen cevap ve hız sınırına sayılmaz.
+  - v3 çocuk (3), derinlik (2) ve meşgul (8) sınırlarını aynı işte de uygular. Bunlar ağacın büyüklüğünü tutar, işin kimin olduğuna bağlı değildir. Sınırlar gevşetilmez.
+- **Aynı işte koruma reddi (xfvwz4):** ret ajana kodla döner (`team_same_work_hourly {max}`, `team_same_work_starts {max}`), metin v2'ninkiyle aynıdır. v2'nin pencerede çaldığı zil notu v3'te henüz yoktur; bildirim yüzeyi gelince eklenir.
