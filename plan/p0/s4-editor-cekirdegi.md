@@ -62,11 +62,11 @@ Commit: v3 `53a5aec3820a8b7d47ebf66ce45c853f25d67b31` (#1210 ve #1211 birleşmi�
 içinde birden çok ölçümü varsa (ör. 200 tuşun p95'i, 7 turun ortancası) önce o koşunun sayısı alınıyor, sonra
 koşular arası ortanca.
 
-Toplayan: `spikes/s4/scripts/s4-median.py`. İş akışının özet işi koşu başına bunu yapıyor. Bu rapordaki sayılar
+Toplayan: `ci/kod/s4-median.py`. İş akışının özet işi koşu başına bunu yapıyor. Bu rapordaki sayılar
 aynı betiğin bu PR'daki hâliyle, koşuların artifact'larından yeniden hesaplandı. Fark yalnız 1 GB sondasının
 dizi alanlarında: `first_screen_ms`, `end_ms`, `search_*_ms` artık sayılıyor.
 
-Yeniden üretmek için: `gh run download <run>`, sonra `python3 -I spikes/s4/scripts/s4-median.py <dizin>`.
+Yeniden üretmek için: `gh run download <run>`, sonra `python3 -I ci/kod/s4-median.py <dizin>`.
 Dizinde yalnız `*-run1`…`*-run5` bulunmalı.
 
 Bellek ölçütleri: Linux PSS, Windows özel bayt (`PrivateUsage`, özel çalışma kümesinin üst sınırı), macOS

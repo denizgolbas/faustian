@@ -8,7 +8,7 @@ name: s4-kod-text
 on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
-    paths: ["spikes/s4/crates/kod_text/**", ".github/workflows/s4-kod-text.yml"]
+    paths: ["crates/kod_text/**", ".github/workflows/s4-kod-text.yml"]
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: spikes/s4
 
 jobs:
   measure:
@@ -50,7 +49,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: machine
         run: |
           mkdir -p "$RUNNER_TEMP/kod-text"

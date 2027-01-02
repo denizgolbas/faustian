@@ -8,11 +8,11 @@ on:
   push:
     branches: [v3]
     paths:
-      - "spikes/s4/crates/kod_syntax/**"
+      - "crates/kod_syntax/**"
       - ".github/workflows/s4-syntax.yml"
   pull_request:
     paths:
-      - "spikes/s4/crates/kod_syntax/**"
+      - "crates/kod_syntax/**"
       - ".github/workflows/s4-syntax.yml"
   workflow_dispatch:
 
@@ -35,7 +35,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: spikes/s4
 
 jobs:
   probe:
@@ -49,7 +48,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: build
         run: cargo build --locked --release -p kod_syntax --example syntax_probe
       - name: probe

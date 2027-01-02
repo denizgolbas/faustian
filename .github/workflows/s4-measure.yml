@@ -13,7 +13,7 @@ name: s4-measure
 #   - B9–B11: kod_bigfile's 1 GB probe (warm)
 #   - B4a, B5, B12, B20–B23 (core share) and kod_rope vs Ropey, once kod_bench has them (#1210)
 # Then one Linux job puts the 5 together: the median of the runs and the worst value of each
-# number (scripts/s4-median.py), into the job summary and an artifact.
+# number (ci/kod/s4-median.py), into the job summary and an artifact.
 #
 # The pull_request trigger is there so GitHub knows the workflow (one that never ran cannot be
 # started by hand from a branch other than the default one); on a pull request only the
@@ -23,7 +23,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/s4-measure.yml"
-      - "spikes/s4/scripts/s4-median.py"
+      - "ci/kod/s4-median.py"
   workflow_dispatch:
     inputs:
       runner:
@@ -47,7 +47,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: spikes/s4
 
 jobs:
   self-test:
@@ -58,7 +57,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: python3 -I scripts/s4-median.py --self-test
+      - run: python3 -I ci/kod/s4-median.py --self-test
 
   measure:
     name: run ${{ matrix.run }}, ${{ inputs.runner }}
@@ -78,7 +77,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
           key: s4-measure
       - name: machine
         run: |
@@ -98,8 +96,8 @@ jobs:
       - name: ED-S4-03 rope open per CHUNK_MAX
         if: ${{ !cancelled() }}
         run: |
-          scripts/rope-open-sweep.sh "$RUNNER_TEMP/out/rope-open" "64 128 256 512 1024" "inline"
-          scripts/rope-open-sweep.sh "$RUNNER_TEMP/out/rope-open" "1024" "inline-nowide"
+          ci/kod/rope-open-sweep.sh "$RUNNER_TEMP/out/rope-open" "64 128 256 512 1024" "inline"
+          ci/kod/rope-open-sweep.sh "$RUNNER_TEMP/out/rope-open" "1024" "inline-nowide"
       - name: ED-S4-03 open 1 MB / 100 MB, process memory
         if: ${{ !cancelled() }}
         run: cargo run --locked --release -p kod_bench --example open_mem -- "$RUNNER_TEMP/open" 1,100 > "$RUNNER_TEMP/out/open-mem.jsonl"
@@ -116,10 +114,10 @@ jobs:
         run: |
           cargo bench --locked -p kod_bench --bench s4 > "$RUNNER_TEMP/criterion.txt" 2>&1
           py=python3; [ "$RUNNER_OS" = Windows ] && py=python
-          "$py" scripts/bench-table.py > "$RUNNER_TEMP/out/kit-wall.md"
+          "$py" ci/kod/bench-table.py > "$RUNNER_TEMP/out/kit-wall.md"
       - name: B9–B11 1 GB viewer
         if: ${{ !cancelled() }}
-        run: scripts/bigfile-1g.sh "$RUNNER_TEMP/out/bigfile"
+        run: ci/kod/bigfile-1g.sh "$RUNNER_TEMP/out/bigfile"
       - name: B4a, B5, B12, B20–B23 core share; kod_rope vs Ropey
         if: ${{ !cancelled() }}
         run: |
@@ -152,7 +150,7 @@ jobs:
           path: ${{ runner.temp }}/runs
       - name: median and worst
         run: |
-          python3 -I scripts/s4-median.py "$RUNNER_TEMP/runs" > "$RUNNER_TEMP/s4-measure-median.md"
+          python3 -I ci/kod/s4-median.py "$RUNNER_TEMP/runs" > "$RUNNER_TEMP/s4-measure-median.md"
           cat "$RUNNER_TEMP/s4-measure-median.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
