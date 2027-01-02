@@ -559,3 +559,36 @@ fn launch_starts_faustian_and_gives_up_in_time() {
     assert_eq!(s.code, 3);
     assert!(!s.err.contains("Starting"), "{}", s.err);
 }
+
+/// CLI-1.13: `FAUSTIAN_TOKEN` (or `FAUSTIAN_MCP_TOKEN`) goes in the hello of the CLI's connection,
+/// and nowhere else: the hub then takes the connection as that outside MCP client, with its
+/// grants and nothing more (faustiand's `mcp_clients.rs`,
+/// `a_hub_connection_with_a_client_token_is_that_client_and_nothing_more`). A chat's token
+/// (`FAUSTIAN_CHAT_TOKEN`) wins over both; with none, the hello has no token (the user's
+/// terminal). The token is never on the CLI's output.
+#[test]
+fn faustian_token_goes_in_the_hello_and_nowhere_else() {
+    const TOKEN: &str = "fmcp_made_up_for_this_test_only_0123456789abcdef";
+    const CHAT: &str = "chat_token_made_up_for_this_test_only_0123456789";
+    let token_of = |env: &[(&str, &str)]| {
+        let h = hub(HEADLESS_HUB);
+        let r = run_env(&h, &["chat", "list", "--json"], env);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        for t in [TOKEN, CHAT] {
+            assert!(
+                !r.out.contains(t) && !r.err.contains(t),
+                "a token on the output"
+            );
+        }
+        let hellos = h.hub.hellos();
+        assert!(!hellos.is_empty());
+        hellos[0].get("token").cloned().unwrap_or(Value::Null)
+    };
+    assert_eq!(token_of(&[("FAUSTIAN_TOKEN", TOKEN)]), json!(TOKEN));
+    assert_eq!(token_of(&[("FAUSTIAN_MCP_TOKEN", TOKEN)]), json!(TOKEN));
+    assert_eq!(
+        token_of(&[("FAUSTIAN_TOKEN", TOKEN), ("FAUSTIAN_CHAT_TOKEN", CHAT)]),
+        json!(CHAT)
+    );
+    assert_eq!(token_of(&[]), Value::Null);
+}

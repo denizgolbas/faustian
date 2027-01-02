@@ -7414,7 +7414,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         r.event("chat_ready", after)?;
         drawn(
             &r,
-            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_items,update_items,get_limits,set_limit]",
+            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_items,update_items,get_limits,set_limit,list_machines,list_jobs,job_history,get_run,open_browser_page,list_browser_pages,navigate_page,read_page,screenshot_page,click_element,type_in_page,close_browser_page]",
         )
         .map_err(|e| format!("the agent started without its team: {e}"))?;
         Ok(())

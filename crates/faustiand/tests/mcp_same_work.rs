@@ -4,8 +4,9 @@
 //! window's own settings and questions (`agentLink.settings()`, its questions, its notes). So
 //! each of its 60 checks is here as one of:
 //! - a v3 test that checks the same thing (its file and name, both checked to exist);
-//! - "bilerek farklı": v3 does it otherwise on purpose, and how;
-//! - "bekliyor": not in v3 yet, and the work item it waits for.
+//! - "bilerek farklı": v3 does it otherwise on purpose, and how.
+//!
+//! None waits any more: the last ("bekliyor: xfvwz4") came in with plan/18's same-work rows.
 //!
 //! v2's "same work" is v3's too (crates/faustiand/src/reach.rs): the team, a chain of starts, one
 //! folder inside the other (never the home or a disk's root), or items of one work-item project.
@@ -23,8 +24,6 @@ enum Counterpart {
     Test(&'static str, &'static str),
     /// v3 does it otherwise on purpose ("bilerek farklı"): how.
     Different(&'static str),
-    /// Not in v3 yet ("bekliyor"): the work item and what is missing.
-    Waiting(&'static str, &'static str),
 }
 use Counterpart::*;
 
@@ -41,12 +40,16 @@ const CHAIN: &str = "a_chain_of_agents_messages_stops_at_the_most_allowed";
 /// Starts on the starter's work: held past `agents.sameWorkStarts` until the user writes.
 const STARTS: &str = "starts_on_the_starters_work_are_held_past_the_hourly_guard";
 const STARTS_NEAR: &str = "a_team_agent_starts_agents_in_its_folder_and_no_further";
+/// A start into a work with `agents.groupRunning` of its agents at work: refused, from any of
+/// its chats, until one is done.
+const GROUP: &str =
+    "starts_into_a_work_with_as_many_agents_at_work_as_the_registry_lets_are_refused";
 /// Chats bound to items of one project: one work.
 const PROJECT: &str = "chats_on_items_of_one_project_are_on_the_same_work";
 /// A chat in the home: not on the work of every chat under it.
 const HOME: &str = "a_chat_in_the_home_folder_is_not_on_the_work_of_every_chat_under_it";
 /// v2's notes ("held", with a button) have no v3 surface yet (plan/18 §6).
-const NO_NOTE: &str = "v3 refuses the call with its code and v2's words (team_same_work_hourly, team_same_work_starts) and says nothing in the chat or a note; v2's note and its button have no v3 surface yet (plan/18 §6 Bilerek farklı)";
+const NO_NOTE: &str = "v3 refuses the call with its code and v2's words (team_same_work_hourly, team_same_work_starts, team_group_running) and says nothing in the chat or a note; v2's note and its button have no v3 surface yet (plan/18 §6 Bilerek farklı)";
 /// v3 counts a chat's starts, not a work's.
 const PER_CHAT: &str = "v3 counts agents.sameWorkStarts for each starting chat (until the user writes to it), not for the whole work across its chats; children (3 open), the chain (2 deep) and busy still hold (plan/18 §6 Bilerek farklı)";
 const TEAM_START: &str = "crates/faustiand/tests/team_start.rs";
@@ -282,34 +285,18 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         42,
         "${w1.agentLink.GROUP_RUNNING} agents busy in the folder tree: a start into it is held",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.groupRunning` (12 agents busy in one folder tree, then starts are held with one note) is a registry row only; v3 has `accounts.parallelPerAccount` (`team_busy`), per account",
-        ),
+        Test(TEAM_START, GROUP),
     ),
     (
         43,
         "...also for another chat of the same work, with no second note and no question",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.groupRunning` (12 agents busy in one folder tree, then starts are held with one note) is a registry row only; v3 has `accounts.parallelPerAccount` (`team_busy`), per account",
-        ),
+        Test(TEAM_START, GROUP),
     ),
-    (
-        44,
-        "...and the chat says why, once",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.groupRunning` (12 agents busy in one folder tree, then starts are held with one note) is a registry row only; v3 has `accounts.parallelPerAccount` (`team_busy`), per account",
-        ),
-    ),
+    (44, "...and the chat says why, once", Different(NO_NOTE)),
     (
         45,
         "when they finish, starts go again",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.groupRunning` (12 agents busy in one folder tree, then starts are held with one note) is a registry row only; v3 has `accounts.parallelPerAccount` (`team_busy`), per account",
-        ),
+        Test(TEAM_START, GROUP),
     ),
     (
         46,
@@ -412,10 +399,6 @@ fn every_check_of_mcp_same_work_has_its_v3_counterpart_or_a_reason() {
                 );
             }
             Different(why) => assert!(!why.trim().is_empty(), "check {n}: no reason"),
-            Waiting(item, what) => assert!(
-                item.len() == 6 && !what.trim().is_empty(),
-                "check {n}: no work item or nothing said"
-            ),
         }
     }
 }

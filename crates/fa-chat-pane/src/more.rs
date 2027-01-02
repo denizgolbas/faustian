@@ -1,7 +1,8 @@
 //! dvvkc0's more-items question: an agent wants to make or change more work items than it may
 //! (more than 50 in one call, or past 200 made in its chat), and the hub puts a question in its
 //! own chat. It is a permission item (`kind: "permission"`) with `code: "more_items"` and
-//! `args: {what: "call" | "chat", count, most, fromName}`; its `title` is the hub's English
+//! `args: {what: "call" | "chat" | "nested", count, most, fromName}` (`nested`: a team agent's
+//! start past the deepest chain, plan/18 `agents.nestedStart`); its `title` is the hub's English
 //! sentence (v2's), kept only as a fallback. Here the page gets what it shows of it, as
 //! [`crate::reach`]'s card: what the agent wants (the card's head), its two answers ("İzin
 //! Ver", "Reddet") and why a question closed with no answer (the reach card's lines, but
@@ -68,6 +69,17 @@ mod tests {
             Some(
                 "Uşak 1 is about to reach 200 work items created in this chat. Let it create more?"
             )
+        );
+        assert_eq!(
+            ask(Lang::Tr, &args("nested", 3)).as_deref(),
+            Some(
+                "Uşak 1 başka bir ajan tarafından başlatıldı ve kendisi de ajan başlatmak \
+                 istiyor. İzin verilsin mi?"
+            )
+        );
+        assert_eq!(
+            ask(Lang::En, &args("nested", 3)).as_deref(),
+            Some("Uşak 1 was started by another agent and wants to start an agent itself. Allow?")
         );
         // Not known here: the hub's title is said instead.
         assert_eq!(ask(Lang::Tr, &args("else", 60)), None);

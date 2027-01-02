@@ -1133,8 +1133,8 @@ fn reach_asks(lang: Lang, args: &Value) -> Option<String> {
 }
 
 /// A `more_items` card's question in `lang`: the agent (`fromName`) would change `count` items
-/// in one call (`what: "call"`), or reach `count` items made in its chat (`"chat"`). v2's
-/// words. None with no name, count or a `what` not known.
+/// in one call (`what: "call"`), or reach `count` items made in its chat (`"chat"`), or
+/// start an agent past the deepest chain (`"nested"`). v2's words. None with no name, count or a `what` not known.
 fn more_items_asks(lang: Lang, args: &Value) -> Option<String> {
     let name = args["fromName"].as_str().filter(|n| !n.is_empty())?;
     let count = args["count"].as_u64()?;
@@ -1153,6 +1153,14 @@ fn more_items_asks(lang: Lang, args: &Value) -> Option<String> {
         }
         (Lang::En, "chat") => format!(
             "{name} is about to reach {count} work items created in this chat. Let it create more?"
+        ),
+        // A start past the deepest chain of agents starting agents (`agents.nestedStart`).
+        (Lang::Tr, "nested") => format!(
+            "{name} başka bir ajan tarafından başlatıldı ve kendisi de ajan başlatmak istiyor. \
+             İzin verilsin mi?"
+        ),
+        (Lang::En, "nested") => format!(
+            "{name} was started by another agent and wants to start an agent itself. Allow?"
         ),
         _ => return None,
     })

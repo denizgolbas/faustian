@@ -75,9 +75,13 @@ fn v2s_hub_writes_no_hub_json_and_the_cli_says_client() {
     let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(doc["running"], true, "{doc}");
     assert_eq!(doc["windows"][0]["label"], "One", "{doc}");
+    let hellos = hub.hellos();
     assert_eq!(
-        hub.hellos(),
-        [json!({"hello": "client", "name": "faustian-cli"})],
+        hellos
+            .iter()
+            .map(|h| (h["role"].clone(), h["client"]["name"].clone()))
+            .collect::<Vec<_>>(),
+        [(json!("client"), json!("faustian-cli"))],
         "one connection, as a client: v2's hub never takes it for a window"
     );
 }
@@ -133,7 +137,7 @@ fn an_earlier_faustiands_hub_json_does_not_make_the_cli_say_cli() {
         );
         let hellos = hub.hellos();
         assert_eq!(
-            hellos.last().unwrap()["hello"],
+            hellos.last().unwrap()["role"],
             "client",
             "{why}: {hellos:?}"
         );

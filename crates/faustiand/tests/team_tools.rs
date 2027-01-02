@@ -750,6 +750,68 @@ async fn a_team_agent_sets_another_chats_model_and_mode_but_never_one_that_acts_
     stop(c, &root).await;
 }
 
+/// v2's start-options 25 ("set_chat_option: an agent changes its own model"): an agent's own
+/// MCP server, with its chat's token, sets its own chat's model, as it sets another's; its
+/// next turn runs on it. Called between its turns (the stand-in answers no request while its
+/// own tool call runs, a real agent does), by the server its session was given.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_sets_its_own_chats_model_with_its_own_token() {
+    use std::io::{BufRead, BufReader, Write};
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let work = dir.path().join("a");
+    let a = start(&c, &work, "hello a", true).await;
+    // The server its agent was given, as its session gave it (the stand-in wrote it down).
+    let given: Value =
+        serde_json::from_str(&std::fs::read_to_string(work.join("mcp.json")).unwrap()).unwrap();
+    let s = &given[0];
+    let mut cmd = std::process::Command::new(s["command"].as_str().unwrap());
+    cmd.args(
+        s["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str),
+    );
+    for e in s["env"].as_array().unwrap() {
+        cmd.env(e["name"].as_str().unwrap(), e["value"].as_str().unwrap());
+    }
+    let mut server = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = server.stdin.take().unwrap();
+    let mut from = BufReader::new(server.stdout.take().unwrap());
+    let mut ask = |id: u64, method: &str, params: Value| -> Value {
+        let m = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(to, "{m}").unwrap();
+        let mut line = String::new();
+        from.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+    ask(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {}}),
+    );
+    let set = ask(
+        2,
+        "tools/call",
+        json!({"name": "set_chat_option", "arguments": {"chat": a, "model": "opus"}}),
+    );
+    assert_ne!(set["result"]["isError"], true, "{set}");
+    let got = &set["result"]["structuredContent"];
+    assert_eq!(got["chat"], json!(a), "{got}");
+    assert_eq!(current(&got["options"], "model"), "opus", "{got}");
+    drop(to);
+    server.wait().unwrap();
+    let echo = said(&c, &a, "options?").await;
+    assert!(echo.ends_with(" [mode=default model=opus]"), "{echo}");
+    stop(c, &root).await;
+}
+
 /// `start_agent` gives no mode, and a chat it starts whose agent opens in a mode that acts
 /// without asking is set back to one that asks, as every chat the hub starts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

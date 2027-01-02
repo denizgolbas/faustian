@@ -12,6 +12,9 @@
 //! | `mcp.sameWorkFree` | 1 (on) | 0 (off)–1 | choice | K |
 //! | `agents.sameWorkHourly` | 200 | 10–2000 | messages/h | K |
 //! | `agents.sameWorkStarts` | 20 | 0–100 | agents | K |
+//! | `agents.waitingReplies` | 4 | 1–20 | messages | K |
+//! | `agents.nestedStart` | 0 (ask) | 0 (ask)–1 (no) | choice | G |
+//! | `agents.groupRunning` | 12 | 1–64 | agents | K |
 //!
 //! `accounts.quotaWarn`: the shares of a usage window (what an agent said of it) at which the
 //! account is warned, once each in a window's period (`Hub::quota_heard`).
@@ -211,9 +214,39 @@ pub const SAME_WORK_STARTS: Spec = Spec {
     unit: "agents",
 };
 
+/// The most of a chat's messages waiting for their answers (v2's `WAITING`): past it
+/// `send_message` is refused until one is answered.
+pub const WAITING_REPLIES: Spec = Spec {
+    key: "agents.waitingReplies",
+    default: Some(4),
+    min: 1,
+    max: 20,
+    unit: "messages",
+};
+
+/// Whether an agent's start past the deepest chain asks the user (0, v2's question "mcpMoreNested")
+/// or is refused (1).
+pub const NESTED_START: Spec = Spec {
+    key: "agents.nestedStart",
+    default: Some(0),
+    min: 0,
+    max: 1,
+    unit: "choice",
+};
+
+/// The most agents at work at once (starting, in a turn, or asking) on the work an agent's start
+/// goes into (v2's `GROUP_RUNNING`): past it the start is refused.
+pub const GROUP_RUNNING: Spec = Spec {
+    key: "agents.groupRunning",
+    default: Some(12),
+    min: 1,
+    max: 64,
+    unit: "agents",
+};
+
 /// The one-value rows the hub applies (each checked against its registry row in the tests).
 #[cfg(test)]
-const ALL: [Spec; 15] = [
+const ALL: [Spec; 18] = [
     PARALLEL_PER_ACCOUNT,
     USAGE_INTERVAL,
     SLEEP_AFTER,
@@ -229,6 +262,9 @@ const ALL: [Spec; 15] = [
     SAME_WORK_FREE,
     SAME_WORK_HOURLY,
     SAME_WORK_STARTS,
+    WAITING_REPLIES,
+    NESTED_START,
+    GROUP_RUNNING,
 ];
 
 /// What the hub needs from the limit registry: the current value of a key, or `None` when the
@@ -455,6 +491,38 @@ pub fn same_work(src: &dyn LimitSource) -> SameWork {
         free: of(SAME_WORK_FREE) == 1,
         hourly: of(SAME_WORK_HOURLY) as usize,
         starts: of(SAME_WORK_STARTS) as usize,
+    }
+}
+
+/// The team's other caps as `src` has them now ([`WAITING_REPLIES`], [`NESTED_START`],
+/// [`GROUP_RUNNING`]), read at each call as [`same_work`].
+pub fn team(src: &dyn LimitSource) -> Team {
+    let of = |s: Spec| match read(src, s) {
+        Ok(Some(v)) => v,
+        _ => s.default.unwrap_or(0),
+    };
+    Team {
+        waiting: of(WAITING_REPLIES) as usize,
+        nested_ask: of(NESTED_START) == 0,
+        group_running: of(GROUP_RUNNING) as usize,
+    }
+}
+
+/// What [`team`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Team {
+    pub waiting: usize,
+    pub nested_ask: bool,
+    pub group_running: usize,
+}
+
+impl Default for Team {
+    fn default() -> Self {
+        Team {
+            waiting: 4,
+            nested_ask: true,
+            group_running: 12,
+        }
     }
 }
 

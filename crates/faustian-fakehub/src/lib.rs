@@ -215,19 +215,23 @@ impl FakeHub {
 
     /// The calls it received, in order: `{"op", "args"}`.
     pub fn calls(&self) -> Vec<Value> {
-        self.logged("op")
-    }
-
-    /// The hellos it received, in order: `{"hello": role, "name": client name}`.
-    pub fn hellos(&self) -> Vec<Value> {
-        self.logged("hello")
-    }
-
-    fn logged(&self, key: &str) -> Vec<Value> {
-        let log = self.log.lock().expect("log");
-        log.iter()
-            .filter(|e| e.get(key).is_some())
+        self.log
+            .lock()
+            .expect("log")
+            .iter()
+            .filter(|e| e.get("op").is_some())
             .cloned()
+            .collect()
+    }
+
+    /// The hellos its clients opened with, in order: each as the client sent it (its `token`
+    /// among them, when it gave one).
+    pub fn hellos(&self) -> Vec<Value> {
+        self.log
+            .lock()
+            .expect("log")
+            .iter()
+            .filter_map(|e| e.get("hello").cloned())
             .collect()
     }
 }
@@ -370,13 +374,12 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
                 },
             };
             let reply = if !welcomed {
-                let Msg::Hello(h) = msg else { return };
+                let Msg::Hello(hello) = msg else { return };
                 welcomed = true;
-                let role = serde_json::to_value(h.role).unwrap_or(Value::Null);
-                let name = h.client.as_ref().map(|c| c.name.clone());
-                log.lock()
-                    .expect("log")
-                    .push(json!({"hello": role, "name": name}));
+                let role = serde_json::to_value(hello.role).unwrap_or(Value::Null);
+                log.lock().expect("log").push(json!({
+                    "hello": serde_json::to_value(&hello).unwrap_or(Value::Null)
+                }));
                 if script.v2 && f != Framing::Ndjson {
                     // v2's hub reads lines only.
                     return;

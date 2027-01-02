@@ -264,6 +264,21 @@ fn the_op_table_is_complete() {
             o.description
         );
     }
+    // The outside MCP clients are the user's terminal's too (plan/19 §3c, g19yb1): listed with
+    // no card, nothing of a token in it; changed on an owner card, an agent refused.
+    let list = op("mcpClients.list").unwrap().description;
+    assert!(
+        list.contains("the user's terminal") && list.contains("nor anything made of the token"),
+        "{list}"
+    );
+    for name in ["mcpClients.add", "mcpClients.update", "mcpClients.remove"] {
+        let d = op(name).unwrap().description;
+        assert!(
+            d.contains("the user's terminal asks the owner on an owner card")
+                && d.contains("agent_tree"),
+            "{name}: {d}"
+        );
+    }
     // Every op granted `ui` alone is the proven window's too (plan/19 §3; 3d: the terminals and
     // the editor's claims among them), and says so; crates/faustiand/tests/proven_window.rs
     // calls each.
@@ -912,6 +927,23 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         &serde_json::json!({"nickname": "Chat 5", "state": "idle", "team": true,
             "startedBy": {"chat": "hub:4", "name": "Helper"}}),
         "a meta started by an agent",
+    );
+    // One an MCP client outside Faustian started has its name and no chat (CLI-1.13).
+    same::<ChatSummary>(
+        &serde_json::json!({"key": "hub:6", "nickname": "Chat 6", "state": "idle",
+            "startedBy": {"name": "Desk (MCP)"}}),
+        "a row started by an outside client",
+    );
+    assert_ne!(
+        check_data(
+            "chats.list",
+            Some(
+                &serde_json::json!([{"key": "hub:6", "nickname": "Chat 6", "state": "idle",
+                "startedBy": {"chat": "hub:4"}}])
+            )
+        ),
+        "",
+        "a startedBy names who started it"
     );
     // The user turns a chat's team on or off, and stops a team.
     assert_eq!(

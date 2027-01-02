@@ -104,6 +104,7 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - Dış MCP istemcilerinin `team.permission` yolu değişmedi: o yol kendi belirteci ve izniyle çalışır.
 - **3c (#1204):**
   - `reach.set`, `reach.unlink`, `mcpClients.list/add/update/remove`, `accounts.signIn`, `project.commit`. `cli` de reddedilir.
+  - Sonra (g19yb1, CLI-1.13): `mcpClients.list` salt okuma olduğu için `cli` rolüne kartsız açıldı: kullanıcının terminali (süreci kullanıcının ya da `agents.treeCheck` kapalı). Cevapta yalnız gizli olmayan alanlar var: kimlik, ad, yetkiler, oluşturulma, son kullanım, açık bağlantı sayısı. Jeton, jetonun özeti ya da jetondan türeyen hiçbir şey yok; hub jetonu zaten tutmaz, özeti de vermez. Nedeni: listeyi görmek hiçbir şeyi değiştirmez ve kimseye erişim vermez. `add`, `update` ve `remove` erişim verir ya da alır; bu yüzden kanıtlı pencerede ya da terminalin açtığı sahip kartında kalır (aşağıda "Sahip kartı"). Ajanın süreci listeyi de alamaz (`proven_window_only`).
   - `limits.set`, `limits.reset` ve `limits.undo`, koruyucu (K) ya da güvenlik (G) satırını gevşettiğinde; örneğin `agents.nestedStart`'ı "no"dan "ask"e almak, `cli.unattendedAutoApprove`'u açmak. Nötr bir satır ve daha sıkı bir değer, işi yapabilen herkese hemen açık kalır. Terminalden gelen gevşetme için sahibe sorulacak kart sonraki PR'dır; o gelene kadar terminal reddedilir.
   - Eski kodlar (`reach_ui_only`, `mcp_clients_ui_only`, `project_commit_ui_only`, `accounts.signIn`'in kodsuz reddi) `proven_window_only` oldu. Ajanın `project_commit_user_only` reddi değişmedi.
 - **Madde kararları (vcr45a):**
@@ -129,9 +130,10 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
 
 ### Sahip kartı (98k3ly)
 
-Yalnız sahibin izin verdiği bir işi kanıtlı pencere dışından isteyen, işi hemen yaptıramaz; sahibe kanıtlı pencerede bir kart açılır (`hub/owner.rs`). Kart hub düzeyindedir, bir sohbete bağlı değildir. Bugün MCP sunucularının değişiklikleri kullanır; §3c'deki terminalden gevşetme ve z0a793'teki CLI'dan madde kararları da aynı kartı kullanacak.
+Yalnız sahibin izin verdiği bir işi kanıtlı pencere dışından isteyen, işi hemen yaptıramaz; sahibe kanıtlı pencerede bir kart açılır (`hub/owner.rs`). Kart hub düzeyindedir, bir sohbete bağlı değildir. Bugün MCP sunucularının ve dış MCP istemcilerinin değişiklikleri kullanır; §3c'deki terminalden gevşetme ve z0a793'teki CLI'dan madde kararları da aynı kartı kullanacak.
 
 - **Kartlı işler:** `mcpServers.add`, `mcpServers.edit`, `mcpServers.set`, `mcpServers.remove`, `chat.mcpSet`. İzinleri `mcpServers`'tır (ajanlara hiç verilmez). Kanıtlı pencere bunları eskisi gibi hemen yapar.
+- **Dış MCP istemcileri (g19yb1):** `mcpClients.add`, `mcpClients.update`, `mcpClients.remove` da kartlıdır; izinleri `ui` kalır, dış istemci bunları hiç isteyemez, yalnız kullanıcının terminali kart açar. Kart adı ve yetkileri yazar (`update`'te sonraki yetkiler, `remove`'da kimlik ve ad); jeton yazmaz. Jeton onaydan sonra üretilir ve yalnız isteyen bağlantının cevabında bir kez gider: hub.log'a, start.err'e, olay yayınına yazılmaz. Ret ya da süre dolunca hiçbir şey yazılmaz; ret `refused` olduğundan CLI'da çıkış kodu 5'tir. Kart "terminal" der: ajanın terminali buraya hiç gelmez (`agent_tree`, kart açılmaz), bu yüzden karttaki terminal her zaman kullanıcının kendi sürecidir.
 - **Kim kart açar:**
   - Kullanıcının terminali: hub soketinde `cli` rolü, süreci kullanıcının ve `agents.treeCheck` açık.
   - `mcpServers` izni olan dış MCP istemcisi. İzin varsayılan kapalıdır. Açmak `mcpClients.update` ile olur, o da yalnız kanıtlı pencerenin işidir. İzinli istemci yine kart alır.

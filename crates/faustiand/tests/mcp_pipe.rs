@@ -254,10 +254,7 @@ async fn a_call_whose_connection_ends_under_it_is_never_sent_again() {
     assert_eq!(answers.len(), 2, "{answers:?}");
     let answer = &answers[1].0;
     assert_eq!(answer["result"]["isError"], true, "{answer}");
-    assert!(
-        text(answer).starts_with("Faustian's hub is not reachable"),
-        "{answer}"
-    );
+    assert!(text(answer) == faustiand::mcp::NOT_RUNNING, "{answer}");
     let calls: Vec<String> = seen
         .lock()
         .unwrap()
@@ -359,16 +356,77 @@ async fn no_hub_at_all_is_said_at_once_as_not_running() {
     .await
     .unwrap();
     let (answer, at) = &agent[1];
-    assert!(
-        text(answer).starts_with("Faustian's hub is not reachable"),
-        "{answer}"
-    );
+    assert!(text(answer) == faustiand::mcp::NOT_RUNNING, "{answer}");
     assert!(*at < wait, "the agent's call waited: {at:?}");
     let (answer, at) = &outside[1];
-    assert_eq!(
-        text(answer),
-        faustiand::mcp::OUTSIDE_NOT_RUNNING,
-        "{answer}"
-    );
+    assert_eq!(text(answer), faustiand::mcp::NOT_RUNNING, "{answer}");
     assert!(*at < wait, "the outside client's call waited: {at:?}");
+}
+
+/// v2's mcp-server.test.js with Faustian closed (g19yb1): an agent is shown its tools without
+/// the hub, v2's (`AGENT_TOOLS`) among them, and every one of v2's answers "Faustian is not
+/// running", those whose ops are not in v3 yet too. "Bilerek farklı": the list also has v3's own
+/// tools (set_chat_flag, create_items, update_items, get_limits, set_limit), so it is not v2's
+/// list exactly, as v2's check wants it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_faustian_closed_an_agent_lists_v2s_tools_and_each_says_it_is_not_running() {
+    const AGENT_TOOLS: [&str; 13] = [
+        "get_run",
+        "job_history",
+        "list_accounts",
+        "list_chats",
+        "list_jobs",
+        "list_machines",
+        "list_projects",
+        "read_chat",
+        "send_message",
+        "set_chat_option",
+        "start_agent",
+        "stop",
+        "wait_reply",
+    ];
+    const V3_OWN: [&str; 5] = [
+        "create_items",
+        "get_limits",
+        "set_chat_flag",
+        "set_limit",
+        "update_items",
+    ];
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path().join("remote")).unwrap();
+    let address = faustiand::team::address(root.path(), &root.address());
+    let mut lines = vec![("tools/list", json!({}))];
+    lines.extend(
+        AGENT_TOOLS
+            .iter()
+            .map(|t| ("tools/call", json!({"name": t, "arguments": {}}))),
+    );
+    let answers = tokio::task::spawn_blocking({
+        let env = vec![
+            ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
+            (
+                "FAUSTIAN_TEAM_ADDRESS",
+                faustiand::team::address_text(&address),
+            ),
+        ];
+        move || run(&[], &env, &lines)
+    })
+    .await
+    .unwrap();
+    let mut names: Vec<&str> = answers[1].0["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    names.sort_unstable();
+    let mut wanted: Vec<&str> = AGENT_TOOLS.iter().chain(V3_OWN.iter()).copied().collect();
+    wanted.sort_unstable();
+    assert_eq!(names, wanted);
+    for (tool, (answer, _)) in AGENT_TOOLS.iter().zip(&answers[2..]) {
+        assert_eq!(answer["result"]["isError"], true, "{tool}: {answer}");
+        assert_eq!(text(answer), faustiand::mcp::NOT_RUNNING, "{tool}");
+    }
+    assert_eq!(answers.len(), 2 + AGENT_TOOLS.len());
 }

@@ -1,5 +1,5 @@
 {
-  "source": "oracle run 53322419158 (#1335 ec497f4b), Linux",
+  "source": "oracle run 53326480724 (#1338 3b6410dd), Linux; the CLI lane's cli.test.js from oracle run 53322419158 (#1335 ec497f4b), Linux",
   "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
   "platform": "linux-x86_64",
   "files": {
@@ -25,8 +25,8 @@
     },
     "jobs-hub.test.js": {
       "green": false,
-      "failed": 0,
-      "not_run": 73
+      "failed": 1,
+      "not_run": 72
     },
     "jobs-schedule.test.js": {
       "green": false,
@@ -35,8 +35,8 @@
     },
     "link-hub.test.js": {
       "green": false,
-      "failed": 2,
-      "not_run": 40
+      "failed": 1,
+      "not_run": 41
     },
     "link-terminal.test.js": {
       "green": false,
@@ -75,7 +75,7 @@
     },
     "mcp-server.test.js": {
       "green": false,
-      "failed": 7,
+      "failed": 6,
       "not_run": 23
     },
     "pair-method.test.js": {

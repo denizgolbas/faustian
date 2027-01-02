@@ -3,7 +3,7 @@
 use faustian_fakehub::{FakeHub, Script, temp_address};
 use faustian_link::{ConnectOpts, Link, LinkError, Target};
 use faustian_proto::{ErrorCode, Framing};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const SCRIPT: &str = r#"
 // A comment, then the frames.
@@ -84,6 +84,36 @@ fn it_replays_results_errors_and_byes() {
         .collect();
     assert_eq!(ops.iter().filter(|o| *o == "hub.status").count(), 2);
     assert_eq!(hub.calls()[1]["args"], json!({"chat": "w1:c1", "last": 3}));
+    // Each client's hello, as it sent it: in the log beside the calls, but not one of them.
+    let hellos = hub.hellos();
+    assert_eq!(hellos.len(), 2, "{hellos:?}");
+    for h in &hellos {
+        assert_eq!(h["client"]["name"], "fakehub-test", "{h}");
+        assert!(h.get("token").is_none_or(Value::is_null), "{h}");
+    }
+    assert!(hub.calls().iter().all(|c| c.get("hello").is_none()));
+}
+
+/// A client's token is in its hello as it gave it (`hellos`), for a test that asks what a
+/// client said of itself (`FAUSTIAN_TOKEN`, CLI-1.13).
+#[test]
+fn it_keeps_each_hello_with_its_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = FakeHub::start(Script::parse(SCRIPT).unwrap(), temp_address(dir.path())).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let mut o = opts(&hub, Framing::Ndjson);
+        o.token = Some("fmcp_given".into());
+        let link = Link::connect(o).await.unwrap();
+        link.call_raw("hub.status", json!({}), None).await.unwrap();
+    });
+    let hellos = hub.hellos();
+    assert_eq!(hellos.len(), 1, "{hellos:?}");
+    assert_eq!(hellos[0]["token"], "fmcp_given");
+    assert_eq!(hub.calls().len(), 1);
 }
 
 #[test]
@@ -128,11 +158,16 @@ fn as_v2_only_a_client_is_a_client() {
             "{e:?}"
         );
     });
+    let said: Vec<(Value, Value)> = hub
+        .hellos()
+        .iter()
+        .map(|h| (h["role"].clone(), h["client"]["name"].clone()))
+        .collect();
     assert_eq!(
-        hub.hellos(),
+        said,
         [
-            json!({"hello": "client", "name": "fakehub-test"}),
-            json!({"hello": "cli", "name": "fakehub-test"})
+            (json!("client"), json!("fakehub-test")),
+            (json!("cli"), json!("fakehub-test"))
         ]
     );
     assert_eq!(hub.calls().len(), 1, "a window's messages are not calls");

@@ -333,15 +333,17 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         46,
         "an agent started by an agent asks the user before it starts one; no answer refuses",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.nestedStart` is \"ask\" by default; today a chain deeper than 2 is refused, `team_depth`, and nobody is asked",
+        Different(
+            "v3 lets a chain of starts go 2 deep with no question; past it, plan/18's agents.nestedStart \"ask\" (the default) asks the user in the starting chat, once for the chat, and Deny or no answer refuses team_depth (team_start an_agent_past_the_deepest_chain_is_let_on_by_the_users_card)",
         ),
     ),
     (
         47,
         "...and Allow lets it",
-        Waiting("xfvwz4", "the same: no question, so no Allow"),
+        Test(
+            TEAM_START,
+            "an_agent_past_the_deepest_chain_is_let_on_by_the_users_card",
+        ),
     ),
     (
         48,
@@ -473,9 +475,9 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         65,
         "the client reads the open question",
-        Waiting(
-            "xfvwz4",
-            "`read_chat` never gives a permission question (`team.read`), so an outside client with the permissions grant cannot learn the item `answer_permission` takes",
+        Test(
+            MCP_CLIENTS,
+            "an_outside_client_answers_a_permission_question_as_its_grants_allow",
         ),
     ),
     (
@@ -566,9 +568,9 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         77,
         "a message a chat could not take after all (a failed wake): the caller is told why, not left waiting",
-        Waiting(
-            "xfvwz4",
-            "no v3 test says what a waiting `send_message` hears when the chat's agent cannot be started again for it",
+        Test(
+            TEAM_MESSAGES,
+            "a_waiting_message_to_a_chat_that_cannot_start_is_answered_at_once",
         ),
     ),
     (

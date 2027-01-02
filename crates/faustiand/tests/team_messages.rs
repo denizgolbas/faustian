@@ -571,3 +571,92 @@ async fn a_message_not_answered_in_its_time_is_waiting_and_wait_reply_brings_the
     );
     stop(c, &root).await;
 }
+
+/// A chat's messages waiting for their answers are at most plan/18's `agents.waitingReplies`
+/// (v2's `WAITING`, 4): the next is refused `team_pending`, and a value the user sets applies
+/// at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn messages_waiting_for_their_answers_are_at_most_the_registrys() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(window::proven(opts(&root, None)))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+
+    // b's turn never ends: every message to it waits (the cue written as a JSON escape, so
+    // that a's own prompt does not hang a).
+    let many = format!(r#"team-repeat 5 send_message {{"chat":"{b}","text":"hang\u002dturn"}}"#);
+    let r = said(&c, &a, &many).await;
+    assert_eq!(r.matches("[team send_message: ").count(), 4, "{r}");
+    assert!(
+        r.contains("[team send_message refused: team_pending: 4 of your messages"),
+        "{r}"
+    );
+
+    // Tighter, as the user sets it: none more goes.
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.waitingReplies", "value": 2}),
+    )
+    .await
+    .unwrap();
+    let r = said(&c, &a, &send(json!({"chat": b, "text": "one more"}))).await;
+    assert!(
+        r.contains("[team send_message refused: team_pending: 2 of your messages"),
+        "{r}"
+    );
+    stop(c, &root).await;
+}
+
+/// A message that waits for its answer (`wait`) to a chat whose agent cannot be started again
+/// is answered at once, `status: "not_started"` with the start's notice code, not left to wait
+/// its time out (v2 refused it: "closed or could not start"); the message stays in that chat.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_message_to_a_chat_that_cannot_start_is_answered_at_once() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(window::proven(opts(&root, None)))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    // Its agent never opens a session: the chat fails, and fails again when woken.
+    let gone = dir.path().join("no-session-b");
+    std::fs::create_dir_all(&gone).unwrap();
+    let b = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": gone.to_string_lossy(), "team": true}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    page_until(&c, &b, |p| p["meta"]["state"] == "failed").await;
+
+    let asked = std::time::Instant::now();
+    let r = said(
+        &c,
+        &a,
+        &send(json!({"chat": b, "text": "are you there", "wait": true, "timeoutSeconds": 15})),
+    )
+    .await;
+    assert!(r.contains("\"status\":\"not_started\""), "{r}");
+    assert!(r.contains("\"why\":\""), "{r}");
+    assert!(
+        asked.elapsed() < Duration::from_secs(12),
+        "answered before its wait ran out: {:?}",
+        asked.elapsed()
+    );
+    let page = page_until(&c, &b, |p| p["meta"]["state"] == "failed").await;
+    assert_eq!(
+        page["meta"]["queued"].as_array().map(Vec::len),
+        Some(1),
+        "{page}"
+    );
+    stop(c, &root).await;
+}
