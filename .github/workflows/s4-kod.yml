@@ -1,12 +1,27 @@
 name: s4-kod
 
-# ED-S4-01: the S4 editor-core spike workspace (spikes/s4) must build on macOS, Windows and Linux,
-# pass cargo-deny's licence allow-list, keep gpui out of every core crate, and keep the vendored
-# gpui_sum_tree identical to crates.io.
+# ED-S4-01: the editor core (crates/kod_*, in the root workspace since bbvswr; it began as the S4
+# spike's own workspace, spikes/s4) must build on Windows and Linux, pass cargo-deny's licence
+# allow-list, keep gpui out of every core crate, and keep the vendored gpui_sum_tree identical to
+# crates.io. Builds, tests and clippy name the core's packages ($KOD), not the whole workspace.
 on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
-    paths: ["spikes/s4/**", ".gitattributes", ".github/workflows/s4-kod.yml"]
+    paths:
+      # The root manifest, lock file, deny.toml and toolchain are the workspace-wide checks' (ci-pr-fast,
+      # ci-pr-full: fmt, clippy, tests and cargo-deny of every crate, these included).
+      - "crates/kod_bench/**"
+      - "crates/kod_bigfile/**"
+      - "crates/kod_diff/**"
+      - "crates/kod_review/**"
+      - "crates/kod_rope/**"
+      - "crates/kod_select/**"
+      - "crates/kod_sum_tree/**"
+      - "crates/kod_syntax/**"
+      - "crates/kod_text/**"
+      - "ci/kod/**"
+      - ".gitattributes"
+      - ".github/workflows/s4-kod.yml"
   workflow_dispatch:
 
 # One group per pull request and one for v3. A newer push to a pull request replaces its run
@@ -22,11 +37,13 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # The editor core's packages, the vendored gpui_sum_tree with them (as `--workspace` had them in
+  # spikes/s4).
+  KOD: -p kod_bench -p kod_bigfile -p kod_diff -p kod_review -p kod_rope -p kod_select -p kod_sum_tree -p kod_syntax -p kod_text -p gpui_sum_tree
 
 defaults:
   run:
     shell: bash
-    working-directory: spikes/s4
 
 jobs:
   build:
@@ -46,13 +63,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: build
-        run: cargo build --locked --workspace --all-targets
+        run: cargo build --locked $KOD --all-targets
       - name: test
-        run: cargo test --locked --workspace
+        run: cargo test --locked $KOD
       - name: no gpui in core crates
-        run: scripts/check-no-gpui.sh
+        run: ci/kod/check-no-gpui.sh
 
   lint:
     name: fmt, clippy, cargo-deny, vendor
@@ -65,13 +81,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: fmt
         run: cargo fmt --all --check
       - name: clippy
-        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked $KOD --all-targets --all-features -- -D warnings
       - name: vendored gpui_sum_tree is unchanged
-        run: scripts/verify-vendor.sh
+        run: ci/kod/verify-vendor.sh
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-deny
@@ -97,7 +112,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
       - name: bench (1, 10, 100 MB)
         run: cargo bench --locked -p kod_rope --bench conversions | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -125,7 +139,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
           key: chunk-${{ matrix.chunk }}
       - name: kod_rope tests at this CHUNK_MAX (default and experiment features)
         run: |
@@ -133,7 +146,7 @@ jobs:
           cargo test --locked -p kod_rope --features boxed-chunks,no-wide-bits
       - name: open bench (1 and 100 MB, four layouts)
         run: |
-          scripts/rope-open-sweep.sh "$RUNNER_TEMP/rope-open" "${{ matrix.chunk }}" "inline boxed inline-nowide boxed-nowide"
+          ci/kod/rope-open-sweep.sh "$RUNNER_TEMP/rope-open" "${{ matrix.chunk }}" "inline boxed inline-nowide boxed-nowide"
           cat "$RUNNER_TEMP"/rope-open/*.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

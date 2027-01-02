@@ -15,15 +15,22 @@ on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
-      - "spikes/s4/crates/**"
-      - "spikes/s4/Cargo.lock"
-      - "spikes/s4/Cargo.toml"
-      - "spikes/s4/rust-toolchain.toml"
-      - "spikes/s4/scripts/instr-kit.sh"
-      - "spikes/s4/scripts/instr-compare.py"
-      - "spikes/s4/scripts/instr-compare-selftest.py"
-      - "spikes/s4/scripts/bench-table.py"
-      - "spikes/s4/scripts/search-2g.sh"
+      # The editor core's crates (in the root workspace since bbvswr); the root manifest, lock file
+      # and toolchain are the workspace-wide checks'.
+      - "crates/kod_bench/**"
+      - "crates/kod_bigfile/**"
+      - "crates/kod_diff/**"
+      - "crates/kod_review/**"
+      - "crates/kod_rope/**"
+      - "crates/kod_select/**"
+      - "crates/kod_sum_tree/**"
+      - "crates/kod_syntax/**"
+      - "crates/kod_text/**"
+      - "ci/kod/instr-kit.sh"
+      - "ci/kod/instr-compare.py"
+      - "ci/kod/instr-compare-selftest.py"
+      - "ci/kod/bench-table.py"
+      - "ci/kod/search-2g.sh"
       - ".github/workflows/s4-bench.yml"
   workflow_dispatch:
 
@@ -44,7 +51,6 @@ env:
 defaults:
   run:
     shell: bash
-    working-directory: spikes/s4
 
 jobs:
   instructions:
@@ -64,7 +70,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
           key: instr
       - name: valgrind
         run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version
@@ -81,7 +86,7 @@ jobs:
             ldd --version | head -1
           } | tee "$RUNNER_TEMP/kit/machine-instr-${{ matrix.run }}.txt"
       - name: instructions per unit
-        run: scripts/instr-kit.sh "$RUNNER_TEMP/kit/instr-run${{ matrix.run }}.tsv"
+        run: ci/kod/instr-kit.sh "$RUNNER_TEMP/kit/instr-run${{ matrix.run }}.tsv"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -106,7 +111,7 @@ jobs:
       - name: the comparison script goes red when it should (self-test)
         run: |
           mkdir -p "$RUNNER_TEMP/kit"
-          python3 scripts/instr-compare-selftest.py crates/kod_bench/instr-baseline.tsv \
+          python3 ci/kod/instr-compare-selftest.py crates/kod_bench/instr-baseline.tsv \
             | tee "$RUNNER_TEMP/kit/instr-compare-selftest.md"
           { echo "### comparison self-test"; echo; cat "$RUNNER_TEMP/kit/instr-compare-selftest.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
       - name: toolchain of the runs vs the baseline's stamp
@@ -124,7 +129,7 @@ jobs:
       - name: compare the three runs and the baseline (the gate)
         run: |
           set +e
-          python3 scripts/instr-compare.py "$RUNNER_TEMP"/kit/instr-run{1,2,3}.tsv \
+          python3 ci/kod/instr-compare.py "$RUNNER_TEMP"/kit/instr-run{1,2,3}.tsv \
             --baseline crates/kod_bench/instr-baseline.tsv | tee "$RUNNER_TEMP/kit/instr-compare.md"
           rc=${PIPESTATUS[0]}
           set -e
@@ -156,7 +161,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
           key: wall
       - name: machine
         run: |
@@ -178,7 +182,7 @@ jobs:
           {
             echo "### criterion, ${{ matrix.os }}"
             echo
-            "$py" scripts/bench-table.py
+            "$py" ci/kod/bench-table.py
           } | tee "$RUNNER_TEMP/kit/wall-${{ matrix.os }}.md"
           cat "$RUNNER_TEMP/kit/wall-${{ matrix.os }}.md" >> "$GITHUB_STEP_SUMMARY"
       - name: open 1 MB / 100 MB from disk, time and process memory
@@ -211,7 +215,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-          workspaces: spikes/s4
           key: search
       - name: ripgrep
         run: |
@@ -235,7 +238,7 @@ jobs:
       - name: generate 2 GiB, search with both
         run: |
           mode=warm; [ "$RUNNER_OS" = Linux ] && mode=cold
-          scripts/search-2g.sh "$RUNNER_TEMP/mono" 2147483648 "$mode" | tee "$RUNNER_TEMP/kit/search-${{ matrix.os }}.jsonl"
+          ci/kod/search-2g.sh "$RUNNER_TEMP/mono" 2147483648 "$mode" | tee "$RUNNER_TEMP/kit/search-${{ matrix.os }}.jsonl"
           { echo "### 2 GiB tree search, ${{ matrix.os }}"; echo; echo '```'; cat "$RUNNER_TEMP/kit/search-${{ matrix.os }}.jsonl"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
