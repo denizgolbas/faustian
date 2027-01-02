@@ -133,7 +133,7 @@ Rust hub'ın ikilisi gelince (2mwct1) CI'daki `--hub=rust` işi (v3'e push ve PR
   - `FAUSTIAN_CHAT`, `FAUSTIAN_CHAT_TOKEN`, `FAUSTIAN_JOB`, `FAUSTIAN_RUN`, `FAUSTIAN_MCP_TOKEN` test ayarı değil, hub'ın çocuklarına verdiği oturum bağlamıdır; protokolün parçası olarak aynen uygulanır.
 
 **İletim tablosu yalnız küçülür (2mwct1).** `testing/oracle/transit-baseline.json` her hub testi için rust'ta (Linux) kaç kontrolün düştüğünü (`failed`) ve kaçına hiç varılmadığını (`not_run`) tutar. `not_run`, aynı rapordaki node sonucuna göre sayılır: node'un o dosyada geçtiği kontroller, eksi rust'ın geçtikleri ve düşürdükleri. Erken çöken ya da zaman aşımına uğrayan bir dosyanın düşeni azdır ama varılmayanı çoktur; yalnız düşene bakmak açığın çoğunu saklar. Bu yüzden `not_run` yeşil dosyalarda da tutulur: rust'ta yeşil bir dosya node'dan az kontrol koşmuş olabilir. CI'daki `oracle report --baseline=…` şu durumlarda kırmızıdır (çıkış 1):
-- bir sayı büyürse;
+- bir dosyanın açığı büyürse: node'un orada geçip rust'ın geçmediği kontroller, yani düşen ile varılmayanın toplamı. Bir kontrolün düşenden varılmayana ya da tersine geçmesi (zaman aşımının bir kontrol önce ya da sonra gelmesi) açığı değiştirmez, kırmızı yapmaz;
 - yeşil bir dosya yeşillikten çıkarsa;
 - tabanda olmayan bir dosya yeşil değilse;
 - tabanda olup kümede olmayan bir dosya varsa;

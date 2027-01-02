@@ -1,8 +1,11 @@
 //! The transit table only shrinks (2mwct1): a baseline in the repo says, per hub test, how many
 //! checks the Rust hub fails and how many it never reaches on one platform. `oracle report
-//! --baseline=<file>` compares a run with it and is red when any number grows or a file that was
-//! green is green no more. When numbers fall, the report says so; the baseline is then taken again
-//! with `oracle baseline` in the PR that made them fall, so the table can only get smaller.
+//! --baseline=<file>` compares a run with it and is red when a file's gap grows (the checks the
+//! Node hub passes there that the Rust hub does not: failed and never reached together) or a file
+//! that was green is green no more. A check that moves between failed and never reached (a
+//! timeout that comes a check earlier or later) leaves the gap as it was. When a gap falls, the
+//! report says so; the baseline is then taken again with `oracle baseline` in the PR that made it
+//! fall, so the table can only get smaller.
 //!
 //! "Never reached" (`not_run`) is counted against the Node hub on the same platform in the same
 //! report: the checks the Node hub passes in that file, less those the Rust hub passed or failed.
@@ -36,6 +39,13 @@ pub struct Entry {
     pub failed: u32,
     /// Checks the Node hub passed that the Rust hub neither passed nor failed.
     pub not_run: u32,
+}
+
+impl Entry {
+    /// The checks the Node hub passes in the file that the Rust hub does not.
+    pub fn gap(&self) -> u32 {
+        self.failed.saturating_add(self.not_run)
+    }
 }
 
 /// What a run did against the baseline.
@@ -143,15 +153,21 @@ pub fn compare(base: &Baseline, results: &[RunResult], set: &[String]) -> Compar
             c.better.push(format!("{file}: green now"));
             continue;
         }
-        for (what, was, is) in [
-            ("failed", b.failed, n.failed),
-            ("never reached", b.not_run, n.not_run),
-        ] {
-            if is > was {
-                c.worse.push(format!("{file}: {what} {was} → {is}"));
-            } else if is < was {
-                c.better.push(format!("{file}: {what} {was} → {is}"));
-            }
+        let line = || {
+            format!(
+                "{file}: not passed {} → {} (failed {} → {}, never reached {} → {})",
+                b.gap(),
+                n.gap(),
+                b.failed,
+                n.failed,
+                b.not_run,
+                n.not_run
+            )
+        };
+        if n.gap() > b.gap() {
+            c.worse.push(line());
+        } else if n.gap() < b.gap() {
+            c.better.push(line());
         }
     }
     for file in base.files.keys() {
@@ -303,10 +319,26 @@ mod tests {
     fn more_failures_or_fewer_checks_reached_is_worse() {
         // b: 3 passed, 1 failed → 1 passed, 1 failed: two more checks never reached.
         let c = compare(&base(), &[node(), rust((1, 1), Status::Green)], &set());
-        assert_eq!(c.worse, ["b.test.js: never reached 16 → 18"]);
+        assert_eq!(
+            c.worse,
+            ["b.test.js: not passed 17 → 19 (failed 1 → 1, never reached 16 → 18)"]
+        );
         // 3 passed, 1 failed → 2 passed, 2 failed: one more failure, the same reached.
         let c = compare(&base(), &[node(), rust((2, 2), Status::Green)], &set());
-        assert_eq!(c.worse, ["b.test.js: failed 1 → 2"]);
+        assert_eq!(
+            c.worse,
+            ["b.test.js: not passed 17 → 18 (failed 1 → 2, never reached 16 → 16)"]
+        );
+    }
+
+    #[test]
+    fn a_check_moving_between_failed_and_never_reached_is_neither() {
+        // b: 3 passed, 1 failed → 3 passed, 0 failed: the failure is now never reached (a
+        // timeout a check earlier), and the other way round; the gap is 17 each time.
+        for now in [(3, 0), (3, 2)] {
+            let c = compare(&base(), &[node(), rust(now, Status::Green)], &set());
+            assert!(c.worse.is_empty() && c.better.is_empty(), "{now:?} {c:?}");
+        }
     }
 
     #[test]
@@ -322,10 +354,7 @@ mod tests {
         assert!(c.worse.is_empty());
         assert_eq!(
             c.better,
-            [
-                "b.test.js: failed 1 → 0",
-                "b.test.js: never reached 16 → 10"
-            ]
+            ["b.test.js: not passed 17 → 10 (failed 1 → 0, never reached 16 → 10)"]
         );
         assert!(text(&c).contains("take the baseline again"));
     }
@@ -347,8 +376,11 @@ mod tests {
         let mut r = rust((3, 1), Status::Green);
         r.files.retain(|f| f.file != "b.test.js");
         let c = compare(&base(), &[node(), r], &set());
-        assert_eq!(c.worse, ["b.test.js: never reached 16 → 20"]);
-        assert_eq!(c.better, ["b.test.js: failed 1 → 0"]);
+        assert_eq!(
+            c.worse,
+            ["b.test.js: not passed 17 → 20 (failed 1 → 0, never reached 16 → 20)"]
+        );
+        assert!(c.better.is_empty());
     }
 
     #[test]
