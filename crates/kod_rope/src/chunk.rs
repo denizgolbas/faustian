@@ -9,13 +9,12 @@ use crate::summary::{OffsetUtf16, Point, PointUtf16, TextSummary};
 
 /// No chunk holds more bytes than this. A chunk never splits a char.
 ///
-/// 1024 by default (z10zfo; 256 before, see plan/p0/s4-editor-cekirdegi.md §5.2). ED-S4-03
-/// measures other sizes by building with the environment variable `KOD_ROPE_CHUNK_MAX` set (a
-/// multiple of 64, 64..=4096); cargo rebuilds when it changes.
+/// 256 by default. ED-S4-03 measures other sizes by building with the environment variable
+/// `KOD_ROPE_CHUNK_MAX` set (a multiple of 64, 64..=4096); cargo rebuilds when it changes.
 // A wrong `KOD_ROPE_CHUNK_MAX` stops the build (const evaluation), never a running program.
 #[allow(clippy::panic)]
 pub const CHUNK_MAX: usize = match option_env!("KOD_ROPE_CHUNK_MAX") {
-    None => 1024,
+    None => 256,
     Some(text) => match usize::from_str_radix(text, 10) {
         Ok(n) => n,
         Err(_) => panic!("KOD_ROPE_CHUNK_MAX must be a decimal number"),
@@ -51,7 +50,7 @@ impl Bits {
         (self.word(i / 64) >> (i % 64)) & 1 == 1
     }
 
-    #[cfg_attr(not(feature = "wide-bits"), allow(dead_code))]
+    #[cfg_attr(feature = "no-wide-bits", allow(dead_code))]
     fn is_empty(&self) -> bool {
         self.0 == [0; WORDS]
     }
@@ -156,12 +155,11 @@ pub struct ChunkData {
     chars: Bits,
     /// Bit i: byte i is `\n`.
     newlines: Bits,
-    /// Bit i: byte i starts a 4-byte char (two UTF-16 code units). Feature `wide-bits` only.
-    #[cfg(feature = "wide-bits")]
+    /// Bit i: byte i starts a 4-byte char (two UTF-16 code units).
+    #[cfg(not(feature = "no-wide-bits"))]
     wide: Bits,
-    /// Number of 4-byte chars; their positions are found by a scan. The default since z10zfo: it
-    /// saves `CHUNK_MAX / 8` bytes per chunk (ED-S4-03's memory box, plan/p0/s4-editor-cekirdegi.md §5.2).
-    #[cfg(not(feature = "wide-bits"))]
+    /// Number of 4-byte chars; their positions are found by a scan (ED-S4-03 memory experiment).
+    #[cfg(feature = "no-wide-bits")]
     wide: u16,
 }
 
@@ -194,9 +192,9 @@ impl ChunkData {
                 chunk.newlines.set(i);
             }
             if b >= 0xF0 {
-                #[cfg(feature = "wide-bits")]
+                #[cfg(not(feature = "no-wide-bits"))]
                 chunk.wide.set(i);
-                #[cfg(not(feature = "wide-bits"))]
+                #[cfg(feature = "no-wide-bits")]
                 {
                     chunk.wide += 1;
                 }
@@ -243,17 +241,17 @@ impl ChunkData {
 
     /// Whether the chunk holds a 4-byte char.
     fn has_wide(&self) -> bool {
-        #[cfg(feature = "wide-bits")]
+        #[cfg(not(feature = "no-wide-bits"))]
         return !self.wide.is_empty();
-        #[cfg(not(feature = "wide-bits"))]
+        #[cfg(feature = "no-wide-bits")]
         return self.wide != 0;
     }
 
     /// Number of 4-byte chars starting below `i`.
     fn wide_rank(&self, i: usize) -> usize {
-        #[cfg(feature = "wide-bits")]
+        #[cfg(not(feature = "no-wide-bits"))]
         return self.wide.rank(i);
-        #[cfg(not(feature = "wide-bits"))]
+        #[cfg(feature = "no-wide-bits")]
         return if self.wide == 0 {
             0
         } else {
@@ -465,27 +463,5 @@ mod split_tests {
             assert!(pieces.iter().all(|p| !p.is_empty() && p.len() <= max));
             assert_eq!(pieces.concat(), text);
         }
-    }
-}
-
-#[cfg(test)]
-mod layout_tests {
-    use super::{Bits, CHUNK_MAX, ChunkData};
-
-    #[test]
-    fn the_default_is_1024_bytes_without_the_4_byte_char_bitmap() {
-        // z10zfo: 1024 unless a build sets KOD_ROPE_CHUNK_MAX (s4-kod's per-size jobs do).
-        if option_env!("KOD_ROPE_CHUNK_MAX").is_none() {
-            assert_eq!(CHUNK_MAX, 1024);
-        }
-        // The bytes and two bitmaps (chars, newlines) always; the third (4-byte chars) only with
-        // wide-bits. Without it the chunk is at least CHUNK_MAX / 8 bytes smaller.
-        let bitmaps = if cfg!(feature = "wide-bits") { 3 } else { 2 };
-        let floor = CHUNK_MAX + bitmaps * std::mem::size_of::<Bits>();
-        let size = std::mem::size_of::<ChunkData>();
-        assert!(
-            (floor..floor + 16).contains(&size),
-            "ChunkData is {size} B; {bitmaps} bitmaps at CHUNK_MAX {CHUNK_MAX} need {floor} B"
-        );
     }
 }

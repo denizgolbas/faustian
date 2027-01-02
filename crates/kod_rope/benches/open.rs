@@ -1,5 +1,5 @@
 //! ED-S4-03: open time and memory of a rope built from a file, at the `CHUNK_MAX` this binary
-//! was built with (`KOD_ROPE_CHUNK_MAX`, default 1024).
+//! was built with (`KOD_ROPE_CHUNK_MAX`, default 256).
 //!
 //!     cargo bench -p kod_rope --bench open
 //!     KOD_ROPE_CHUNK_MAX=512 cargo bench -p kod_rope --bench open
@@ -250,9 +250,12 @@ fn main() {
     let data = std::mem::size_of::<ChunkData>();
     let summary = std::mem::size_of::<TextSummary>();
     let node = std::mem::size_of::<kod_rope::sum_tree::Node<Chunk>>();
-    let layout = match (cfg!(feature = "boxed-chunks"), !cfg!(feature = "wide-bits")) {
-        (false, false) => "inline (ChunkData in the tree), 4-byte-char bitmap",
-        (true, false) => "boxed (Box<ChunkData> in the tree), 4-byte-char bitmap",
+    let layout = match (
+        cfg!(feature = "boxed-chunks"),
+        cfg!(feature = "no-wide-bits"),
+    ) {
+        (false, false) => "inline (ChunkData in the tree)",
+        (true, false) => "boxed (Box<ChunkData> in the tree)",
         (false, true) => "inline, no 4-byte-char bitmap",
         (true, true) => "boxed, no 4-byte-char bitmap",
     };

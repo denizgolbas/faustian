@@ -18,7 +18,7 @@ use kod_sum_tree::SumTree;
 use crate::chunk::{self, CHUNK_MAX, Chunk};
 use crate::{CancelFlag, Rope};
 
-/// Bytes per block: 4096 full chunks (4 MiB at the default `CHUNK_MAX` 1024). A block's chunks never span two
+/// Bytes per block: 4096 full chunks (1 MiB at `CHUNK_MAX` 256). A block's chunks never span two
 /// blocks, so each block leaves one short chunk and a few part-filled tree nodes behind; tying the
 /// block to the chunk count keeps that loss near 0.5 % at every chunk size (spikes/zw4cd2/RAPOR.md).
 pub const BLOCK: usize = 4096 * CHUNK_MAX;

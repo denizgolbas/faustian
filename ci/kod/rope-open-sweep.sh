@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # ED-S4-03: run the kod_rope `open` bench at every CHUNK_MAX and chunk layout.
 # One build at a time; each result file records the load average before and after its run.
-# Layouts: inline / boxed chunks, with (`-wide`, feature wide-bits) or without the 4-byte-char
-# bitmap. Since z10zfo "inline" has no bitmap; before it, it had one (and "-nowide" had none).
 #
 #   ci/kod/rope-open-sweep.sh <out-dir> [sizes] [layouts]
 #   ci/kod/rope-open-sweep.sh spikes/zw4cd2/sonuclar/yerel-macos "64 128 256 512 1024" "inline boxed"
@@ -23,9 +21,9 @@ for layout in $layouts; do
   case $layout in
     inline) features=--features= ;;
     boxed) features=--features=boxed-chunks ;;
-    inline-wide) features=--features=wide-bits ;;
-    boxed-wide) features=--features=boxed-chunks,wide-bits ;;
-    *) echo "unknown layout $layout (inline, boxed, inline-wide, boxed-wide)" >&2; exit 2 ;;
+    inline-nowide) features=--features=no-wide-bits ;;
+    boxed-nowide) features=--features=boxed-chunks,no-wide-bits ;;
+    *) echo "unknown layout $layout (inline, boxed, inline-nowide, boxed-nowide)" >&2; exit 2 ;;
   esac
   for n in $sizes; do
     file="$out/chunk-$n-$layout.md"

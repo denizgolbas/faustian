@@ -20,10 +20,9 @@ todo = "deny"
 # ED-S4-03 experiment: the tree stores Box<ChunkData> instead of the chunk inline, so inner tree
 # nodes (same enum as leaves) stay small. Off by default.
 boxed-chunks = []
-# The layout before z10zfo: a bitmap of 4-byte chars, so UTF-16 conversions in a chunk that holds
-# one are popcounts, not a scan. Costs CHUNK_MAX / 8 bytes per chunk. Off by default: without it
-# the chunk keeps only their count (plan/p0/s4-editor-cekirdegi.md §5.2).
-wide-bits = []
+# ED-S4-03 experiment: no bitmap of 4-byte chars, only their count; UTF-16 conversions scan the
+# chunk when it holds one. Saves CHUNK_MAX / 8 bytes per chunk. Off by default.
+no-wide-bits = []
 
 [dependencies]
 kod_sum_tree.workspace = true

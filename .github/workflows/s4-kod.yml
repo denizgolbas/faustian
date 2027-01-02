@@ -143,10 +143,10 @@ jobs:
       - name: kod_rope tests at this CHUNK_MAX (default and experiment features)
         run: |
           cargo test --locked -p kod_rope
-          cargo test --locked -p kod_rope --features boxed-chunks,wide-bits
+          cargo test --locked -p kod_rope --features boxed-chunks,no-wide-bits
       - name: open bench (1 and 100 MB, four layouts)
         run: |
-          ci/kod/rope-open-sweep.sh "$RUNNER_TEMP/rope-open" "${{ matrix.chunk }}" "inline boxed inline-wide boxed-wide"
+          ci/kod/rope-open-sweep.sh "$RUNNER_TEMP/rope-open" "${{ matrix.chunk }}" "inline boxed inline-nowide boxed-nowide"
           cat "$RUNNER_TEMP"/rope-open/*.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
