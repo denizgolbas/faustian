@@ -221,6 +221,11 @@
       "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS), and its first checks call v2's own history module; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_jobs.rs"
     },
     {
+      "path": "test/phone-language.test.js",
+      "hub": "rust",
+      "why": "its fake window hands the hub its strings and their tables (role window, strings, languages) and pairs the phone, which v3's hub refuses (bye V3_OWNS); its first checks read v2's own string tables; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_language.rs"
+    },
+    {
       "path": "test/remote-paging.test.js",
       "hub": "rust",
       "why": "its chats are a stub window's, which the hub asks for a chat's end and pages (role window), and v3's hub refuses that role (bye V3_OWNS); its first checks call v2's own pages and cache modules; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/remote_paging.rs"
