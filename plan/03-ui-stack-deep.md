@@ -293,6 +293,8 @@ The first action set (P1). Keys come from the design (`design/README.md` §6, sc
 
 **⌘K conflict.** The design wants ⌘K for the palette; VS Code uses ⌘K as the prefix of about 40 chords (⌘K ⌘S, ⌘K Z, ⌘K ⌘0…). Resolution: ⌘K opens the palette **at once**. While the palette's field is empty, a second keystroke that completes a VS Code ⌘K chord closes the palette and runs that chord. No timeout, no lag for either group. Test: every `cmd+k *` chord in the base map still fires (a unit test over the generated map).
 
+**After ⌘K, a key that completes no chord** ends the wait, and if it has a binding of its own, that binding runs. VS Code drops such a key. Here a page may give a key to its own program before it is told of the wait, so the wait can outlast the person's next keys; a terminal test showed ⌃\` being swallowed (00fyzh, #1321).
+
 **Reserved chords** are the chords the app owns even while an island has focus (§4.6): palette, ⌘N, ⌘I, ⌘1…9, ⌘0, ⌥⌘1–3, ⌘W, ⌘\\, ⌘⇧↵, ⌘., ⌃\`, F6, ⌘Q, ⌘,. The list is generated from bindings whose `when` holds in `islandFocus`.
 
 **Hint mode:** holding ⌘ (Ctrl on Windows/Linux) for 400 ms shows each target's key on native elements. Islands draw their own badges (`key.hints`). Releasing the key hides them all.

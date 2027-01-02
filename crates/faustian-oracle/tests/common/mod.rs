@@ -54,13 +54,20 @@ pub const FAKE_HUB: &str = r#"#!/usr/bin/env node
 // A hub that answers by writing hub.json as faustiand does; FAKE_BUILD picks the build it names.
 // FAKE_V3: its data root is v3's, FAUSTIAN_HOME or else ~/.faustian-preview (faustian-hub-life).
 // The arguments it was started with go in run/argv.json, beside hub.json: whole, by a rename,
-// since a test reads it as soon as it is there.
+// since a test reads it as soon as it is there. Started with `mcp`, it is the MCP server instead.
 const fs = require('fs'); const path = require('path');
 const root = process.env.FAKE_V3 ? process.env.FAUSTIAN_HOME || path.join(process.env.HOME, '.faustian-preview') : path.join(process.env.HOME, '.faustian');
 const run = path.join(root, 'run');
 fs.mkdirSync(run, { recursive: true });
 fs.writeFileSync(path.join(run, 'argv.json.part'), JSON.stringify(process.argv.slice(2)));
 fs.renameSync(path.join(run, 'argv.json.part'), path.join(run, 'argv.json'));
+// Started as the MCP server (`<hub> mcp`): the variables that say who it serves, in mcp.json.
+if (process.argv[2] === 'mcp') {
+  const keys = ['FAUSTIAN_TEAM_TOKEN', 'FAUSTIAN_TEAM_ADDRESS', 'FAUSTIAN_CHAT_TOKEN', 'FAUSTIAN_MCP_TOKEN', 'FAUSTIAN_HOME', 'NODE_OPTIONS'];
+  fs.writeFileSync(path.join(run, 'mcp.json.part'), JSON.stringify(Object.fromEntries(keys.map((k) => [k, process.env[k] === undefined ? null : process.env[k]]))));
+  fs.renameSync(path.join(run, 'mcp.json.part'), path.join(run, 'mcp.json'));
+  process.exit(0);
+}
 fs.writeFileSync(path.join(run, 'hub.json'), JSON.stringify({ v: 1, pid: process.pid, build: process.env.FAKE_BUILD || 'node-sea', state: 'ready' }));
 setTimeout(() => {}, 3000);
 "#;

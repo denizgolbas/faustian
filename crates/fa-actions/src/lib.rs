@@ -17,7 +17,8 @@ mod schema;
 mod table;
 pub mod when;
 
-use fa_ui::i18n::{Key, Locale};
+use fa_ui::i18n::Key;
+pub use fa_ui::i18n::Locale;
 use serde_json::{Value, json};
 
 pub use schema::{check_schema, validate};

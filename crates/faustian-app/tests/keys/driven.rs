@@ -472,3 +472,184 @@ pub fn tab_round(d: &Driven) -> Result<(), String> {
     assert_eq!(out, "title", "Tab out of the ring's last stop ({last})");
     Ok(())
 }
+
+/// ⌘ on macOS, Ctrl on Windows and Linux: the chord's spelling, a page keydown's modifier and
+/// the key's name in a keymap.json.
+fn command_key() -> (&'static str, &'static str) {
+    if cfg!(target_os = "macos") {
+        ("cmd", "metaKey: true,")
+    } else {
+        ("ctrl", "ctrlKey: true,")
+    }
+}
+
+/// The next `action` line after `after`: it is `id` with `args`, from `chord`; its seq. One
+/// press is one action, so a step's next line is its own.
+pub fn action(d: &Driven, after: u64, id: &str, args: &Value, chord: &str) -> Result<u64, String> {
+    let e = d.call(
+        "wait_for",
+        json!({"cond": {"event": "action", "after": after}, "timeout_ms": WAIT_MS}),
+    )?;
+    let data = &e["event"]["data"];
+    assert_eq!(data["id"], id, "{chord}: {e}");
+    assert_eq!(&data["args"], args, "{chord}: {e}");
+    assert_eq!(data["chord"], chord, "{e}");
+    e["event"]["seq"]
+        .as_u64()
+        .ok_or(format!("{chord}: an action with no seq"))
+}
+
+/// The next `sequel` line after `after` (a sequence waits for its next key, or not); its seq.
+fn sequel(d: &Driven, after: u64, waiting: bool) -> Result<u64, String> {
+    let e = d.call(
+        "wait_for",
+        json!({"cond": {"event": "sequel", "after": after}, "timeout_ms": WAIT_MS}),
+    )?;
+    assert_eq!(e["event"]["data"]["waiting"], waiting, "{e}");
+    e["event"]["seq"]
+        .as_u64()
+        .ok_or("a sequel with no seq".into())
+}
+
+/// v2's keys reach the app as the key table's actions (00fyzh, with the layers of
+/// plan/03 §3.5): ⌘K the palette at once, then ⌘← the pane before (VS Code's ⌘K ⌘←); ⌘⇧P the
+/// palette with ">"; ⌥⌘J the search; ⌘J and ⌘⇧J a new chat. Ctrl for ⌘ on Windows and Linux,
+/// Ctrl+Alt+J for ⌥⌘J. Pressed in the chat page (while ⌘K waits the page sends every key) and
+/// typed as GPUI dispatches a key; Escape in the page ends the wait with nothing run.
+pub fn v2_keys(d: &Driven) -> Result<(), String> {
+    let (m, in_page) = command_key();
+    let search = if cfg!(target_os = "macos") {
+        "alt-cmd-j"
+    } else {
+        "ctrl-alt-j"
+    };
+    let none = Value::Null;
+    d.start_chat()?;
+    let t = d.last_seq()?;
+    assert_eq!(
+        d.chat(&press("k", "KeyK", in_page))?,
+        true,
+        "{m}-k in the chat"
+    );
+    let t = action(d, t, "palette.open", &none, &format!("{m}-k"))?;
+    let t = sequel(d, t, true)?;
+    assert_eq!(
+        d.chat(&press("ArrowLeft", "ArrowLeft", in_page))?,
+        true,
+        "{m}-left after {m}-k in the chat"
+    );
+    let t = sequel(d, t, false)?;
+    let t = action(d, t, "pane.focusPrev", &none, &format!("{m}-k {m}-left"))?;
+    // ⌘K typed, then Escape in the page: the wait ends, nothing runs, ⌘⇧P is itself again.
+    d.key(&format!("{m}-k"))?;
+    let t = action(d, t, "palette.open", &none, &format!("{m}-k"))?;
+    let t = sequel(d, t, true)?;
+    assert_eq!(d.chat(&press("Escape", "Escape", ""))?, true, "escape");
+    let t = sequel(d, t, false)?;
+    let p = if cfg!(target_os = "macos") {
+        "shift-cmd-p"
+    } else {
+        "ctrl-shift-p"
+    };
+    d.key(p)?;
+    let t = action(d, t, "palette.open", &json!({"prefix": ">"}), p)?;
+    d.key(search)?;
+    let t = action(d, t, "chat.search", &none, search)?;
+    d.key(&format!("{m}-j"))?;
+    let t = action(d, t, "chat.new", &none, &format!("{m}-j"))?;
+    let shift_j = if cfg!(target_os = "macos") {
+        "shift-cmd-j"
+    } else {
+        "ctrl-shift-j"
+    };
+    d.key(shift_j)?;
+    action(d, t, "chat.new", &none, shift_j)?;
+    Ok(())
+}
+
+/// The data root's keymap.json (00fyzh): read when the window opens (its binding with a
+/// `when` dropped and said why), read again when it changes, a file that does not read leaves
+/// the defaults and says where (line and column, `Invalid::notice`'s sentence), and the next
+/// good one is in force again. The window's own tick looks at the file, not a page's timer.
+pub fn keymap_json_is_read_and_read_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let (m, _) = command_key();
+    let file = s.home().join("keymap.json");
+    std::fs::create_dir_all(s.home()).unwrap();
+    std::fs::write(
+        &file,
+        format!(
+            r#"[
+  // the search on another key
+  {{ "key": "{m}+e", "command": "chat.search" }},
+  {{ "key": "{m}+u", "command": "agent.new", "when": "editorTextFocus" }}
+]"#
+        ),
+    )
+    .unwrap();
+    driven_on(&s, &drv, None, "quit", |d| {
+        let keymap = |after: u64| -> Result<(Value, u64), String> {
+            let e = d.call(
+                "wait_for",
+                json!({"cond": {"event": "keymap", "after": after}, "timeout_ms": WAIT_MS}),
+            )?;
+            let seq = e["event"]["seq"].as_u64().ok_or("a keymap with no seq")?;
+            Ok((e["event"]["data"].clone(), seq))
+        };
+        let (read, t) = keymap(0)?;
+        assert_eq!(read["file"], file.display().to_string(), "{read}");
+        assert_eq!(
+            (
+                &read["reload"],
+                &read["taken"],
+                &read["invalid"],
+                &read["notice"]
+            ),
+            (&json!(false), &json!(1), &Value::Null, &Value::Null),
+            "{read}"
+        );
+        assert_eq!(
+            read["dropped"],
+            json!([{"key": format!("{m}+u"), "command": "agent.new",
+                "reason": "when: the app has no context keys yet"}])
+        );
+        d.key(&format!("{m}-e"))?;
+        let t = action(d, t, "chat.search", &Value::Null, &format!("{m}-e"))?;
+
+        std::fs::write(&file, "[\n  {\"key\": \"x\" \"command\": \"chat.new\"}\n]").unwrap();
+        let (bad, t) = keymap(t)?;
+        assert_eq!(bad["reload"], true, "{bad}");
+        assert_eq!(
+            bad["invalid"],
+            json!({"line": 2, "column": 15, "message": "expected `,` or `}`"})
+        );
+        // The test's language is Turkish (`driven_in`).
+        assert_eq!(
+            bad["notice"],
+            "keymap.json okunamadı (satır 2, sütun 15): expected `,` or `}`. \
+             Varsayılan tuşlar geçerli."
+        );
+
+        std::fs::write(
+            &file,
+            format!(r#"[{{ "key": "{m}+y", "command": "chat.search" }}]"#),
+        )
+        .unwrap();
+        let (good, t) = keymap(t)?;
+        assert_eq!(
+            (
+                &good["reload"],
+                &good["taken"],
+                &good["invalid"],
+                &good["notice"]
+            ),
+            (&json!(true), &json!(1), &Value::Null, &Value::Null),
+            "{good}"
+        );
+        d.key(&format!("{m}-y"))?;
+        action(d, t, "chat.search", &Value::Null, &format!("{m}-y"))?;
+        Ok(())
+    });
+}

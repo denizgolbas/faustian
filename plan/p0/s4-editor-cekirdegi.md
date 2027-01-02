@@ -227,6 +227,14 @@ denenir.
 Bu düzen bu raporda yalnız rope açılışında ölçüldü. B4a/B5/B12 sondaları öntanım (256) ile koştu. Geçişte o
 sondalar bu düzenle bir kez daha koşulmalı.
 
+**z10zfo: öntanım değişmedi, 256 ve bit haritası kaldı.** Sayılar ve gerekçe plan/04-editor-core-deep.md
+§5.2'de (B12).
+- B4a, B5 ve B12 1024 + `no-wide-bits` ile de tutuyor. B12 belleği Linux'ta 1,964×'ten 1,726×'e iniyor.
+- Ama 100 imleçte tuş başına süre 1,2–1,6 kat arttı. p95 2,99 ms'yi Linux'ta 8 durumun 6'sında aşıyor, 256'da
+  yalnız 1'inde.
+- Komut sayısı kitinde 100 imleç 4,3 kat, rope ekleme 7,4 kat arttı.
+- Bellek payını bu bedel olmadan büyütmenin yolları plan/04-deep §5.2'de; hiçbiri henüz ölçülmedi.
+
 ### 5.3 Tam ayrıştırma sınırı: 4 MB
 
 - a2nmkz: tree-sitter ağacı kaynağın ~16,5 katı (gerçek kod, tek bir 3 MB dosya), yoğun girdide 41 katı.
@@ -263,7 +271,7 @@ gidiyor ve yollar paylaşılıyor.
 - **macOS arm64:** 5 koşunun 3'ü; run 2 ve 4 GitHub'ca iptal (§1.2).
 - **Windows soğuk önbellek** (1 GB): ölçülmedi. B10'un bütçesi zaten "sıcak".
 - **Uçtan uca bütçeler:** §4.
-- **B4a, B5 ve B12'nin 1024 + `no-wide-bits` ile koşusu:** §5.2.
+- **B4a, B5 ve B12'nin 1024 + `no-wide-bits` ile koşusu:** z10zfo'da koşuldu; öntanım değişmedi (§5.2).
 
 ## 8. Kaynak raporlar (S4 alt işleri)
 
