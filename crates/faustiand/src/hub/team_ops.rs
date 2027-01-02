@@ -17,7 +17,11 @@
 //!   `answer`) when it comes within `timeoutSeconds`, else as a message (`status: "waiting"`).
 //!   Refused: `team_own_chat {}`, `team_closed {chat}`, `team_empty {}`, `team_too_long {max}`,
 //!   `team_hops {max}` (the chat says the chain stopped), `team_rate {max, seconds}`,
-//!   `team_pending {max}`, `team_circle {chat}` (that chat waits for this one's answer). A chat
+//!   `team_pending {max}`, `team_circle {chat}` (that chat waits for this one's answer). To a
+//!   chat on the caller's work (plan/18 `mcp.sameWorkFree` on, the default): none of
+//!   `team_hops`, `team_rate`, `team_pending` (and the chain's count does not grow), only the
+//!   loop guard `team_same_work_hourly {max}` (`agents.sameWorkHourly` messages to chats on its
+//!   work in an hour, until the user writes to it), as v2's `sameWorkCharge`. A chat
 //!   the user stops, closes or deletes cuts its chain: what it waits for ends at once
 //!   (`team_stopped {chat}`, `team_closed {chat}`), what it sent that has not gone is dropped,
 //!   and no answer comes back to it; a message the user takes back says so (`team_taken_back
@@ -59,7 +63,10 @@
 //!   the caller is closed or deleted), `nickname_taken {nickname}`, `nickname_too_long {max}`,
 //!   `team_start_failed {error}`, `team_no_account {account}`,
 //!   `team_account_group {account, group, yours, may}` (an account of another group: v2's words,
-//!   naming both groups and the accounts it may use).
+//!   naming both groups and the accounts it may use). A start on the caller's work (in its
+//!   folder or one inside it, or in its item's project, with `mcp.sameWorkFree` on) counts in
+//!   no chain and no rate: only the loop guards `team_same_work_starts {max}`
+//!   (`agents.sameWorkStarts` in an hour) and, with a prompt, `team_same_work_hourly {max}`.
 //!
 //! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`), `team.flag` (`set_chat_flag`),
 //!   `team.accounts` (`list_accounts`), `team.option` (`set_chat_option`) and
@@ -91,7 +98,7 @@ use faustian_hub_wire::{HubError, Listener};
 use faustian_link::discover::Address;
 use faustian_link::transport::BoxIo;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -304,6 +311,54 @@ fn count_sent(e: &mut Entry) -> Result<(), Notice> {
             "A chat sends at most {max} messages (a start's first message among them) in {seconds} s."
         ),
     ))
+}
+
+/// A message to a chat on the sender's work (`sent`: the times of the last hour's), as v2's
+/// `sameWorkCharge`: past `max` in an hour it looks like a loop and is refused until the user
+/// writes to the chat (which forgets them).
+fn count_same(sent: &mut VecDeque<Instant>, max: usize) -> Result<(), Notice> {
+    if held_an_hour(sent, max) {
+        return Err(Notice::new(
+            "team_same_work_hourly",
+            json!({"max": max}),
+            format!(
+                "You have sent {max} messages to agents on your work in the last hour, which looks like a loop; Faustian holds more until the user writes to your chat."
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// An agent started on the starter's work (`started`: the last hour's), as v2's
+/// `SAME_WORK_STARTS`: past `max` in an hour it is refused until the user writes to the chat.
+fn count_same_start(started: &mut VecDeque<Instant>, max: usize) -> Result<(), Notice> {
+    if held_an_hour(started, max) {
+        return Err(Notice::new(
+            "team_same_work_starts",
+            json!({"max": max}),
+            format!(
+                "You have started {max} agents in the last hour, which looks like a loop; Faustian holds more until the user writes to your chat."
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `times` holds `max` in the last hour already (then nothing is counted); else now is.
+fn held_an_hour(times: &mut VecDeque<Instant>, max: usize) -> bool {
+    let now = Instant::now();
+    let hour = std::time::Duration::from_secs(3600);
+    while times
+        .front()
+        .is_some_and(|t| now.saturating_duration_since(*t) >= hour)
+    {
+        times.pop_front();
+    }
+    if times.len() >= max {
+        return true;
+    }
+    times.push_back(now);
+    false
 }
 
 /// The key of the chat that started `e`, if an agent did.
@@ -520,7 +575,7 @@ fn target<'a>(
     let views: Vec<reach::Chat> = chats.values().map(view).collect();
     let mine = chats.get(me).map(view).ok_or_else(team_off)?;
     let p = crate::reach_file::pair(me, key);
-    match reach::can_message(seen.setting, &views, &mine, &view(e)) {
+    match reach::can_message(seen.setting, seen.same.free, &views, &mine, &view(e)) {
         Value::Bool(true) => Ok(e),
         _ if seen.open.contains(&p) => Ok(e),
         Value::Bool(false) => Err(Notice::new(
@@ -568,6 +623,7 @@ fn view(e: &Entry) -> reach::Chat<'_> {
         folder: e.session.real_folder.as_deref().unwrap_or(&e.chat.folder),
         team: e.chat.team,
         started_by: starter(e),
+        project: e.session.work_project.as_deref(),
     }
 }
 
@@ -625,7 +681,9 @@ fn list(
             if let Some(mine) = &mine {
                 let to = view(e);
                 row["canMessage"] = can_message(seen, &views, mine, &to);
-                if let Some(why) = reach::same_work(&views, mine, &to) {
+                if seen.same.free
+                    && let Some(why) = reach::same_work(&views, mine, &to)
+                {
                     row["sameWork"] = json!(why);
                 }
             }
@@ -646,7 +704,7 @@ fn can_message(
     let open = seen
         .open
         .contains(&crate::reach_file::pair(from.key, to.key));
-    match reach::can_message(seen.setting, views, from, to) {
+    match reach::can_message(seen.setting, seen.same.free, views, from, to) {
         Value::Bool(false) | Value::String(_) if open => json!(true),
         can => can,
     }
@@ -666,10 +724,11 @@ pub(super) fn set_peers(
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     seen.setting.word().hash(&mut h);
+    seen.same.free.hash(&mut h);
     seen.open.hash(&mut h);
     for e in chats.values() {
         let v = view(e);
-        (v.key, v.folder, v.team, v.started_by).hash(&mut h);
+        (v.key, v.folder, v.team, v.started_by, v.project).hash(&mut h);
         (&e.chat.nickname, e.chat.closed).hash(&mut h);
     }
     let now = h.finish();
@@ -1296,6 +1355,14 @@ impl Hub {
         let mut chats = self.chats.lock().unwrap();
         let target = target(&chats, me, &seen, name)?;
         let to = target.chat.key.clone();
+        // On the caller's work, with the same work free: the loop guard only (v2's
+        // `sameWorkCharge`).
+        let same = seen.same.free && {
+            let views: Vec<reach::Chat> = chats.values().map(view).collect();
+            chats
+                .get(me)
+                .is_some_and(|m| reach::same_work(&views, &view(m), &view(target)).is_some())
+        };
         if to == me {
             return Err(Notice::new(
                 "team_own_chat",
@@ -1322,6 +1389,13 @@ impl Hub {
             return self.deliver(me, &to, text, 0, wait);
         }
         let from = chats.get_mut(me).ok_or_else(team_off)?;
+        if same {
+            count_same(&mut from.session.same_sent, seen.same.hourly)?;
+            let hops = from.session.turn_hops;
+            drop(st);
+            drop(chats);
+            return self.deliver(me, &to, text, hops, wait);
+        }
         let hops = from.session.turn_hops + 1;
         if hops > limits::hops() {
             return Err(chain_stopped(from));
@@ -1354,8 +1428,9 @@ impl Hub {
         }
         let text = first_message(args)?;
         let asked = args.get("folder").and_then(Value::as_str).unwrap_or("");
-        let (account, base, name, depth, hops, team, known) = {
-            let mut chats = self.chats.lock().unwrap();
+        let same_rules = self.seen().same;
+        let (account, base, name, depth, hops, team, known, real_base, project) = {
+            let chats = self.chats.lock().unwrap();
             let e = chats.get(me).ok_or_else(team_off)?;
             if let Some(by) = starter(e)
                 && chats.get(by).is_none_or(|s| s.chat.closed)
@@ -1396,11 +1471,12 @@ impl Hub {
                     format!("{busy} chats agents started are open already."),
                 ));
             }
-            let e = chats.get_mut(me).expect("found above");
-            let hops = e.session.turn_hops + 1;
-            if hops > limits::hops() {
-                return Err(chain_stopped(e));
-            }
+            let e = chats.get(me).expect("found above");
+            // The chain's count is checked once the folder says whether the start is on the
+            // caller's work (then it is not: v2's same-work start).
+            let hops = e.session.turn_hops;
+            let real_base = e.session.real_folder.clone();
+            let project = e.session.work_project.clone();
             let c = &e.chat;
             let (account, base, name, team) = (
                 c.account.clone(),
@@ -1411,10 +1487,31 @@ impl Hub {
             let known: std::collections::BTreeSet<String> =
                 chats.values().map(|e| e.chat.folder.clone()).collect();
             let known: Vec<String> = known.into_iter().collect();
-            (account, base, name, depth, hops, team, known)
+            (
+                account, base, name, depth, hops, team, known, real_base, project,
+            )
         };
         let never = Never::new(crate::places::home().as_deref(), &self.root);
         let folder = inside(&base, asked, &known, &never)?;
+        // In its own folder (or one inside it) or its item's project: on its work, free but for
+        // the loop guards (v2's `sameWorkFolder` or `workFolders`, with `mcp.sameWorkFree` on).
+        let same = same_rules.free
+            && (reach::same_folder(real_base.as_deref().unwrap_or(&base), &folder)
+                || project
+                    .as_deref()
+                    .is_some_and(|p| Path::new(&folder).starts_with(p)));
+        let hops = {
+            let mut chats = self.chats.lock().unwrap();
+            let e = chats.get_mut(me).ok_or_else(team_off)?;
+            if same {
+                count_same_start(&mut e.session.same_starts, same_rules.starts)?;
+                hops
+            } else if hops + 1 > limits::hops() {
+                return Err(chain_stopped(e));
+            } else {
+                hops + 1
+            }
+        };
         let account = match args.get("account").and_then(Value::as_str).map(str::trim) {
             Some(asked) if !asked.is_empty() => self.account_to_start(&account, asked)?,
             _ => account,
@@ -1422,13 +1519,13 @@ impl Hub {
         // Only a start with a first message is a message, as v2 charged one: a start alone is
         // held by the starts' own limits (children, depth), not the rate.
         if text.is_some() {
-            count_sent(
-                self.chats
-                    .lock()
-                    .unwrap()
-                    .get_mut(me)
-                    .ok_or_else(team_off)?,
-            )?;
+            let mut chats = self.chats.lock().unwrap();
+            let e = chats.get_mut(me).ok_or_else(team_off)?;
+            if same {
+                count_same(&mut e.session.same_sent, same_rules.hourly)?;
+            } else {
+                count_sent(e)?;
+            }
         }
         let by = json!({"chat": me, "name": name});
         let given = |k: &str| {

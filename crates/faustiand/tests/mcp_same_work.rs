@@ -7,9 +7,10 @@
 //! - "bilerek farklı": v3 does it otherwise on purpose, and how;
 //! - "bekliyor": not in v3 yet, and the work item it waits for.
 //!
-//! v2's "same work" is v3's too (crates/faustiand/src/reach.rs): the team, a chain of starts, or
-//! one folder inside the other. What v2 freed the same work from (its caps) and the guards it set
-//! there instead are plan/18's rows, not yet read by the hub.
+//! v2's "same work" is v3's too (crates/faustiand/src/reach.rs): the team, a chain of starts, one
+//! folder inside the other (never the home or a disk's root), or items of one work-item project.
+//! What v2 freed the same work from (its caps) and the guards it set there instead are plan/18's
+//! rows the hub reads (`mcp.sameWorkFree`, `agents.sameWorkHourly`, `agents.sameWorkStarts`).
 //!
 //! [`CHECKS`] is the list, in the v2 file's order, with v2's check names (`${…}` as v2 wrote
 //! them: the numbers come from v2's window code).
@@ -28,6 +29,26 @@ enum Counterpart {
 use Counterpart::*;
 
 const TEAM_TOOLS: &str = "crates/faustiand/tests/team_tools.rs";
+const TEAM_MESSAGES: &str = "crates/faustiand/tests/team_messages.rs";
+const PROJECTS: &str = "crates/faustiand/tests/projects.rs";
+/// The limit registry's rows the hub applies, each its registry row (defaults included).
+const LIMITS_SRC: &str = "crates/faustiand/src/limits.rs";
+const ROWS: &str = "every_row_the_hub_applies_is_the_registrys_row";
+/// On the same work: no chain, rate or waiting cap, only the hourly guard; off, asked again.
+const FREE: &str = "agents_on_the_same_work_pass_the_caps_but_the_hourly_loop_guard";
+/// Another work's messages: the chain's limit holds.
+const CHAIN: &str = "a_chain_of_agents_messages_stops_at_the_most_allowed";
+/// Starts on the starter's work: held past `agents.sameWorkStarts` until the user writes.
+const STARTS: &str = "starts_on_the_starters_work_are_held_past_the_hourly_guard";
+const STARTS_NEAR: &str = "a_team_agent_starts_agents_in_its_folder_and_no_further";
+/// Chats bound to items of one project: one work.
+const PROJECT: &str = "chats_on_items_of_one_project_are_on_the_same_work";
+/// A chat in the home: not on the work of every chat under it.
+const HOME: &str = "a_chat_in_the_home_folder_is_not_on_the_work_of_every_chat_under_it";
+/// v2's notes ("held", with a button) have no v3 surface yet (plan/18 §6).
+const NO_NOTE: &str = "v3 refuses the call with its code and v2's words (team_same_work_hourly, team_same_work_starts) and says nothing in the chat or a note; v2's note and its button have no v3 surface yet (plan/18 §6 Bilerek farklı)";
+/// v3 counts a chat's starts, not a work's.
+const PER_CHAT: &str = "v3 counts agents.sameWorkStarts for each starting chat (until the user writes to it), not for the whole work across its chats; children (3 open), the chain (2 deep) and busy still hold (plan/18 §6 Bilerek farklı)";
 const TEAM_START: &str = "crates/faustiand/tests/team_start.rs";
 const REACH: &str = "crates/faustiand/tests/reach.rs";
 const REACH_CARD: &str = "crates/faustiand/tests/reach_card.rs";
@@ -47,10 +68,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         1,
         "the setting is on by default and goes to the hub",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
-        ),
+        Test(TEAM_MESSAGES, FREE),
     ),
     (
         2,
@@ -79,34 +97,24 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         8,
         "no cap: past the hop counter, the hourly cap and 4 waiting, every message goes without a question",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `mcp.sameWorkFree`: on the same work no cap holds; today the chain's limit (`team_hops`), the rate (`team_rate`) and the waiting answers (`team_pending`) hold there too",
-        ),
+        Test(TEAM_MESSAGES, FREE),
     ),
     (
         9,
         "...and the hop counter is left for agents of other work",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `mcp.sameWorkFree`: on the same work no cap holds; today the chain's limit (`team_hops`), the rate (`team_rate`) and the waiting answers (`team_pending`) hold there too",
-        ),
+        Test(TEAM_MESSAGES, CHAIN),
     ),
     (
         10,
         "start_agent in its own folder past 3 starts: no question",
-        Waiting(
-            "xfvwz4",
-            "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
+        Different(
+            "on its own work v3 counts a chat's starts against agents.sameWorkStarts (20 an hour), not the 3 of other work; but a chat has at most 3 open chats it started (team_children) and a chain is 2 deep, on its own work too (plan/18 §6 Bilerek farklı; team_start starts_on_the_starters_work_are_held_past_the_hourly_guard)",
         ),
     ),
     (
         11,
         "an agent started by an agent starts one in its folder without the question",
-        Waiting(
-            "xfvwz4",
-            "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
-        ),
+        Test(TEAM_START, STARTS_NEAR),
     ),
     (
         12,
@@ -146,19 +154,9 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         17,
         "chats bound to items of the same project: the same work",
-        Waiting(
-            "xfvwz4",
-            "v3's same work is the team, a chain of starts or a folder (crates/faustiand/src/reach.rs); chats bound to items of one work-item project are not one work",
-        ),
+        Test(PROJECTS, PROJECT),
     ),
-    (
-        18,
-        "...message without a question",
-        Waiting(
-            "xfvwz4",
-            "v3's same work is the team, a chain of starts or a folder (crates/faustiand/src/reach.rs); chats bound to items of one work-item project are not one work",
-        ),
-    ),
+    (18, "...message without a question", Test(PROJECTS, PROJECT)),
     (
         19,
         "list_chats: another folder is still \"ask\"",
@@ -204,9 +202,8 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         27,
         "...Always allow frees that pair from the caps",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `mcp.sameWorkFree`: on the same work no cap holds; today the chain's limit (`team_hops`), the rate (`team_rate`) and the waiting answers (`team_pending`) hold there too",
+        Different(
+            "an always-allowed pair reaches each other with no question, but it is not the same work: the caps of other work (team_hops, team_rate, team_pending) hold for it (crates/faustiand/src/reach.rs same_work has no reason for it)",
         ),
     ),
     (
@@ -253,66 +250,34 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         34,
         "the guard is much higher than the old caps",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
-        ),
+        Test(LIMITS_SRC, ROWS),
     ),
     (
         35,
         "the ${max}th message in an hour still goes",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
-        ),
+        Test(TEAM_MESSAGES, FREE),
     ),
     (
         36,
         "past it the messages are held",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
-        ),
+        Test(TEAM_MESSAGES, FREE),
     ),
     (
         37,
         "...with one note for the user, not one per message",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
-        ),
+        Different(NO_NOTE),
     ),
-    (
-        38,
-        "...and the chat says why",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
-        ),
-    ),
+    (38, "...and the chat says why", Different(NO_NOTE)),
     (
         39,
         "writing to the chat lets it go on",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
-        ),
+        Test(TEAM_MESSAGES, FREE),
     ),
-    (
-        40,
-        "...and so does the note's button",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
-        ),
-    ),
+    (40, "...and so does the note's button", Different(NO_NOTE)),
     (
         41,
         "starts in its own folder are held past the guard too, with one note",
-        Waiting(
-            "xfvwz4",
-            "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
-        ),
+        Test(TEAM_START, STARTS),
     ),
     (
         42,
@@ -349,73 +314,50 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         46,
         "${maxStarts} starts into one work from two of its chats go",
-        Waiting(
-            "xfvwz4",
-            "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
-        ),
+        Different(PER_CHAT),
     ),
     (
         47,
         "the next start into that work is held, from any of its chats",
-        Waiting(
-            "xfvwz4",
-            "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
-        ),
+        Different(PER_CHAT),
     ),
     (
         48,
         "...with one note for the group, not one per start",
-        Waiting(
-            "xfvwz4",
-            "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
-        ),
+        Different(NO_NOTE),
     ),
     (
         49,
         "...offering \"Let it go on\" (Devam etsin)",
-        Waiting(
-            "xfvwz4",
-            "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
-        ),
+        Different(NO_NOTE),
     ),
     (
         50,
         "...whose button lets the work start agents again",
-        Waiting(
-            "xfvwz4",
-            "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
-        ),
+        Different(NO_NOTE),
     ),
     (
         51,
         "setting off: the hub is told",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
-        ),
+        Test(TEAM_MESSAGES, FREE),
     ),
     (
         52,
         "setting off: a chat in the same folder is \"ask\" again",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
-        ),
+        Test(TEAM_MESSAGES, FREE),
     ),
     (
         53,
         "...reading it asks, with Allow and Deny only",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
+        Different(
+            "v3 asks with its one reach card everywhere: Allow for an hour, Always allow, Deny (crates/faustiand/src/hub/team_ops/ask.rs)",
         ),
     ),
     (
         54,
         "...and a refusal is asked again at the next call, as before",
-        Waiting(
-            "xfvwz4",
-            "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
+        Different(
+            "a Deny keeps the two apart for ten minutes in v3 (reach_denied), then the next call asks again (crates/faustiand/src/hub/team_ops/ask.rs)",
         ),
     ),
     (
@@ -448,10 +390,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         60,
         "the home folder and the root do not hold everything under them",
-        Waiting(
-            "xfvwz4",
-            "v3's `same_folder` takes one folder inside the other with no exception: a chat in the home or the root is on the same work as every chat under it (crates/faustiand/src/reach.rs)",
-        ),
+        Test(TEAM_TOOLS, HOME),
     ),
 ];
 

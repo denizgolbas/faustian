@@ -45,6 +45,21 @@ fn opts(root: &Root) -> HubOpts {
     o
 }
 
+/// Every message counted as v3 counts one outside the same work: the same work like any other
+/// (plan/18 `mcp.sameWorkFree` off) and every chat reached without asking (the user's `all`). On
+/// the same work, with it on, only the loop guards count (`agents_on_the_same_work_…`).
+async fn caps_for_all(c: &HubClient) {
+    c.call_raw("reach.set", json!({"reach": "all"}))
+        .await
+        .unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "mcp.sameWorkFree", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+}
+
 async fn stop(c: HubClient, root: &Root) {
     let pid = faustian_hub_life::hub_json::read(&root.hub_json())
         .unwrap()
@@ -850,7 +865,10 @@ async fn a_start_without_a_first_message_is_not_counted_as_a_message() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let work = dir.path().join("w");
-    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let c = HubClient::connect(window::proven(opts(&root)))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
     let a = start(&c, &work, "hello a").await;
     let r = said(
         &c,
@@ -877,5 +895,45 @@ async fn a_start_without_a_first_message_is_not_counted_as_a_message() {
         r.contains("[team send_message refused: team_rate"),
         "past the rate: {r}"
     );
+    stop(c, &root).await;
+}
+
+/// An agent started on the starter's work (in its folder) counts in the same-work start guard
+/// (plan/18 `agents.sameWorkStarts`, v2's `SAME_WORK_STARTS`), not in the chain or the rate:
+/// past it in an hour the start is refused as a loop, until the user writes to the chat.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starts_on_the_starters_work_are_held_past_the_hourly_guard() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.sameWorkStarts", "value": 1}),
+    )
+    .await
+    .unwrap();
+    let a = start(&c, &work, "hello a").await;
+    let go = format!(
+        "team-repeat 2 start_agent {}",
+        json!({"account": "claude", "folder": "."})
+    );
+    let r = said(&c, &a, &go).await;
+    assert_eq!(r.matches("[team start_agent: ").count(), 1, "{r}");
+    assert!(
+        r.contains("[team start_agent refused: team_same_work_starts: "),
+        "{r}"
+    );
+    // The user writes to it: one more goes.
+    let r = said(
+        &c,
+        &a,
+        &format!(
+            "team-call start_agent {}",
+            json!({"account": "claude", "folder": "."})
+        ),
+    )
+    .await;
+    assert!(r.contains("[team start_agent: "), "{r}");
     stop(c, &root).await;
 }

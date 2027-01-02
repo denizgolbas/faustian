@@ -5,6 +5,7 @@
 //! user's stop cuts the chain.
 
 mod guard;
+mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -42,6 +43,21 @@ fn opts(root: &Root, hops: Option<&str>) -> HubOpts {
     }
     o.starter.program = Some(p);
     o
+}
+
+/// Every message counted as v3 counts one outside the same work: the same work like any other
+/// (plan/18 `mcp.sameWorkFree` off) and every chat reached without asking (the user's `all`). On
+/// the same work, with it on, only the loop guards count (`agents_on_the_same_work_…`).
+async fn caps_for_all(c: &HubClient) {
+    c.call_raw("reach.set", json!({"reach": "all"}))
+        .await
+        .unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "mcp.sameWorkFree", "choice": "off"}),
+    )
+    .await
+    .unwrap();
 }
 
 async fn stop(c: HubClient, root: &Root) {
@@ -285,7 +301,10 @@ async fn a_chain_of_agents_messages_stops_at_the_most_allowed() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     // One message in a row at most.
-    let c = HubClient::connect(opts(&root, Some("1"))).await.unwrap();
+    let c = HubClient::connect(window::proven(opts(&root, Some("1"))))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
     let a = start(&c, &dir.path().join("a"), "hello a", true).await;
     let b = start(&c, &dir.path().join("b"), "hello b", true).await;
 
@@ -316,6 +335,80 @@ async fn a_chain_of_agents_messages_stops_at_the_most_allowed() {
     let again = said(&c, &a, &send(json!({"chat": b, "text": "again"}))).await;
     assert!(again.contains("\"status\":\"sent\""), "{again}");
     answered(&c, &b, "echo: [A message from Chat 1").await;
+    stop(c, &root).await;
+}
+
+/// Agents on the same work (plan/18 `mcp.sameWorkFree` on, the default) are held by none of the
+/// caps of other messages, as in v2's `sameWorkCharge`: no chain count (`team_hops`), no rate
+/// (`team_rate`), only the loop guard `agents.sameWorkHourly`, whose count the user's next
+/// message forgets. With it off, the same work is like any other chat: the user is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agents_on_the_same_work_pass_the_caps_but_the_hourly_loop_guard() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // One message in a row at most, for other work.
+    let c = HubClient::connect(window::proven(opts(&root, Some("1"))))
+        .await
+        .unwrap();
+    // A low guard, set as the user sets one (tighter than the default).
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.sameWorkHourly", "value": 12}),
+    )
+    .await
+    .unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+
+    // a → b → a: two in a row, past the chain's most, and it goes (both on the team: one work).
+    let onward = send(json!({"chat": a, "text": "back"}));
+    let sent = said(&c, &a, &send(json!({"chat": b, "text": onward}))).await;
+    assert!(sent.contains("\"status\":\"sent\""), "{sent}");
+    let echo = answered(&c, &b, "echo: [A message from Chat 1").await;
+    assert!(echo.contains("[team send_message: "), "{echo}");
+    assert!(!echo.contains("team_hops"), "{echo}");
+
+    // One turn sends past the rate (10 a minute) up to the guard (12 in an hour): the 13th is
+    // refused as a loop.
+    let many = format!(
+        "team-repeat 13 send_message {}",
+        json!({"chat": b, "text": "job"})
+    );
+    let r = said(&c, &a, &many).await;
+    assert_eq!(r.matches("[team send_message: ").count(), 12, "{r}");
+    assert_eq!(
+        r.matches("[team send_message refused: team_same_work_hourly: ")
+            .count(),
+        1,
+        "{r}"
+    );
+    assert!(!r.contains("team_rate"), "{r}");
+
+    // The user writes to a: the guard's count starts again.
+    let r = said(&c, &a, &send(json!({"chat": b, "text": "once more"}))).await;
+    assert!(r.contains("[team send_message: "), "{r}");
+
+    // Nor the waiting answers: six to a chat on the work whose turn never ends all go (the cue
+    // as a JSON escape, so that a's own prompt does not hang a).
+    let h = start(&c, &dir.path().join("h"), "hello h", true).await;
+    let r = said(
+        &c,
+        &a,
+        &format!(r#"team-repeat 6 send_message {{"chat":"{h}","text":"hang\u002dturn"}}"#),
+    )
+    .await;
+    assert_eq!(r.matches("[team send_message: ").count(), 6, "{r}");
+    assert!(!r.contains("team_pending"), "{r}");
+
+    // Off: b is like any other chat, and the user is asked (a card nobody answers here).
+    c.call_raw(
+        "limits.set",
+        json!({"key": "mcp.sameWorkFree", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+    let r = said(&c, &a, &send(json!({"chat": b, "text": "asked"}))).await;
+    assert!(r.contains("[team send_message refused: reach_"), "{r}");
     stop(c, &root).await;
 }
 
@@ -393,7 +486,12 @@ async fn a_message_waited_for_ends_when_its_chat_closes_and_no_log_has_its_text(
 async fn a_chat_has_at_most_so_many_messages_waiting_for_their_answers() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let c = HubClient::connect(opts(&root, None)).await.unwrap();
+    let c = HubClient::connect(window::proven(opts(&root, None)))
+        .await
+        .unwrap();
+    // Counted as another work's messages: on the same work no waiting cap holds (v2's
+    // `sameWorkCharge`, `agents_on_the_same_work_pass_the_caps_but_the_hourly_loop_guard`).
+    caps_for_all(&c).await;
     let a = start(&c, &dir.path().join("a"), "hello a", true).await;
     let b = start(&c, &dir.path().join("b"), "hello b", true).await;
     c.call_raw("chat.send", json!({"chat": b, "text": "slow 30s"}))

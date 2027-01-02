@@ -5,7 +5,10 @@
 //! - **Same work** (v2's `sameWork`), the first that holds, in this order: `team` (both chats
 //!   were started with the team on: what "Ekip" gave before stays), `started` (one started the
 //!   other, through a chain of starts), `folder` (the same folder, or one inside the other,
-//!   compared by path components; on Windows without regard to case).
+//!   compared by path components; on Windows without regard to case; never the home folder or
+//!   a disk's root), `project` (both work on items of one work-item project).
+//! - **Free** (plan/18 `mcp.sameWorkFree`, on by default): chats on the same work reach each
+//!   other without a question. Off, the same work is like any other: the setting decides.
 //! - **The setting** ([`Reach`]; the user's only): `ask` (the default: the user is asked),
 //!   `linked` (only the same work), `all` (every chat).
 //! - **canMessage** ([`can_message`]) is `true`, `"ask"` or `false`; one's own chat is `false`
@@ -57,6 +60,8 @@ pub struct Chat<'a> {
     pub team: bool,
     /// The key of the chat whose agent started it.
     pub started_by: Option<&'a str>,
+    /// The folder of the work-item project whose item it works on, if it does.
+    pub project: Option<&'a str>,
 }
 
 /// Why `from` and `to` are on the same work ("team", "started" or "folder"), none when they
@@ -73,6 +78,9 @@ pub fn same_work(chats: &[Chat], from: &Chat, to: &Chat) -> Option<&'static str>
     }
     if same_folder(from.folder, to.folder) {
         return Some("folder");
+    }
+    if from.project.is_some() && from.project == to.project {
+        return Some("project");
     }
     None
 }
@@ -98,8 +106,15 @@ fn started(chats: &[Chat], by: &str, key: &str) -> bool {
 }
 
 /// The same folder, or one inside the other (whole path components: `/a/b` is not inside
-/// `/a/bc`); empty is no folder.
+/// `/a/bc`); empty is no folder. The home folder and a disk's root are on no one's work (v2's
+/// `sameWorkFolder`): a chat opened there would count as working on everything under it. The
+/// home is the hub's, as the system has it ([`home`]).
 pub fn same_folder(a: &str, b: &str) -> bool {
+    same_folder_at(a, b, home())
+}
+
+/// [`same_folder`] with `home` as the home folder.
+pub fn same_folder_at(a: &str, b: &str, home: Option<&Path>) -> bool {
     if a.trim().is_empty() || b.trim().is_empty() {
         return false;
     }
@@ -112,15 +127,31 @@ pub fn same_folder(a: &str, b: &str) -> bool {
     };
     let (a, b) = (fold(a), fold(b));
     let (a, b) = (Path::new(&a), Path::new(&b));
+    let home = home.map(|h| fold(&h.to_string_lossy()));
+    // The root has no parent: `/`, `C:/`.
+    let wide =
+        |p: &Path| p.parent().is_none() || home.as_deref().is_some_and(|h| p == Path::new(h));
+    if wide(a) || wide(b) {
+        return false;
+    }
     a.starts_with(b) || b.starts_with(a)
 }
 
-/// `canMessage` for `from` reaching `to`: `true`, `"ask"` or `false`.
-pub fn can_message(reach: Reach, chats: &[Chat], from: &Chat, to: &Chat) -> Value {
+/// The hub's home folder as the system has it (a link followed, as chats' folders are:
+/// `Session::real_folder`), read once.
+fn home() -> Option<&'static Path> {
+    static HOME: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| crate::places::home().map(|h| crate::places::real(&h)))
+        .as_deref()
+}
+
+/// `canMessage` for `from` reaching `to`: `true`, `"ask"` or `false`. `free`: chats on the same
+/// work reach each other freely (`mcp.sameWorkFree`).
+pub fn can_message(reach: Reach, free: bool, chats: &[Chat], from: &Chat, to: &Chat) -> Value {
     if from.key == to.key {
         return json!(false);
     }
-    if same_work(chats, from, to).is_some() {
+    if free && same_work(chats, from, to).is_some() {
         return json!(true);
     }
     match reach {
@@ -140,6 +171,7 @@ mod tests {
             folder,
             team,
             started_by: by,
+            project: None,
         }
     }
 
@@ -174,7 +206,7 @@ mod tests {
             chat("hub:2", "/w/app", false, None),
             chat("hub:3", "/x", false, None),
         ];
-        let can = |r: Reach, a: usize, b: usize| can_message(r, &chats, &chats[a], &chats[b]);
+        let can = |r: Reach, a: usize, b: usize| can_message(r, true, &chats, &chats[a], &chats[b]);
         for r in [Reach::Ask, Reach::Linked, Reach::All] {
             assert_eq!(can(r, 0, 1), json!(true), "{r:?}: the same work is free");
             assert_eq!(can(r, 0, 0), json!(false), "{r:?}: one's own chat");
@@ -183,6 +215,42 @@ mod tests {
         assert_eq!(can(Reach::Linked, 0, 2), json!(false));
         assert_eq!(can(Reach::All, 0, 2), json!(true));
         assert_eq!(Reach::default(), Reach::Ask);
+        // mcp.sameWorkFree off: the same work is like any other chat.
+        assert_eq!(
+            can_message(Reach::Ask, false, &chats, &chats[0], &chats[1]),
+            json!("ask")
+        );
+        assert_eq!(
+            can_message(Reach::Linked, false, &chats, &chats[0], &chats[1]),
+            json!(false)
+        );
+        assert_eq!(
+            can_message(Reach::All, false, &chats, &chats[0], &chats[1]),
+            json!(true)
+        );
+    }
+
+    #[test]
+    fn chats_on_items_of_one_project_are_on_the_same_work() {
+        let on = |key, folder, project| Chat {
+            key,
+            folder,
+            team: false,
+            started_by: None,
+            project,
+        };
+        let chats = [
+            on("hub:1", "/r/.faustian/worktrees/a", Some("/r")),
+            on("hub:2", "/r/.faustian/worktrees/b", Some("/r")),
+            on("hub:3", "/s/.faustian/worktrees/c", Some("/s")),
+            on("hub:4", "/r/.faustian/worktrees/d", None),
+        ];
+        let why = |a: usize, b: usize| same_work(&chats, &chats[a], &chats[b]);
+        assert_eq!(why(0, 1), Some("project"), "two worktrees side by side");
+        assert_eq!(why(1, 0), Some("project"));
+        assert_eq!(why(0, 2), None, "another project");
+        assert_eq!(why(0, 3), None, "a chat on no item");
+        assert_eq!(why(3, 3), None);
     }
 
     #[test]
@@ -192,6 +260,38 @@ mod tests {
         }
         for w in ["", "Ask", "none", "always", "true"] {
             assert_eq!(Reach::from_word(w), None, "{w:?}");
+        }
+    }
+
+    #[test]
+    fn the_home_folder_and_the_root_are_on_no_ones_work() {
+        // v2's sameWorkFolder: a chat opened in the home folder or at a disk's root would count
+        // as working on everything under it.
+        let home = Some(Path::new("/u/me"));
+        assert!(!same_folder_at("/u/me", "/u/me/w", home), "the home");
+        assert!(!same_folder_at("/u/me/w", "/u/me", home), "either way");
+        assert!(
+            !same_folder_at("/u/me", "/u/me", home),
+            "even the home itself"
+        );
+        assert!(!same_folder_at("/", "/w", home), "the root");
+        assert!(
+            !same_folder_at("/w", "/", None),
+            "the root, with no home known"
+        );
+        assert!(
+            same_folder_at("/u/me/w", "/u/me/w/x", home),
+            "inside the home: as before"
+        );
+        assert!(
+            same_folder_at("/u", "/u/me/w", home),
+            "above the home is no home"
+        );
+        #[cfg(windows)]
+        {
+            let home = Some(Path::new(r"C:\Users\Me"));
+            assert!(!same_folder_at(r"c:\users\me", r"C:\Users\Me\w", home));
+            assert!(!same_folder_at(r"C:\", r"C:\w", home));
         }
     }
 

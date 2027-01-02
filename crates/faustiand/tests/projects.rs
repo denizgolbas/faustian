@@ -6922,3 +6922,79 @@ async fn an_accepted_or_reopened_item_moves_its_parents_progress() {
     assert_eq!(parent().await, now(2, true));
     stop(c, &root).await;
 }
+
+/// Chats on items of one work-item project are on the same work (v2's `sameWork` "project"),
+/// each in its own worktree, folders side by side: each may write to the other without the user
+/// being asked (`peers`, the app's "Konuşabilir").
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn chats_on_items_of_one_project_are_on_the_same_work() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let repo = base.join("repo");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "plan"]);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let mut keys = Vec::new();
+    for item in ["m0n1p2", "t6v7w8"] {
+        let started = c
+            .call_raw("item.start", json!({"item": item, "account": "claude"}))
+            .await
+            .unwrap();
+        keys.push(started["chat"].as_str().unwrap().to_string());
+    }
+    // A chat outside the project, in another folder: the user is asked about it.
+    let other = base.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let far = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": other.to_string_lossy(), "prompt": "hello"}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let peers = |rows: &Value, key: &str| -> Value {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["key"] == key)
+            .map_or(Value::Null, |r| r["peers"].clone())
+    };
+    let nick = |rows: &Value, key: &str| -> String {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["key"] == key)
+            .unwrap()["nickname"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+            let want = json!([
+                {"nick": nick(&rows, &keys[1]), "ask": false},
+                {"nick": nick(&rows, &far), "ask": true},
+            ]);
+            last = peers(&rows, &keys[0]);
+            if last == want {
+                return;
+            }
+        }
+    })
+    .await;
+    stop(c, &root).await;
+    got.unwrap_or_else(|_| panic!("the first item's chat's peers are {last}"));
+}
