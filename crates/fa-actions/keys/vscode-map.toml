@@ -1,0 +1,47 @@
+# VS Code command → Faustian action (plan/03 §3.5; 00fyzh, UI-1.10).
+#
+# `cargo xtask keymap --vscode <checkout of microsoft/vscode>` reads VS Code's default key
+# bindings from its MIT-licensed sources and keeps only the commands below: those are
+# vscode-base-{mac,win,linux}.json. A user's keymap.json may name these VS Code commands too;
+# they are translated the same way. A command not in this file is dropped and listed in
+# vscode-coverage.json.
+#
+# One line per command: "vscode.command" = "our.action", or with the action's arguments as
+# JSON after a space in a literal string: "…" = 'pane.move {"dir": "left"}'.
+
+# Palette and quick open
+"workbench.action.showCommands" = 'palette.open {"prefix": ">"}'
+"workbench.action.quickOpen" = "file.quickOpen"
+
+# Editor groups are our panes
+"workbench.action.splitEditor" = "pane.split"
+"workbench.action.closeActiveEditor" = "pane.close"
+"workbench.action.focusLeftGroup" = "pane.focusPrev"
+"workbench.action.focusRightGroup" = "pane.focusNext"
+"workbench.action.focusPreviousGroup" = "pane.focusPrev"
+"workbench.action.focusNextGroup" = "pane.focusNext"
+"workbench.action.toggleMaximizeEditorGroup" = "pane.toggleFocusMode"
+"workbench.action.toggleZenMode" = "pane.toggleFocusMode"
+"workbench.action.moveActiveEditorGroupLeft" = 'pane.move {"dir": "left"}'
+"workbench.action.moveActiveEditorGroupRight" = 'pane.move {"dir": "right"}'
+"workbench.action.moveActiveEditorGroupUp" = 'pane.move {"dir": "up"}'
+"workbench.action.moveActiveEditorGroupDown" = 'pane.move {"dir": "down"}'
+
+# The bottom panel is the terminal drawer (design/KLAVYE.md, "VS Code tabanıyla çakışmalar")
+"workbench.action.terminal.toggleTerminal" = "drawer.toggle"
+"workbench.action.togglePanel" = "drawer.toggle"
+
+# Window and app
+"workbench.action.openSettings" = "settings.open"
+"workbench.action.newWindow" = "window.new"
+"workbench.action.files.openFolder" = "project.open"
+"workbench.action.files.openFileFolder" = "project.open"
+"workbench.action.quit" = "app.quit"
+
+# Edit, routed to whatever has the keyboard
+"editor.action.clipboardCopyAction" = "edit.copy"
+"editor.action.clipboardCutAction" = "edit.cut"
+"editor.action.clipboardPasteAction" = "edit.paste"
+"editor.action.selectAll" = "edit.selectAll"
+"undo" = "edit.undo"
+"redo" = "edit.redo"

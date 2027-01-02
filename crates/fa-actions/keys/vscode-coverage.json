@@ -1,0 +1,310 @@
+{
+  "source": {
+    "repository": "microsoft/vscode",
+    "version": "1.151.1",
+    "commit": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d",
+    "licence": "MIT"
+  },
+  "mac": {
+    "bindings": 743,
+    "kept": 25,
+    "unmappedBindings": 718,
+    "unmappedCommands": 613,
+    "dropped": [],
+    "mappedWithoutKey": [
+      "workbench.action.files.openFolder",
+      "workbench.action.focusNextGroup",
+      "workbench.action.focusPreviousGroup"
+    ]
+  },
+  "win": {
+    "bindings": 716,
+    "kept": 31,
+    "unmappedBindings": 685,
+    "unmappedCommands": 599,
+    "dropped": [],
+    "mappedWithoutKey": [
+      "workbench.action.focusNextGroup",
+      "workbench.action.focusPreviousGroup",
+      "workbench.action.quit"
+    ]
+  },
+  "linux": {
+    "bindings": 709,
+    "kept": 29,
+    "unmappedBindings": 680,
+    "unmappedCommands": 596,
+    "dropped": [],
+    "mappedWithoutKey": [
+      "workbench.action.focusNextGroup",
+      "workbench.action.focusPreviousGroup"
+    ]
+  },
+  "cmdKUnmapped": [
+    "copyFilePath",
+    "copyRelativeFilePath",
+    "editor.action.addCommentLine",
+    "editor.action.formatSelection",
+    "editor.action.moveSelectionToNextFindMatch",
+    "editor.action.nextCommentingRange",
+    "editor.action.previousCommentingRange",
+    "editor.action.removeCommentLine",
+    "editor.action.revealDefinitionAside",
+    "editor.action.selectFromAnchorToCursor",
+    "editor.action.setSelectionAnchor",
+    "editor.action.showHover",
+    "editor.action.trimTrailingWhitespace",
+    "editor.createFoldingRangeFromSelection",
+    "editor.debug.action.showDebugHover",
+    "editor.foldAll",
+    "editor.foldAllBlockComments",
+    "editor.foldAllExcept",
+    "editor.foldAllMarkerRegions",
+    "editor.foldRecursively",
+    "editor.removeManualFoldingRanges",
+    "editor.toggleFold",
+    "editor.toggleFoldRecursively",
+    "editor.unfoldAll",
+    "editor.unfoldAllExcept",
+    "editor.unfoldAllMarkerRegions",
+    "editor.unfoldRecursively",
+    "keybindings.editor.addKeybinding",
+    "keybindings.editor.defineWhenExpression",
+    "list.showHover",
+    "notebook.cell.changeLanguage",
+    "notebook.cell.expandCellInput",
+    "notebook.cell.expandCellOutput",
+    "notebook.cell.split",
+    "notifications.showList",
+    "saveAll",
+    "togglePeekWidgetFocus",
+    "toggleQuickDiffWidgetFocus",
+    "views.moveViewDown",
+    "views.moveViewLeft",
+    "views.moveViewRight",
+    "views.moveViewUp",
+    "workbench.action.addComment",
+    "workbench.action.closeAllEditors",
+    "workbench.action.closeAllGroups",
+    "workbench.action.closeEditorsInGroup",
+    "workbench.action.closeFolder",
+    "workbench.action.closeUnmodifiedEditors",
+    "workbench.action.compareEditor.openSide",
+    "workbench.action.editor.changeLanguageMode",
+    "workbench.action.evenEditorWidths",
+    "workbench.action.files.copyPathOfActiveFile",
+    "workbench.action.files.openLocalFolder",
+    "workbench.action.files.revealActiveFileInWindows",
+    "workbench.action.files.saveWithoutFormatting",
+    "workbench.action.focusAboveGroup",
+    "workbench.action.focusBelowGroup",
+    "workbench.action.joinEditorInGroup",
+    "workbench.action.keepEditor",
+    "workbench.action.keybindingsReference",
+    "workbench.action.moveEditorLeftInGroup",
+    "workbench.action.moveEditorRightInGroup",
+    "workbench.action.navigateToLastEditLocation",
+    "workbench.action.nextEditorInGroup",
+    "workbench.action.output.toggleOutput",
+    "workbench.action.pinEditor",
+    "workbench.action.previousEditorInGroup",
+    "workbench.action.selectTheme",
+    "workbench.action.showAllEditors",
+    "workbench.action.showHover",
+    "workbench.action.splitEditorDown",
+    "workbench.action.splitEditorInGroup",
+    "workbench.action.splitEditorLeft",
+    "workbench.action.splitEditorOrthogonal",
+    "workbench.action.splitEditorRight",
+    "workbench.action.splitEditorUp",
+    "workbench.action.unpinEditor",
+    "workbench.files.action.compareWithClipboard",
+    "workbench.files.action.compareWithSaved"
+  ],
+  "unread": [
+    {
+      "at": "src/vs/editor/contrib/folding/browser/folding.ts:1268",
+      "why": "unknown `i`"
+    },
+    {
+      "at": "src/vs/editor/contrib/inlineCompletions/browser/controller/commands.ts:322",
+      "why": "unknown `HideInlineCompletion.ID`"
+    },
+    {
+      "at": "src/vs/platform/quickinput/browser/quickInputActions.ts:18",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/platform/quickinput/browser/quickInputActions.ts:28",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/workbench/browser/actions/quickAccessActions.ts:253",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/workbench/browser/actions/quickAccessActions.ts:271",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/workbench/browser/parts/editor/diffEditorCommands.ts:89",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/workbench/browser/parts/editor/editorActions.ts:2693",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/workbench/browser/parts/editor/editorCommands.ts:657",
+      "why": "unknown `i`"
+    },
+    {
+      "at": "src/vs/workbench/browser/parts/editor/editorCommands.ts:689",
+      "why": "unknown `groupIndex`"
+    },
+    {
+      "at": "src/vs/workbench/browser/parts/titlebar/menubarControl.ts:308",
+      "why": "cannot read `…` (line 306)"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserDevToolsFeature.ts:63",
+      "why": "unknown `BrowserViewCommandId.ToggleDevTools`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserEditorChatFeatures.ts:914",
+      "why": "unknown `BrowserViewCommandId.AddElementToChat`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserEditorChatFeatures.ts:954",
+      "why": "unknown `BrowserViewCommandId.AddElementCommentToChat`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserEditorFindFeature.ts:305",
+      "why": "unknown `BrowserViewCommandId.ShowFind`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserEditorFindFeature.ts:329",
+      "why": "unknown `BrowserViewCommandId.HideFind`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserEditorFindFeature.ts:354",
+      "why": "unknown `BrowserViewCommandId.FindNext`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserEditorFindFeature.ts:358",
+      "why": "unknown `BrowserViewCommandId.FindNext`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserEditorFindFeature.ts:385",
+      "why": "unknown `BrowserViewCommandId.FindPrevious`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserEditorFindFeature.ts:389",
+      "why": "unknown `BrowserViewCommandId.FindPrevious`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserFavoritesFeature.ts:318",
+      "why": "unknown `BrowserViewCommandId.ToggleFavorite`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserHistoryFeature.ts:368",
+      "why": "unknown `BrowserViewCommandId.ShowHistory`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts:328",
+      "why": "unknown `BrowserViewCommandId.GoBack`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts:360",
+      "why": "unknown `BrowserViewCommandId.GoForward`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts:397",
+      "why": "unknown `BrowserViewCommandId.Reload`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts:425",
+      "why": "unknown `BrowserViewCommandId.HardReload`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts:452",
+      "why": "unknown `BrowserViewCommandId.FocusUrlInput`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserTabManagementFeatures.ts:254",
+      "why": "unknown `BrowserViewCommandId.QuickOpen`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserTabManagementFeatures.ts:435",
+      "why": "unknown `BrowserViewCommandId.NewTab`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/browserView/electron-browser/features/browserTabManagementFeatures.ts:543",
+      "why": "unknown `BrowserViewCommandId.OpenOrList`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/chat/browser/actions/chatActions.ts:801",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/workbench/contrib/chat/browser/actions/chatNewActions.ts:96",
+      "why": "cannot read `…` (line 88)"
+    },
+    {
+      "at": "src/vs/workbench/contrib/chat/browser/chatEditing/chatEditingEditorActions.ts:94",
+      "why": "unknown `next`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/chat/browser/chatEditing/chatEditingEditorActions.ts:200",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/workbench/contrib/chat/browser/chatEditing/chatEditingEditorActions.ts:265",
+      "why": "unknown `_accept`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/debug/browser/debug.contribution.ts:459",
+      "why": "`VIEWLET_ID` has more than one value"
+    },
+    {
+      "at": "src/vs/workbench/contrib/extensions/browser/extensions.contribution.ts:120",
+      "why": "`VIEWLET_ID` has more than one value"
+    },
+    {
+      "at": "src/vs/workbench/contrib/files/browser/explorerViewlet.ts:271",
+      "why": "`VIEWLET_ID` has more than one value"
+    },
+    {
+      "at": "src/vs/workbench/contrib/files/browser/fileActions.contribution.ts:124",
+      "why": "cannot read `…` (line 125)"
+    },
+    {
+      "at": "src/vs/workbench/contrib/output/browser/output.contribution.ts:702",
+      "why": "cannot read `…` (line 700)"
+    },
+    {
+      "at": "src/vs/workbench/contrib/preferences/browser/preferences.contribution.ts:884",
+      "why": "a key binding with no command id"
+    },
+    {
+      "at": "src/vs/workbench/contrib/scm/browser/scm.contribution.ts:119",
+      "why": "unknown `viewContainer.id`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/search/browser/search.contribution.ts:72",
+      "why": "unknown `viewContainer.id`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/searchEditor/browser/searchEditor.contribution.ts:534",
+      "why": "unknown `SearchEditorConstants.ToggleSearchEditorContextLinesCommandId`"
+    },
+    {
+      "at": "src/vs/workbench/contrib/terminal/browser/terminalCommands.ts:18",
+      "why": "cannot read `…` (line 19)"
+    },
+    {
+      "at": "src/vs/workbench/services/views/browser/viewsService.ts:569",
+      "why": "unknown `viewDescriptor.focusCommand`"
+    }
+  ]
+}

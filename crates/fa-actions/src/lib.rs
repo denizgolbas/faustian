@@ -10,8 +10,12 @@
 //! [`dump`] is what `faustian ui actions` prints; `tests/golden/actions.json` holds it, and
 //! `cargo run -p fa-actions --example dump` writes it again after a deliberate change.
 
+pub mod conflicts;
+pub mod keymap;
+pub mod layers;
 mod schema;
 mod table;
+pub mod when;
 
 use fa_ui::i18n::{Key, Locale};
 use serde_json::{Value, json};
