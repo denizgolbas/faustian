@@ -1030,3 +1030,45 @@ async fn an_agent_past_the_deepest_chain_is_let_on_by_the_users_card() {
     assert_eq!(cards, 2, "one card each time the user was asked");
     stop(c, &root).await;
 }
+
+/// plan/18's `agents.groupRunning` (v2's `GROUP_RUNNING`, 12): while that many agents are at
+/// work on the work a start goes into (the folder's tree here), the start is refused
+/// `team_group_running`; into another work it goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starts_into_a_work_with_as_many_agents_at_work_as_the_registry_lets_are_refused() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.groupRunning", "value": 2}),
+    )
+    .await
+    .unwrap();
+    let a = start(&c, &dir.path().join("w"), "hello a").await;
+    let other = dir.path().join("other");
+    start(&c, &other, "hello other").await;
+
+    // One agent at work in w (a child whose turn never ends; the cue as a JSON escape, so
+    // that a's own prompt does not hang a), and a itself in its turn: two.
+    let r = said(
+        &c,
+        &a,
+        r#"team-call start_agent {"account":"claude","folder":".","prompt":"hang\u002dturn"}"#,
+    )
+    .await;
+    let busy = started(&r);
+    page_until(&c, &busy, |p| p["meta"]["state"] == "running").await;
+    let r = said(&c, &a, &start_agent(json!({"prompt": "one more"}))).await;
+    assert!(refused(&r, "team_group_running: 2 agents"), "{r}");
+
+    // Another work has room.
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "hello there", "folder": other.to_string_lossy()})),
+    )
+    .await;
+    started(&r);
+    stop(c, &root).await;
+}

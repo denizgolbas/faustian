@@ -72,6 +72,9 @@
 //!   folder or one inside it, or in its item's project, with `mcp.sameWorkFree` on) counts in
 //!   no chain and no rate: only the loop guards `team_same_work_starts {max}`
 //!   (`agents.sameWorkStarts` in an hour) and, with a prompt, `team_same_work_hourly {max}`.
+//!   Refused `team_group_running {max}` while `agents.groupRunning` agents (plan/18, 12 by
+//!   default) are at work (starting, in a turn, or asking) on the work it goes into: its item's
+//!   project when the folder is in it, else the folder's tree (v2's `groupHold`).
 //!   A start past the deepest chain ([`limits::DEPTH`]) asks the user first with plan/18's
 //!   `agents.nestedStart` "ask" (its default): a `more_items` card in the caller's chat with
 //!   `what: "nested"` (v2's `mcpMoreNested`, [`more`]); allowed, the start runs again and the
@@ -1582,6 +1585,32 @@ impl Hub {
                     .is_some_and(|p| Path::new(&folder).starts_with(p)));
         let hops = {
             let mut chats = self.chats.lock().unwrap();
+            // The work the start goes into (its item's project when the folder is in it, else
+            // the folder's tree): past `agents.groupRunning` of its agents at work, refused, as
+            // v2's `groupHold`.
+            let in_project = project
+                .as_deref()
+                .filter(|p| Path::new(&folder).starts_with(p));
+            let busy = chats
+                .values()
+                .filter(|c| !c.chat.closed)
+                .filter(|c| matches!(c.chat.state.as_str(), "running" | "permission" | "starting"))
+                .map(view)
+                .filter(|v| {
+                    in_project.is_some_and(|p| v.project == Some(p))
+                        || reach::same_folder(v.folder, &folder)
+                })
+                .count();
+            let most = rules.caps.group_running;
+            if busy >= most {
+                return Err(Notice::new(
+                    "team_group_running",
+                    json!({"max": most}),
+                    format!(
+                        "{most} agents are already busy on this work; start more once some finish."
+                    ),
+                ));
+            }
             let e = chats.get_mut(me).ok_or_else(team_off)?;
             if same {
                 count_same_start(&mut e.session.same_starts, same_rules.starts)?;
