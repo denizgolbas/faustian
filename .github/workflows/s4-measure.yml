@@ -12,8 +12,8 @@ name: s4-measure
 #   - the kit's criterion wall clock (kod_bench, every scenario)
 #   - B9–B11: kod_bigfile's 1 GB probe (warm)
 #   - B4a, B5, B12, B20–B23 (core share) and kod_rope vs Ropey, once kod_bench has them (#1210)
-# With layouts_only (z10zfo), each job runs only B4a, B5 and B12, at CHUNK_MAX 256 and at 1024 +
-# no-wide-bits.
+# With layouts_only (z10zfo), each job runs only B4a, B5, B12 and the multi-cursor bench, at
+# CHUNK_MAX 256 and at 1024 + no-wide-bits.
 # Then one Linux job puts the 5 together: the median of the runs and the worst value of each
 # number (ci/kod/s4-median.py), into the job summary and an artifact.
 #
@@ -34,7 +34,7 @@ on:
         options: [macos-15, macos-15-intel, ubuntu-24.04, windows-2025]
         default: macos-15
       layouts_only:
-        description: "z10zfo: only B4a, B5 and B12, at CHUNK_MAX 256 and at 1024 + no-wide-bits"
+        description: "z10zfo: only B4a, B5, B12 and multi-cursor, at CHUNK_MAX 256 and at 1024 + no-wide-bits"
         type: boolean
         default: false
 
@@ -133,20 +133,25 @@ jobs:
           fi
           cargo run --locked --release -p kod_bench --example budgets -- "$RUNNER_TEMP/budgets" > "$RUNNER_TEMP/out/budgets.jsonl"
           cargo run --locked --release -p kod_bench --example ropey_compare -- 1,100 > "$RUNNER_TEMP/out/ropey-compare.jsonl"
-      # z10zfo (plan/p0/s4-editor-cekirdegi.md §5.2): the same B4a, B5 and B12 probes at the old
-      # default (CHUNK_MAX 256 with the 4-byte-char bitmap) and at 1024 without it, one after the
-      # other on the same machine. Odd runs start with 256, even runs with 1024, so neither layout
+      # z10zfo (plan/p0/s4-editor-cekirdegi.md §5.2): the same B4a, B5 and B12 probes, and
+      # ED-S4-07's multi-cursor bench, at the default (CHUNK_MAX 256 with the 4-byte-char bitmap)
+      # and at 1024 without it, one after the other on the same machine. Odd runs start with 256, even runs with 1024, so neither layout
       # always gets the fresher machine.
-      - name: B4a, B5, B12 at CHUNK_MAX 256 and at 1024 + no-wide-bits
+      - name: B4a, B5, B12 and multi-cursor at CHUNK_MAX 256 and at 1024 + no-wide-bits
         if: ${{ !cancelled() && inputs.layouts_only }}
         run: |
           at_256() {
             KOD_ROPE_CHUNK_MAX=256 cargo run --locked --release -p kod_bench \
               --example budgets -- "$RUNNER_TEMP/budgets" b4a,b5,b12 > "$RUNNER_TEMP/out/budgets-256.jsonl"
+            KOD_ROPE_CHUNK_MAX=256 cargo bench --locked -p kod_select \
+              --bench multi_cursor > "$RUNNER_TEMP/out/multi-cursor-256.md"
           }
           at_1024_nowide() {
             KOD_ROPE_CHUNK_MAX=1024 cargo run --locked --release -p kod_bench --features kod_rope/no-wide-bits \
               --example budgets -- "$RUNNER_TEMP/budgets" b4a,b5,b12 > "$RUNNER_TEMP/out/budgets-1024-nowide.jsonl"
+            # kod_select has no kod_rope feature of its own: select kod_rope too, so the feature applies.
+            KOD_ROPE_CHUNK_MAX=1024 cargo bench --locked -p kod_select -p kod_rope --features kod_rope/no-wide-bits \
+              --bench multi_cursor > "$RUNNER_TEMP/out/multi-cursor-1024-nowide.md"
           }
           if [ $(( ${{ matrix.run }} % 2 )) = 1 ]; then at_256; at_1024_nowide; else at_1024_nowide; at_256; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
