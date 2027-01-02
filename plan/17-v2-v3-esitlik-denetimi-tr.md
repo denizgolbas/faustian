@@ -128,6 +128,12 @@ Ayrıntı: plan/15 §12.
 | HES-14 | Ajanlar sayfası, Pano kartları, zil (bekleyenler), alt ajan sayısı | 6ywhky | kısmi → ölçüt eklendi | faustian board (Pano: bekleyen, çalışan, boşta); TUI ana ekranı → j2czny |
 | HES-15 | Çalışan ajan sayısı ve izin bekleyen sayısı durum çubuğunda; tıklayınca o sohbet | shb3jd | kısmi → ölçüt eklendi | faustian status (çalışan ve bekleyen sayısı) |
 
+**HES-01, HES-02, j7br22'nin kararları (koordinatör, 2 Ocak 2027).**
+- **Hesap ekle.** `accounts.add` v2'nin yedi aracının kartını v2 gibi yazar: id `<araç>-<ad>`, renk aracın kendi rengi, o alınmışsa v2'nin sıradaki rengi. Antigravity'nin tek girişi vardır, bu yüzden tek kartı olur: `antigravity-default`, isDefault, klasörü evdeki `.gemini`, kendi klasörü yok. Aracın programı kurulu değilse de kart eklenir; bunu girişte `sign_in_no_program` söyler. Sohbeti bugün yalnız Claude Code çalıştırır; öbür araçlar btdpg3'te gelir.
+- **Dosyaya yazma.** v3, hesapları listelerken v2'nin `accounts.json` dosyasına yazmaz, rengi olmayan karta da renk yazmaz. v2 bunu yüklerken yapıyordu. Satır aracın rengini gösterir. Bunu tests/accounts.rs `an_account_of_each_tool_is_added_listed_changed_and_removed` sınar: listeledikten sonra dosya bayt bayt aynı kalır.
+- **Bilerek farklı (HES-02).** Anahtar yenilemenin tetiği "4 saattir kullanılmadı"dır, v2'deki "anahtarın süresi geçti" değil. Nedeni, hub'ın anahtarı okumamasıdır.
+- **Bilerek farklı (HES-01).** `accounts.usageInterval` limit kaydında durur ama bugün hiçbir şeyi yönetmez. Hub kullanım için servisi okumaz; kullanımı ajanların söylediğinden alır. Codex ve Antigravity kullanım okuyucuları, bu araçlar v3'te çalışınca btdpg3'te gelir.
+
 ### Projeler/işler (14 özellik: 1 var, 0 kısmi, 13 eksik)
 
 | Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |

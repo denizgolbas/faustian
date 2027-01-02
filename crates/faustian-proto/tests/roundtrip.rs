@@ -2027,19 +2027,38 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         ),
         ""
     );
-    // "Hesap ekle": a Claude account of its own; its row back.
+    // "Hesap ekle": an account of one of v2's seven tools; its row back.
     let add = op("accounts.add").unwrap();
     assert!(add.description.contains("account_exists {id}"));
     assert_eq!(
         check_args("accounts.add", Some(&serde_json::json!({"label": "Work"}))),
         ""
     );
+    for tool in [
+        "claude",
+        "codex",
+        "gemini",
+        "grok",
+        "opencode",
+        "deepseek",
+        "antigravity",
+    ] {
+        assert_eq!(
+            check_args(
+                "accounts.add",
+                Some(&serde_json::json!({"label": "Work", "tool": tool}))
+            ),
+            "",
+            "{tool}"
+        );
+    }
     assert_ne!(
         check_args(
             "accounts.add",
-            Some(&serde_json::json!({"label": "Work", "tool": "codex"}))
+            Some(&serde_json::json!({"label": "Work", "tool": "cursor"}))
         ),
-        ""
+        "",
+        "a tool Faustian does not know"
     );
     assert_ne!(check_args("accounts.add", Some(&serde_json::json!({}))), "");
     assert_eq!(

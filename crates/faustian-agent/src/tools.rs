@@ -36,6 +36,11 @@ pub struct Tool {
     /// The tool's own sign-in command, after the program.
     pub login: &'static [&'static str],
     pub seen: Seen,
+    /// Its colour, the one its first account is shown in (v2's `TOOL_COLORS`).
+    pub color: &'static str,
+    /// Where a tool with one sign-in for the whole computer keeps it, under the home (v2's
+    /// `TOOLS[id].home`): its card's `directory`. None for the others.
+    pub home: Option<&'static str>,
 }
 
 /// Claude Code, the one tool v3 runs chats with.
@@ -46,6 +51,8 @@ pub const CLAUDE: Tool = Tool {
     env: Some("CLAUDE_CONFIG_DIR"),
     login: &[],
     seen: Seen::Claude,
+    color: "#d97757",
+    home: None,
 };
 
 /// The seven, in v2's order.
@@ -60,6 +67,8 @@ pub const TOOLS: [Tool; 7] = [
         // account is open there, is not opened by itself.
         login: &["login", "--device-auth"],
         seen: Seen::File("auth.json"),
+        color: "#10a37f",
+        home: None,
     },
     Tool {
         id: "gemini",
@@ -68,6 +77,8 @@ pub const TOOLS: [Tool; 7] = [
         env: Some("GEMINI_CLI_HOME"),
         login: &[],
         seen: Seen::File(".gemini/oauth_creds.json"),
+        color: "#4f8cfa",
+        home: None,
     },
     Tool {
         id: "grok",
@@ -76,6 +87,8 @@ pub const TOOLS: [Tool; 7] = [
         env: Some("GROK_HOME"),
         login: &["login"],
         seen: Seen::File("auth.json"),
+        color: "#c2c8d0",
+        home: None,
     },
     // OpenCode keeps its data, its sign-ins among it, under XDG_DATA_HOME: an account's folder
     // is its own. It also works with no sign-in, on its free models.
@@ -86,6 +99,8 @@ pub const TOOLS: [Tool; 7] = [
         env: Some("XDG_DATA_HOME"),
         login: &["auth", "login"],
         seen: Seen::Unknown,
+        color: "#fab283",
+        home: None,
     },
     // DeepSeek runs on OpenCode, with its API key as OpenCode's DeepSeek sign-in.
     Tool {
@@ -95,6 +110,8 @@ pub const TOOLS: [Tool; 7] = [
         env: Some("XDG_DATA_HOME"),
         login: &["auth", "login", "--provider", "deepseek"],
         seen: Seen::Unknown,
+        color: "#4d6bfe",
+        home: None,
     },
     // One sign-in, in the system's keyring: no folder to point it at.
     Tool {
@@ -104,6 +121,8 @@ pub const TOOLS: [Tool; 7] = [
         env: None,
         login: &["acp", "--login"],
         seen: Seen::Unknown,
+        color: "#9a7bf7",
+        home: Some(".gemini"),
     },
 ];
 
@@ -187,6 +206,20 @@ mod tests {
         assert_eq!(tool("deepseek").map(|t| t.program), Some("opencode"));
         assert!(tool("antigravity").is_some_and(Tool::single));
         assert_eq!(tool("cursor"), None, "one Faustian does not know");
+        let colours: Vec<&str> = TOOLS.iter().map(|t| t.color).collect();
+        assert_eq!(
+            colours,
+            [
+                "#d97757", "#10a37f", "#4f8cfa", "#c2c8d0", "#fab283", "#4d6bfe", "#9a7bf7"
+            ],
+            "v2's TOOL_COLORS"
+        );
+        let homes: Vec<Option<&str>> = TOOLS.iter().map(|t| t.home).collect();
+        assert_eq!(
+            homes,
+            [None, None, None, None, None, None, Some(".gemini")],
+            "only the one with a single sign-in keeps it in a folder of the home"
+        );
     }
 
     /// A sign-in file's being there is what is seen, not what it holds: one that cannot be read,
