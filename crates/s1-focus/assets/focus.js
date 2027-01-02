@@ -24,6 +24,17 @@
 // - A keydown whose chord is in the reserved list: preventDefault, stop, key.chord {chord,
 //   repeat}. Never while the key belongs to an input method (isComposing or keyCode 229).
 // - focus.changed {has, editable, role?, label?} whenever any of the four changes.
+// - The Meta or Control key down with no other modifier: key.mod {meta, ctrl}, the one that
+//   is down true; up, or another key while it is down, or the page losing the keyboard: key.mod
+//   {meta: false, ctrl: false}. The host times the hold (hint mode; a page's timers sleep in a
+//   hidden window).
+// - A click or a scroll while the command key is down alone, or while the hints show:
+//   key.mod {meta: false, ctrl: false} (it ends hint mode, as a key does).
+// - key.hints {on} from the host: on, a badge over each shown element that has
+//   aria-keyshortcuts, with its first key (⌥⌘J on macOS, Ctrl+Alt+J elsewhere: init.platform,
+//   else the engine's navigator.platform); off, none. A badge that does not fit in the page is
+//   not drawn; when two touch (a narrow pane), only those of [data-hint-own] elements are left.
+//   The badges are aria-hidden: a screen reader reads aria-keyshortcuts itself.
 // - key.reserved {chords} from the host replaces the reserved list. "*" among them: every
 //   keydown with a chord is sent so (the host waits for the second key of ⌘K ⌘←).
 // - The focused element was taken out of the page (it drew that part again) and nothing else
@@ -223,8 +234,119 @@
     queueReport();
   }
 
+  // Hint mode: the command key held alone (key.mod); the host says when the badges show.
+  let modDown = null; // "meta" or "control" while it is down alone
+  let badges = []; // {b, own}
+  let hintsOn = false;
+  let mac = false;
+
+  function modUp() {
+    if (modDown === null) return;
+    bridge.send("key.mod", { meta: false, ctrl: false });
+    modDown = null;
+  }
+
+  function noteMod(e) {
+    const bare = e.key === "Meta" ? "meta" : e.key === "Control" ? "control" : null;
+    if (bare !== null && modDown === null && !e.repeat) {
+      const other = (bare === "meta" ? e.ctrlKey : e.metaKey) || e.altKey || e.shiftKey;
+      if (!other) {
+        modDown = bare;
+        bridge.send("key.mod", { meta: bare === "meta", ctrl: bare === "control" });
+        return;
+      }
+    }
+    if (bare === null || bare !== modDown) modUp();
+  }
+
+  // A click (⌘-click too) or a scroll ends hint mode, as a key does: while the command key is
+  // down alone here, or while the hints show (the keyboard may be in another page).
+  function onPointer() {
+    if (modDown === null && !hintsOn) return;
+    modDown = null;
+    bridge.send("key.mod", { meta: false, ctrl: false });
+  }
+
+  function onKeyUp(e) {
+    if ((e.key === "Meta" && modDown === "meta") || (e.key === "Control" && modDown === "control")) modUp();
+  }
+
+  const MAC_SIGNS = { Control: "⌃", Alt: "⌥", Shift: "⇧", Meta: "⌘" };
+  const OTHER_NAMES = { Control: "Ctrl", Meta: "Win", Alt: "Alt", Shift: "Shift" };
+  const KEY_SIGNS = {
+    ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: "Esc", Space: "Space",
+    PageUp: "PgUp", PageDown: "PgDn", Delete: "Del",
+  };
+
+  // The first key aria-keyshortcuts names ("Meta+Alt+J Control+Alt+J"), as the design writes it.
+  function hintText(shortcuts) {
+    const first = String(shortcuts || "").trim().split(/\s+/)[0];
+    if (!first) return "";
+    const parts = first.split("+");
+    const key = parts.pop();
+    const mods = Object.keys(MAC_SIGNS).filter((m) => parts.includes(m));
+    const keyText = mac && key === "Enter" ? "↵" : KEY_SIGNS[key] || (key.length === 1 ? key.toUpperCase() : key);
+    if (mac) return mods.map((m) => MAC_SIGNS[m]).join("") + keyText;
+    return ["Control", "Meta", "Alt", "Shift"].filter((m) => mods.includes(m)).map((m) => OTHER_NAMES[m]).concat([keyText]).join("+");
+  }
+
+  function setHints(on) {
+    for (const { b } of badges) b.remove();
+    badges = [];
+    hintsOn = on;
+    if (!on) return;
+    const height = g.innerHeight || 0;
+    const width = g.innerWidth || 0;
+    for (const el of doc.querySelectorAll("[aria-keyshortcuts]")) {
+      if (el.closest("[inert], [hidden]")) continue;
+      const r = el.getClientRects()[0];
+      if (!r || r.width === 0 || r.bottom < 0 || r.top > height || r.right < 0 || r.left > width) continue;
+      const text = hintText(el.getAttribute("aria-keyshortcuts"));
+      if (!text) continue;
+      const b = doc.createElement("span");
+      b.setAttribute("aria-hidden", "true");
+      b.setAttribute("data-faustian-hint", "");
+      b.textContent = text;
+      // The island CSP allows no style element: the badge is styled through the CSSOM. As
+      // design/app/screens/ajanlar.js draws it (state "ipucu"): the focus colour, 20 px, 11 px.
+      const s = b.style;
+      s.position = "fixed";
+      s.left = `${Math.max(0, Math.round(r.left))}px`;
+      s.top = `${Math.max(0, Math.round(r.top) - 10)}px`;
+      s.zIndex = "2147483647";
+      s.pointerEvents = "none";
+      s.boxSizing = "border-box";
+      s.height = "20px";
+      s.padding = "0 6px";
+      s.borderRadius = "5px";
+      s.background = "var(--focus, #ffd60a)";
+      s.color = "var(--bg-0, #111113)";
+      s.font = "600 11px/20px system-ui, -apple-system, sans-serif";
+      s.whiteSpace = "nowrap";
+      doc.body.appendChild(b);
+      badges.push({ b, own: el.hasAttribute("data-hint-own") });
+    }
+    // The badges do not cover the page: one that does not fit in it is not drawn; when two
+    // touch (a narrow pane), only the page's own ([data-hint-own]) are left.
+    const box = ({ b }) => b.getClientRects()[0];
+    const fits = (x) => {
+      const r = box(x);
+      return r && r.left >= 0 && r.top >= 0 && r.right <= width && r.bottom <= height;
+    };
+    const touch = (x, y) => {
+      const a = box(x);
+      const c = box(y);
+      return a.left <= c.right && c.left <= a.right && a.top <= c.bottom && c.top <= a.bottom;
+    };
+    let kept = badges.filter(fits);
+    if (kept.some((x, i) => kept.slice(i + 1).some((y) => touch(x, y)))) kept = kept.filter((x) => x.own);
+    for (const x of badges) if (!kept.includes(x)) x.b.remove();
+    badges = kept;
+  }
+
   function onKeyDown(e) {
-    if (composing(e)) return;
+    if (composing(e)) return modUp();
+    noteMod(e);
     const chord = chordOf(e);
     if (chord === null || !(reserved.has(chord) || reserved.has("*"))) return;
     e.preventDefault();
@@ -292,6 +414,8 @@
       parts = Object.entries(options.parts).filter(([, selector]) => typeof selector === "string");
     }
     setReserved(init && init.reserved);
+    const platform = (init && init.platform) || (/Mac/.test((g.navigator && g.navigator.platform) || "") ? "mac" : "");
+    mac = platform === "mac";
     before = sentinel();
     after = sentinel();
     doc.body.insertBefore(before, doc.body.firstChild);
@@ -301,6 +425,10 @@
     // Bubble on window: after every handler of the page.
     if (escapeLeaves) g.addEventListener("keydown", onKeyDownUnused, false);
     if (parts.length) g.addEventListener("keydown", onTabUnused, false);
+    g.addEventListener("keyup", onKeyUp, true);
+    g.addEventListener("blur", modUp);
+    g.addEventListener("pointerdown", onPointer, true);
+    g.addEventListener("wheel", onPointer, { capture: true, passive: true });
     doc.addEventListener("focusin", onFocusIn);
     doc.addEventListener("focusout", queueReport);
     g.addEventListener("focus", queueReport);
@@ -313,6 +441,7 @@
     }
     bridge.on("focus.enter", (msg) => enter(msg.b && msg.b.entry, msg.b && msg.b.part));
     bridge.on("key.reserved", (msg) => setReserved(msg.b && msg.b.chords));
+    bridge.on("key.hints", (msg) => setHints(!!(msg.b && msg.b.on)));
     queueReport();
   }
 

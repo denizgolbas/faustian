@@ -43,7 +43,7 @@ Tablolar macOS tuşlarıyla yazıldı. Windows ve Linux'ta:
 
 **Tek harfli tuşlar** (Y, A, N, S, R, J, K, O, M, T, 1…9): yalnız bir kart ya da liste odaktayken çalışır; yazı alanında asla. Yeni izin kartı odağı çalmaz, ekran okuyucuya duyurulur.
 
-**İpucu kipi:** ⌘ (Windows/Linux'ta Ctrl) 400 ms basılı tutulunca görünen her hedefin kısayolu üstünde belirir (ekran 04, durum "ipucu").
+**İpucu kipi:** ⌘ (Windows/Linux'ta Ctrl) 400 ms basılı tutulunca görünen her hedefin kısayolu üstünde belirir (ekran 04, durum "ipucu" ve "ipucuYan"; rozet `.kbd.hint`). Başka bir tuş, bırakmak, fare tıklaması, kaydırma ya da pencerenin odağı kaybetmesi kipi kapatır. Windows/Linux'ta Ctrl+Alt (AltGr) kipi açmaz. Bölmeye sığmayan rozet çizilmez; bir bölmede rozetler birbirine değerse yalnız bölmenin kendi rozeti kalır. Süreyi uygulama tutar (sayfanın zamanlayıcısı gizli pencerede uyur).
 
 ## Her yerde
 
@@ -175,6 +175,8 @@ Pencere en çok dört bölgedir. F6 sırayla gezer, ⇧F6 geri. **F6 sırası DO
 2. **Ray** (`navigation`, "Ray"): Yeni ajan → sohbet ara → sayfalar (Pano … Önizleme) → Takipte → proje grupları (her grupta sohbetler, Önemli önce) → hesap ölçerleri.
 3. **Tuval** (`main`): düzen çubuğu → bölmeler soldan sağa, yukarıdan aşağı. Bölmenin içinde: başlık (ad, durum, eylemler) → içerik (kartlar, eylemleri) → yazma kutusu → yazma kutusunun seçicileri → gönder.
 4. **Yan bölge** (varsa): Odak'ta bağlam rafı, terminal çekmecesi (`data-region="4"`).
+
+**Yan yana bölmeler tuvalin içindedir:** F6 ve ⇧F6 onlara tuvalin durakları olarak soldan sağa uğrar; her bölme bir duraktır ve bu sıra ekran okuyucunun okuma sırasıyla aynıdır (ekran 04, durum "ipucuYan"; uygulamada `faustian-app/src/focus.rs` halkası).
 
 **Ray sağdaysa** DOM'da da tuvalden sonra gelir: F6 ve Tab sırası üst çubuk → tuval → ray. Ray gizliyse yoktur.
 

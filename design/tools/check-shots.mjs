@@ -28,7 +28,7 @@ export const BLOCK_TOL = 32;
  *  satırı eksikken 288 idi. */
 export const MAX_BLOCKS = 8;
 /** Adı durum.tema.dil.webp olan görüntüler; varyant/ altındaki karşılaştırma görüntüleri değil. */
-const NAME = /^([A-Za-z0-9-]+)\.(dark|light|dark-warm)\.(tr|en)\.webp$/;
+const NAME = /^([A-Za-z0-9-]+)\.(dark|light|dark-warm|dark-hc|light-hc)\.(tr|en)\.webp$/;
 
 /** `root`/shots'taki görüntüler: [{screen, state, theme, lang, file}]. */
 export function shotList(root, only) {
