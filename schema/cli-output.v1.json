@@ -27,6 +27,9 @@
     },
     {
       "$ref": "#/$defs/schema"
+    },
+    {
+      "$ref": "#/$defs/ui.keymap.check"
     }
   ],
   "$defs": {
@@ -210,6 +213,28 @@
       "properties": {
         "type": {
           "const": "schema"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "ui.keymap.check": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/KeymapCheckDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "ui.keymap.check"
         },
         "ok": {
           "const": true
@@ -806,6 +831,169 @@
         "schema"
       ],
       "description": "`faustian schema --json`: a schema in a document."
+    },
+    "KeymapCheckDoc": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file checked; null when none was given and the data root has no keymap.json."
+        },
+        "os": {
+          "type": "string",
+          "description": "Whose keys were checked: `mac`, `win` or `linux` (this computer's)."
+        },
+        "clean": {
+          "type": "boolean",
+          "description": "Nothing to fix: the file reads, every entry of it was taken, no layer has duplicates.\nShadowing across layers (the Faustian keys over VS Code's) does not count."
+        },
+        "invalid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeymapInvalid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the file stops reading as JSON. The app ignores such a file and keeps the\ndefaults; the rest of this document is the defaults' report."
+        },
+        "taken": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "The file's entries that were taken (bindings and `-command` removals)."
+        },
+        "dropped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeymapDropped"
+          },
+          "description": "The file's entries that were not, and why."
+        },
+        "bindings": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "The bindings of the map in force: VS Code's base, Faustian's keys and the file's."
+        },
+        "duplicates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeymapConflict"
+          },
+          "description": "Two bindings of one layer on the same keys and `when`, doing different things: the\nearlier never runs."
+        },
+        "shadowed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeymapConflict"
+          },
+          "description": "A binding a higher layer takes over (same keys, no `when` or the same one)."
+        }
+      },
+      "required": [
+        "os",
+        "clean",
+        "taken",
+        "dropped",
+        "bindings",
+        "duplicates",
+        "shadowed"
+      ],
+      "description": "`faustian ui keymap check`: a keymap.json over the default keys (plan/03 §3.5, 00fyzh\nUI-1.11). Read from files only: the app need not run."
+    },
+    "KeymapInvalid": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "column": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "column",
+        "message"
+      ]
+    },
+    "KeymapDropped": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The entry's `key` as written."
+        },
+        "command": {
+          "type": "string",
+          "description": "The entry's `command` as written."
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "command",
+        "reason"
+      ]
+    },
+    "KeymapConflict": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "string",
+          "description": "The chord, VS Code's way round with a space between keys (`cmd-k cmd-s`)."
+        },
+        "loser": {
+          "$ref": "#/$defs/KeymapBinding",
+          "description": "The binding that never runs."
+        },
+        "winner": {
+          "$ref": "#/$defs/KeymapBinding",
+          "description": "The one that runs instead."
+        }
+      },
+      "required": [
+        "keys",
+        "loser",
+        "winner"
+      ]
+    },
+    "KeymapBinding": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "args": true,
+        "when": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layer": {
+          "type": "string",
+          "description": "`base` (VS Code's defaults), `faustian` or `user`."
+        }
+      },
+      "required": [
+        "action",
+        "layer"
+      ]
     }
   }
 }

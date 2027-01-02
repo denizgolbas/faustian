@@ -153,6 +153,7 @@ pub const NOUNS: &[Noun] = &[
     n("update", "Updates", None),
     n("daemon", "faustiand: start, stop, logs, service", None),
     n("hub", "The hub's life-cycle files, read without connecting", None),
+    n("ui", "The app's windows, panes, actions and keymap", None),
 ];
 
 /// Every command, in the order `help` lists them.
@@ -375,6 +376,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("daemon dial-stdio", "", I, "The far side of `-H ssh://…`"),
     // The life-cycle files, without connecting (HUB-12's `faustian hub status`)
     c("hub status", "", J, "The hub's state from hub.json, without connecting; exit 3 if not running"),
+    // The app's key map, from files: the app need not run (00fyzh, UI-1.11)
+    c("ui keymap check", "[file]", J, "Check a keymap.json over the default keys (the data root's when no file is given); exit 1 unless clean"),
 ];
 
 /// v2's hidden top-level words that are not a canonical command's alias (plan/11 §12).

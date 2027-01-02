@@ -14,6 +14,7 @@ name = "faustian"
 path = "src/main.rs"
 
 [dependencies]
+fa-actions = { path = "../fa-actions" }
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "color", "env", "string"] }
 faustian-hub-life = { path = "../faustian-hub-life" }
 faustian-link = { path = "../faustian-link" }

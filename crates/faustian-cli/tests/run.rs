@@ -169,7 +169,15 @@ fn help_json_is_the_whole_tree() {
         .collect();
     assert_eq!(
         on,
-        ["status", "call", "schema", "version", "help", "hub status"]
+        [
+            "status",
+            "call",
+            "schema",
+            "version",
+            "help",
+            "hub status",
+            "ui keymap check"
+        ]
     );
     assert_eq!(v["exitCodes"]["130"], "interrupted (Ctrl+C) during a wait");
     assert!(
