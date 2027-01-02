@@ -15,9 +15,6 @@ use tokio::sync::watch;
 pub struct Opts {
     /// Exit after this long with no client connected and no agent at work; zero: never.
     pub idle: Duration,
-    /// `--headless`: a server with no screen; `hub.status` says it, and the CLI's commands
-    /// run with no window open.
-    pub headless: bool,
 }
 
 /// `--ui-key-stdin`: the one line the starter wrote on this hub's stdin, then the pipe's end.
@@ -59,10 +56,7 @@ pub const IDLE: Duration = Duration::from_secs(30);
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts {
-            idle: IDLE,
-            headless: false,
-        }
+        Opts { idle: IDLE }
     }
 }
 
@@ -109,6 +103,17 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
 /// (`faustian_hub_wire::Conn::proven_ui`). In memory only, and kept only as
 /// `faustian_hub_wire::verify::piped_key` says: a signed hub keeps it from the app alone.
 pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::UiKey>) -> i32 {
+    run_with(root, opts, ui_key, false)
+}
+
+/// [`run_keyed`], and `headless` (`--headless`): a server with no screen; `hub.status` says it,
+/// and the CLI's commands run with no window open.
+pub fn run_with(
+    root: &Root,
+    opts: &Opts,
+    ui_key: Option<faustian_link::auth::UiKey>,
+    headless: bool,
+) -> i32 {
     // The key came on stdin: no process the hub starts gets the pipe it came in.
     if ui_key.is_some() {
         stdin_to_null();
@@ -198,7 +203,7 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());
-        ops.set_headless(opts.headless);
+        ops.set_headless(headless);
         // How the hub tells an agent's process, and why not by cgroup (o29j8t).
         for (key, note) in tree_notes {
             server.note(key, note);

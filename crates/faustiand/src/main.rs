@@ -74,13 +74,14 @@ fn main() -> ExitCode {
     }
     let mut opts = faustiand::daemon::Opts::default();
     let mut ui_key = None;
+    let mut headless = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             // plan/05 §2.3: the starter has already detached this process.
             "--detach" => {}
             // A server with no screen (460n92 brings its service): `hub.status` says it.
-            "--headless" => opts.headless = true,
+            "--headless" => headless = true,
             "--idle-ms" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(ms) => opts.idle = Duration::from_millis(ms),
                 None => return usage("--idle-ms needs a number"),
@@ -93,5 +94,5 @@ fn main() -> ExitCode {
             other => return usage(&format!("unknown argument {other}")),
         }
     }
-    ExitCode::from(faustiand::daemon::run_keyed(&root, &opts, ui_key) as u8)
+    ExitCode::from(faustiand::daemon::run_with(&root, &opts, ui_key, headless) as u8)
 }

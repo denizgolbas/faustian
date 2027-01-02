@@ -320,6 +320,35 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
     same::<HubMetricsData>(&sample, "hub.metrics");
 }
 
+/// `hub.status` (rfmv8x): v2's `windows` (each the app's connection, v3's proven one marked),
+/// `headless` for a hub with no screen, and `phone` as v3's hub says it: null, no phone access
+/// yet. The same answer read into the type; a word for `headless` is refused.
+#[test]
+fn hub_status_says_v2s_windows_headless_and_a_null_phone() {
+    let sample = serde_json::json!({
+        "protocol": PROTOCOL, "headless": false, "version": "3.0.0", "pid": 42, "state": "ready",
+        "windows": [
+            {"id": "c1", "label": "faustian-app", "chats": 2, "proven": true},
+            {"id": "c4", "label": "second-window", "chats": 0, "proven": false}
+        ]
+    });
+    same::<HubStatusData>(&sample, "hub.status");
+    let data: HubStatusData = serde_json::from_value(sample.clone()).unwrap();
+    assert_eq!(data.headless, Some(false));
+    assert_eq!(data.windows.as_ref().map(Vec::len), Some(2));
+    assert_eq!(check_data("hub.status", Some(&sample)), "");
+    let mut v3 = sample.clone();
+    v3["phone"] = Value::Null;
+    v3["headless"] = serde_json::json!(true);
+    v3["windows"] = serde_json::json!([]);
+    assert_eq!(check_data("hub.status", Some(&v3)), "", "{v3}");
+    let read: HubStatusData = serde_json::from_value(v3).unwrap();
+    assert_eq!((read.phone, read.headless), (None, Some(true)));
+    let mut odd = sample;
+    odd["headless"] = serde_json::json!("yes");
+    assert_ne!(check_data("hub.status", Some(&odd)), "");
+}
+
 /// `limits.list` (0zx3k0): a read op of the app, the CLI, and agents and outside clients
 /// through MCP `get_limits`; a row of one part, one of two named
 /// parts, a choice, a list, and one with no limit (no default, no value) read into the type and

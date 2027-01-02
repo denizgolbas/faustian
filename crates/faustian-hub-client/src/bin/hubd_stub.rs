@@ -592,6 +592,8 @@ fn on_call(
             let mut v = wire(&HubStatusData {
                 protocol: faustian_proto::PROTOCOL as u64,
                 phone: None,
+                // A stand-in for a hub with a window: not a screenless server.
+                headless: Some(false),
                 phones: None,
                 windows: None,
                 jobs: None,
