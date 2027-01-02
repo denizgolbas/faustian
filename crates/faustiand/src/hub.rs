@@ -457,6 +457,9 @@ pub struct Hub {
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
     /// The port of the HTTP MCP endpoint the hub keeps ([`crate::mcp::keep`]), while it has one.
     mcp_port: std::sync::OnceLock<watch::Receiver<Option<u16>>>,
+    /// Started with `--headless` (a server with no screen): no window ever comes, and the CLI
+    /// takes the hub as running without one (`hub.status`'s `headless`).
+    headless: AtomicBool,
     /// The MCP clients outside Faustian and their grants (`remote/clients.json`).
     clients: crate::mcp::clients::Clients,
     /// The team messages waiting for their answers (locked after `chats`, never before).
@@ -2006,6 +2009,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
             mcp_port: std::sync::OnceLock::new(),
+            headless: AtomicBool::new(false),
             clients: crate::mcp::clients::Clients::load(root),
             team: Mutex::new(team_ops::State::default()),
             reach: Mutex::new(team_ops::ask::ReachNow::new(crate::reach_file::load(root))),
@@ -2624,6 +2628,11 @@ impl Hub {
     /// Tells the hub its server (for [`Hub::clients`]).
     pub fn set_server(&self, server: faustian_hub_wire::Server) {
         let _ = self.server.set(server);
+    }
+
+    /// Says the hub runs with no screen (`--headless`): before it serves.
+    pub fn set_headless(&self, on: bool) {
+        self.headless.store(on, Ordering::Relaxed);
     }
 
     /// Clients connected now.
@@ -5967,9 +5976,12 @@ impl Handler for Hub {
                 "epoch": self.epoch,
                 "chats": self.chat_count(),
                 "clients": self.clients(),
-                // v2's: the app's connections (no `phone`: v3 has no phone access yet, and
-                // v2's CLI reads a missing one as off).
+                // v2's: the app's connections. `phone` is null: v3 has no phone access yet
+                // (v2's CLI reads it as off).
                 "windows": self.windows(),
+                "phone": null,
+                // With no window, the CLI takes the hub as running only when this is true.
+                "headless": self.headless.load(Ordering::Relaxed),
                 "working": self.working_count(),
                 // The port of the HTTP MCP endpoint the hub gives agents now (null: none yet,
                 // or it is starting again; an agent that starts meanwhile gets its own stdio).

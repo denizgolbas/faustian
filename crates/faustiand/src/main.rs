@@ -13,7 +13,9 @@ use std::time::Duration;
 
 fn usage(e: &str) -> ExitCode {
     faustiand::errln!("faustiand: {e}");
-    faustiand::errln!("usage: faustiand [--detach] [--idle-ms N] [--ui-key-stdin] [--home DIR]");
+    faustiand::errln!(
+        "usage: faustiand [--detach] [--idle-ms N] [--ui-key-stdin] [--headless] [--home DIR]"
+    );
     faustiand::errln!(
         "       faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT"
     );
@@ -77,6 +79,8 @@ fn main() -> ExitCode {
         match a.as_str() {
             // plan/05 §2.3: the starter has already detached this process.
             "--detach" => {}
+            // A server with no screen (460n92 brings its service): `hub.status` says it.
+            "--headless" => opts.headless = true,
             "--idle-ms" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(ms) => opts.idle = Duration::from_millis(ms),
                 None => return usage("--idle-ms needs a number"),

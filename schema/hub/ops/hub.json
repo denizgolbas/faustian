@@ -844,7 +844,12 @@
             "minimum": 1
           },
           "phone": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether phone access is on. v3's hub says null (absent): it has no phone access yet (rfmv8x); v2's CLI reads that as off."
+          },
+          "headless": {
+            "type": "boolean",
+            "description": "The hub was started with --headless (a server with no screen): no window comes, and the CLI takes the hub as running without one (rfmv8x)."
           },
           "phones": {
             "type": "integer",
@@ -864,6 +869,10 @@
                 "chats": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "proven": {
+                  "type": "boolean",
+                  "description": "The proven window (plan/19-pencere-kaniti-tr.md), the one the owner's work goes to. v3's hub only."
                 }
               },
               "required": [
