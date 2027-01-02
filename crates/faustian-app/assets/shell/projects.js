@@ -259,7 +259,19 @@
     const ttl = el('td', 'ttl');
     const name = el('button', `ell nm${s === 'dropped' ? ' strike' : ''}`, it.error ? it.id : (it.title || it.id));
     name.type = 'button';
-    name.addEventListener('click', () => { if (picked !== it.id) { asking = null; if (editing && !editing.sent) { editing = null; } } picked = it.id; FS.redraw(); });
+    // The whole row picks the item (65zm7t), not only its name: a click on its empty room, its
+    // second line or a cell does too. Its name stays the button the keyboard reaches (Enter and
+    // Space click it, and the click comes up here). A click on another button or a link in the
+    // row is that one's; one that ends a text selection picks nothing.
+    tr.addEventListener('click', (e) => {
+      const at = e.target instanceof Element ? e.target.closest('button, a, input, textarea, select, [role=button]') : null;
+      if (at && at !== name) { return; }
+      const chosen = window.getSelection ? String(window.getSelection() || '') : '';
+      if (chosen && e.detail > 0) { return; }
+      if (picked !== it.id) { asking = null; if (editing && !editing.sent) { editing = null; } }
+      picked = it.id;
+      FS.redraw();
+    });
     const sub = el('span', 'fa-pj-sub');
     sub.append(el('span', 'mono', it.error ? whereBad(it) : it.id));
     if (it.error) { sub.append(el('span', 'ell err', whyBad(it))); }

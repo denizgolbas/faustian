@@ -40,6 +40,9 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-tbl .nm { all: unset; display: block; max-width: 100%; font-weight: 500; color: var(--tx); cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fa-pj-tbl .nm:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; border-radius: 3px; }
 .fa-pj-tbl .strike { text-decoration: line-through; color: var(--tx2); }
+/* The whole row picks its item (65zm7t): its pointer and its hover are the row's, not its name's. */
+.fa-pj-tbl tbody tr[data-item] { cursor: default; }
+.fa-pj-tbl tbody tr[data-item]:not(.sel):hover td { background: var(--bg2); }
 .fa-pj-tbl tr.sel td { background: var(--bg3); }
 .fa-pj-tbl tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--ember); }
 .fa-pj-grp td { background: var(--bg1); font-size: 12px; font-weight: 600; color: var(--tx2); padding-top: 10px; }
