@@ -51,6 +51,39 @@ pub struct TransitLine {
     pub note: Option<String>,
 }
 
+/// A Rust-hub file whose run said green (exit 0, no failure) but that passed fewer checks than the
+/// Node hub in the same file on the same platform: it stopped early and quietly (a test waiting for
+/// good on something the hub refuses, then ending with nothing left to do). It is not green.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FalseGreen {
+    pub hub: Hub,
+    pub platform: String,
+    pub file: String,
+    pub passed: u32,
+    /// What the Node hub passed in the file.
+    pub node_passed: u32,
+}
+
+/// The checks the Node hub passed in `file` on `platform`, when the report has its result.
+pub fn node_passed(results: &[RunResult], platform: &str, file: &str) -> Option<u32> {
+    results
+        .iter()
+        .find(|r| r.hub == Hub::Node && r.cli_bin.is_none() && r.platform == platform)
+        .map(|r| {
+            r.files
+                .iter()
+                .find(|f| f.file == file)
+                .map_or(0, |f| f.passed)
+        })
+}
+
+/// Whether a file is green: its run said so and, against the Node hub's passed checks in the same
+/// file (`node_passed`, when known), it passed no fewer, so none was never reached. Exit 0 alone is
+/// not enough (2mwct1).
+pub fn is_green(f: &FileResult, node_passed: Option<u32>) -> bool {
+    f.status == Status::Green && node_passed.is_none_or(|n| f.passed >= n)
+}
+
 /// Per file: how the oracle knows which hub answered.
 #[derive(Debug, Serialize)]
 pub struct ProofLine {
@@ -83,6 +116,9 @@ pub struct Report {
     pub transit: Vec<TransitLine>,
     /// Node/v2 files that failed: these are errors.
     pub red: Vec<TransitLine>,
+    /// Rust-hub files that ended with exit 0 after fewer checks than the Node hub passed: not
+    /// green (sahte yeşil).
+    pub false_green: Vec<FalseGreen>,
     pub registered: Vec<Registered>,
     /// Which hub answered, per file and run.
     pub proof: Vec<ProofLine>,
@@ -123,6 +159,7 @@ pub fn build(
     let mut hubs = Vec::new();
     let mut transit = Vec::new();
     let mut red = Vec::new();
+    let mut false_green = Vec::new();
     let mut proof = Vec::new();
     for r in results {
         // The CLI lane's result (rfmv8x) is no hub's: its files are a few of the set, and its
@@ -152,12 +189,26 @@ pub fn build(
         }
         let by: BTreeMap<&str, &FileResult> =
             r.files.iter().map(|f| (f.file.as_str(), f)).collect();
+        // The Rust hub's files are measured against the Node hub's on the same platform.
+        let node = |file: &str| {
+            (r.hub == Hub::Rust)
+                .then(|| node_passed(results, &r.platform, file))
+                .flatten()
+        };
+        for f in &r.files {
+            if f.status == Status::Green && !is_green(f, node(&f.file)) {
+                false_green.push(FalseGreen {
+                    hub: r.hub,
+                    platform: r.platform.clone(),
+                    file: f.file.clone(),
+                    passed: f.passed,
+                    node_passed: node(&f.file).unwrap_or(0),
+                });
+            }
+        }
         let green = set
             .iter()
-            .filter(|f| {
-                by.get(f.as_str())
-                    .is_some_and(|x| x.status == Status::Green)
-            })
+            .filter(|f| by.get(f.as_str()).is_some_and(|x| is_green(x, node(f))))
             .count();
         let not_run: Vec<String> = set
             .iter()
@@ -196,6 +247,7 @@ pub fn build(
         hubs,
         transit,
         red,
+        false_green,
         registered: manifest.registered.clone(),
         missing: [Hub::Node, Hub::Rust]
             .into_iter()
@@ -295,6 +347,19 @@ pub fn text(rep: &Report) -> String {
             );
         }
     }
+    if !rep.false_green.is_empty() {
+        s += "false green (sahte yeşil), not counted green:\n";
+        for g in &rep.false_green {
+            s += &format!(
+                "  {} {} {}: exit 0 but {}/{}\n",
+                g.hub.name(),
+                g.platform,
+                g.file,
+                g.passed,
+                g.node_passed
+            );
+        }
+    }
     for m in &rep.missing {
         s += &format!("{m}\n");
     }
@@ -353,5 +418,89 @@ mod tests {
         let rep = build(&m, &[cli], None, false);
         assert!(rep.hubs.is_empty(), "{:?}", rep.hubs);
         assert!(rep.transit.is_empty() && rep.red.is_empty());
+    }
+
+    fn file(name: &str, status: Status, passed: u32) -> FileResult {
+        FileResult {
+            file: name.into(),
+            status,
+            passed,
+            failed: 0,
+            exit: Some(0),
+            seconds: 1,
+            hub_spawns: 1,
+            evidence: Default::default(),
+            failures: vec![],
+            note: None,
+        }
+    }
+
+    fn lane(hub: Hub, v2_commit: &str, files: Vec<FileResult>) -> RunResult {
+        RunResult {
+            oracle: 1,
+            hub,
+            hub_bin: None,
+            cli_bin: None,
+            platform: "linux-x86_64".into(),
+            v2_commit: v2_commit.into(),
+            invariance: vec![],
+            files,
+        }
+    }
+
+    /// A sample file that ends with exit 0 and no failure after 1 of the 28 checks the Node hub
+    /// passes (it waited for good on something the hub refuses): the Rust hub's line does not count
+    /// it green, and the report says "exit 0 but 1/28". One that passes all 28 is green.
+    #[test]
+    fn a_file_ending_with_exit_0_after_fewer_checks_than_node_is_a_false_green() {
+        let m = Manifest::load(&crate::repo_root().join("testing/oracle/manifest.json")).unwrap();
+        let set: Vec<String> = m
+            .hub_tests()
+            .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
+            .collect();
+        let (sample, whole) = (set[0].as_str(), set[1].as_str());
+        let node = lane(
+            Hub::Node,
+            &m.v2_commit,
+            vec![
+                file(sample, Status::Green, 28),
+                file(whole, Status::Green, 5),
+            ],
+        );
+        let rust = lane(
+            Hub::Rust,
+            &m.v2_commit,
+            vec![
+                file(sample, Status::Green, 1),
+                file(whole, Status::Green, 5),
+            ],
+        );
+        let rep = build(&m, &[node, rust], None, false);
+        let line = |hub: Hub| rep.hubs.iter().find(|h| h.hub == hub).unwrap();
+        assert_eq!(line(Hub::Rust).green, 1, "only the whole one");
+        assert_eq!(line(Hub::Node).green, 2);
+        assert_eq!(
+            rep.false_green,
+            [FalseGreen {
+                hub: Hub::Rust,
+                platform: "linux-x86_64".into(),
+                file: sample.into(),
+                passed: 1,
+                node_passed: 28
+            }]
+        );
+        assert!(
+            text(&rep).contains(&format!("rust linux-x86_64 {sample}: exit 0 but 1/28")),
+            "{}",
+            text(&rep)
+        );
+    }
+
+    /// Without a Node result on its platform a file's own status stands: nothing to measure it by.
+    #[test]
+    fn with_no_node_result_a_files_own_status_stands() {
+        assert!(is_green(&file("a.test.js", Status::Green, 1), None));
+        assert!(!is_green(&file("a.test.js", Status::Transit, 9), Some(1)));
+        assert!(is_green(&file("a.test.js", Status::Green, 9), Some(9)));
     }
 }
