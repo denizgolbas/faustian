@@ -350,6 +350,14 @@ async fn a_team_agent_starts_agents_in_its_folder_and_no_further() {
         meta(&c, &grandchild).await["startedBy"]["chat"],
         json!(child)
     );
+    // Past it, with the user's plan/18 `agents.nestedStart` at "no" (the question is
+    // `an_agent_past_the_deepest_chain_is_let_on_by_the_users_card`).
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.nestedStart", "choice": "no"}),
+    )
+    .await
+    .unwrap();
     let r = said(&c, &grandchild, &start_agent(json!({"prompt": "x"}))).await;
     assert!(refused(&r, "team_depth"), "{r}");
     let r = said(&c, &sub, &start_agent(json!({"prompt": "x"}))).await;
@@ -935,5 +943,157 @@ async fn starts_on_the_starters_work_are_held_past_the_hourly_guard() {
     )
     .await;
     assert!(r.contains("[team start_agent: "), "{r}");
+    stop(c, &root).await;
+}
+
+/// A start past the deepest chain (2) with plan/18's `agents.nestedStart` "ask" (its default)
+/// is no silent refusal: a card in the caller's chat asks the user (v2's `mcpMoreNested`), and
+/// the start waits for it. Denied, it is refused `team_depth`; allowed, it goes, and the chat's
+/// agent is not asked again (v2 asked once for the chat).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_past_the_deepest_chain_is_let_on_by_the_users_card() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(window::proven(opts(&root)))
+        .await
+        .unwrap();
+    let a = start(&c, &dir.path().join("w"), "hello a").await;
+    let r = said(&c, &a, &start_agent(json!({"prompt": "hello child"}))).await;
+    let child = started(&r);
+    let r = said(
+        &c,
+        &child,
+        &start_agent(json!({"prompt": "hello grandchild"})),
+    )
+    .await;
+    let grandchild = started(&r);
+
+    // The grandchild's start waits on a card in its own chat.
+    let card = |p: &Value| {
+        items(p)
+            .iter()
+            .rfind(|i| i["kind"] == "permission" && i["state"] == "open")
+            .cloned()
+    };
+    let ask_once = |answer: &'static str| {
+        let (c, grandchild) = (&c, grandchild.clone());
+        async move {
+            let page = page_until(c, &grandchild, |p| card(p).is_some()).await;
+            let it = card(&page).unwrap();
+            assert_eq!(it["code"], json!("more_items"), "{it}");
+            assert_eq!(
+                it["args"],
+                json!({"what": "nested", "count": 3, "most": 2, "fromName": "Chat 3"}),
+                "{it}"
+            );
+            assert_eq!(page["meta"]["state"], json!("permission"));
+            c.call_raw(
+                "permission.answer",
+                json!({"chat": grandchild, "item": it["id"], "option": answer}),
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let deeper = |prompt: &str| {
+        c.call_raw(
+            "chat.send",
+            json!({"chat": grandchild, "text": start_agent(json!({"prompt": prompt}))}),
+        )
+    };
+    let denied = format!("echo: {}", start_agent(json!({"prompt": "not yet"})));
+    deeper("not yet").await.unwrap();
+    ask_once("reject").await;
+    let r = answered(&c, &grandchild, &denied).await;
+    assert!(refused(&r, "team_depth"), "{r}");
+    assert!(r.contains("the user did not allow more"), "{r}");
+
+    deeper("hello great-grandchild").await.unwrap();
+    ask_once("allow").await;
+    let r = answered(
+        &c,
+        &grandchild,
+        &format!(
+            "echo: {}",
+            start_agent(json!({"prompt": "hello great-grandchild"}))
+        ),
+    )
+    .await;
+    let great = started(&r);
+    assert_eq!(
+        meta(&c, &great).await["startedBy"]["chat"],
+        json!(grandchild)
+    );
+
+    // Once let on, the chat is not asked again.
+    let r = said(
+        &c,
+        &grandchild,
+        &start_agent(json!({"prompt": "hello again"})),
+    )
+    .await;
+    started(&r);
+    let page = page_until(&c, &grandchild, |_| true).await;
+    let cards = items(&page)
+        .iter()
+        .filter(|i| i["kind"] == "permission")
+        .count();
+    assert_eq!(cards, 2, "one card each time the user was asked");
+    stop(c, &root).await;
+}
+
+/// plan/18's `agents.groupRunning` (v2's `GROUP_RUNNING`, 12): while that many agents are at
+/// work on the work a start goes into (the folder's tree here), the start is refused
+/// `team_group_running`, from any of its chats; into another work it goes, and into this one
+/// again once one is done.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starts_into_a_work_with_as_many_agents_at_work_as_the_registry_lets_are_refused() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.groupRunning", "value": 2}),
+    )
+    .await
+    .unwrap();
+    let a = start(&c, &dir.path().join("w"), "hello a").await;
+    let other = dir.path().join("other");
+    start(&c, &other, "hello other").await;
+
+    // One agent at work in w (a child whose turn never ends; the cue as a JSON escape, so
+    // that a's own prompt does not hang a), and a itself in its turn: two.
+    let r = said(
+        &c,
+        &a,
+        r#"team-call start_agent {"account":"claude","folder":".","prompt":"hang\u002dturn"}"#,
+    )
+    .await;
+    let busy = started(&r);
+    page_until(&c, &busy, |p| p["meta"]["state"] == "running").await;
+    let r = said(&c, &a, &start_agent(json!({"prompt": "one more"}))).await;
+    assert!(refused(&r, "team_group_running: 2 agents"), "{r}");
+
+    // From another chat of the same work too (its own turn and the busy child: two).
+    let w2 = start(&c, &dir.path().join("w"), "hello w2").await;
+    let r = said(&c, &w2, &start_agent(json!({"prompt": "from w2"}))).await;
+    assert!(refused(&r, "team_group_running: 2 agents"), "{r}");
+
+    // Once the busy one is done, starts go again.
+    c.call_raw("chat.stop", json!({"chat": busy}))
+        .await
+        .unwrap();
+    page_until(&c, &busy, |p| p["meta"]["state"] == "idle").await;
+    let r = said(&c, &w2, &start_agent(json!({"prompt": "now"}))).await;
+    started(&r);
+
+    // Another work has room.
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "hello there", "folder": other.to_string_lossy()})),
+    )
+    .await;
+    started(&r);
     stop(c, &root).await;
 }

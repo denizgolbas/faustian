@@ -96,9 +96,9 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         10,
         "a chat waiting for permission makes its item need you",
-        Waiting(
-            "xfvwz4",
-            "an item needs the user only for a question in its runtime; a chat of the item waiting on a permission does not count yet (Project::needs_you in crates/faustiand/src/projects/mod.rs), and no test covers it.",
+        Test(
+            "crates/faustiand/tests/projects.rs",
+            "a_chat_waiting_for_permission_makes_its_item_need_you",
         ),
     ),
     (

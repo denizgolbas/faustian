@@ -419,8 +419,8 @@ impl Project {
             .any(|c| c.get("role").and_then(Value::as_str) == Some("worker"))
     }
 
-    /// The item waits for the user: a question it asked. (A chat waiting on a permission counts
-    /// too once the hub's chats are tied to items.)
+    /// The item waits for the user: a question it asked. (A chat of it waiting on a permission
+    /// counts too: the files do not know it, the hub adds it to a snapshot, `Hub::items_live`.)
     fn needs_you(&self, id: &str) -> bool {
         self.runtime_item(id)
             .and_then(|r| r.get("question"))

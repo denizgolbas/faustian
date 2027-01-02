@@ -1181,7 +1181,7 @@ async fn an_outside_client_messages_and_starts_through_the_command_the_hub_write
 }
 
 /// The permissions grant (v2's answer_permission, outside clients only): with it a client lists
-/// the tool and answers an agent's open permission question "allow once" or "reject once", the
+/// the tool, reads the open question's item id with read_chat (v2's page `permission`) and answers an agent's open permission question "allow once" or "reject once", the
 /// card saying who decided it; never "always" (the user's choice), never what is no open
 /// question. Without it, refused; an agent never has the tool.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1260,14 +1260,39 @@ async fn an_outside_client_answers_a_permission_question_as_its_grants_allow() {
         vec![
             ("tools/list", json!({})),
             ("answer_permission", answer(&item, &once)),
+            ("read_chat", json!({"chat": chat})),
         ],
     )
     .await
     .unwrap();
     assert!(!names(&r[0]).contains(&"answer_permission".to_string()));
+    let page = &r[2]["structuredContent"];
+    assert!(
+        page["items"].is_array() && page.get("permission").is_none(),
+        "no question without the grant: {page}"
+    );
     assert_eq!(
         text(&r[1]),
         "team_not_allowed: not allowed: permission.answer needs the permissions grant"
+    );
+
+    // With it, read_chat gives the open question, as v2's page did: its id is what the client
+    // answers, with its options.
+    let r = run(KEEPER, vec![("read_chat", json!({"chat": chat}))])
+        .await
+        .unwrap();
+    let q = &r[0]["structuredContent"]["permission"];
+    assert_eq!(q["id"], json!(item), "{}", text(&r[0]));
+    let kinds: Vec<&str> = q["options"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no options: {q}"))
+        .iter()
+        .map(|o| o["kind"].as_str().unwrap_or(""))
+        .collect();
+    assert!(kinds.contains(&"allow_once"), "{q}");
+    assert!(
+        q["options"][0]["label"].is_string() && q["title"].is_string(),
+        "{q}"
     );
 
     // With it: never "always", never what is no open question; "allow once", decided by it.
