@@ -130,7 +130,13 @@ fn version_answers_without_a_hub() {
             Box::new(io::sink()),
         );
         assert_eq!(code, 0);
-        assert!(o.text().starts_with("faustian "), "{}", o.text());
+        // The number first, as v2's `--version` (scripts match `^\d+\.\d+`).
+        assert!(
+            o.text()
+                .starts_with(&format!("{} (faustian, ", env!("CARGO_PKG_VERSION"))),
+            "{}",
+            o.text()
+        );
     }
 }
 
@@ -175,6 +181,13 @@ fn help_json_is_the_whole_tree() {
             "schema",
             "version",
             "help",
+            "completion",
+            "__complete",
+            "chat list",
+            "chat show",
+            "perm list",
+            "account list",
+            "project list",
             "hub status",
             "ui keymap check"
         ]
@@ -251,16 +264,16 @@ fn a_usage_error_is_a_document_on_stdout_with_json() {
 
 #[test]
 fn a_command_not_in_this_build_says_not_available() {
-    let r = run(&["chat", "list", "--json"]);
+    let r = run(&["job", "list", "--json"]);
     assert_eq!(r.code, 1);
     assert_eq!(r.json()["error"]["code"], "not-available");
     // v2's words and a noun alone reach the same command.
-    for args in [&["chats"][..], &["chat"]] {
+    for args in [&["jobs"][..], &["job"]] {
         let r = run(args);
         assert_eq!(r.code, 1);
         assert_eq!(
             r.err,
-            "faustian: `faustian chat list` is not in this build yet\n"
+            "faustian: `faustian job list` is not in this build yet\n"
         );
     }
     // An unknown first word opens the app (v2's dispatch rule).
@@ -324,7 +337,7 @@ fn schema_prints_the_checked_in_file() {
         let v: Value = serde_json::from_str(&run(&args).out).unwrap();
         assert_eq!(v["$ref"], "#/$defs/hub.status");
     }
-    assert_eq!(run(&["schema", "chat", "list"]).code, 1);
+    assert_eq!(run(&["schema", "job", "list"]).code, 1);
     assert_eq!(run(&["schema", "--ops", "--items"]).code, 2);
 }
 

@@ -554,8 +554,12 @@ pub struct HubStatusArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HubStatusData {
     pub protocol: u64,
+    /// Whether phone access is on. v3's hub says null (absent): it has no phone access yet (rfmv8x); v2's CLI reads that as off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone: Option<bool>,
+    /// The hub was started with --headless (a server with no screen): no window comes, and the CLI takes the hub as running without one (rfmv8x).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headless: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phones: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -577,6 +581,9 @@ pub struct HubStatusDataWindows {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chats: Option<u64>,
+    /// The proven window (plan/19-pencere-kaniti-tr.md), the one the owner's work goes to. v3's hub only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proven: Option<bool>,
 }
 
 /// `hub.metrics` arguments.

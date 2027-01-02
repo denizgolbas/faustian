@@ -110,7 +110,7 @@ $ faustian call editor.apply --json
 
 ```console
 $ faustian call hub.status --json
-{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}}
+{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":1,"clients":2,"windows":[{"id":"c1","label":"faustian-app","chats":1,"proven":true}],"phone":null,"headless":false,"working":0,"mcpPort":null}}
 
 ```
 
@@ -128,8 +128,18 @@ $ faustian call hub.status
   "pid": 4242,
   "state": "ready",
   "epoch": 7,
-  "chats": 2,
-  "clients": 1,
+  "chats": 1,
+  "clients": 2,
+  "windows": [
+    {
+      "id": "c1",
+      "label": "faustian-app",
+      "chats": 1,
+      "proven": true
+    }
+  ],
+  "phone": null,
+  "headless": false,
   "working": 0,
   "mcpPort": null
 }
@@ -138,7 +148,7 @@ $ faustian call hub.status
 
 ```console
 $ faustian -m box call hub.status --json
-{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}}
+{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":1,"clients":2,"windows":[{"id":"c1","label":"faustian-app","chats":1,"proven":true}],"phone":null,"headless":false,"working":0,"mcpPort":null}}
 
 ```
 
@@ -151,6 +161,6 @@ $ faustian call no.such.op --json
 
 ```console
 $ faustian call hub.status --args '{"x":1}' --json
-{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}}
+{"v":1,"type":"call","ok":true,"op":"hub.status","data":{"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":1,"clients":2,"windows":[{"id":"c1","label":"faustian-app","chats":1,"proven":true}],"phone":null,"headless":false,"working":0,"mcpPort":null}}
 
 ```

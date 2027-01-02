@@ -2,21 +2,20 @@
 
 ```console
 $ faustian status --json
-{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}
+{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"phone":false,"windows":[{"id":"c1","label":"faustian-app","chats":1,"proven":true}],"chats":{"total":1,"working":0,"waiting":0,"idle":1},"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"clients":2,"mcpPort":null,"headless":false,"working":0}
 
 ```
 
 ```console
 $ faustian chats --waiting --tool x --folder x --window x --all-machines --json
-? 1
-{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat list` is not in this build yet","exit":1}}
+{"v":1,"type":"chat.list","ok":true,"chats":[]}
 
 ```
 
 ```console
 $ faustian show x --last x --json
-? 1
-{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat show` is not in this build yet","exit":1}}
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--last must be a whole number, not x","exit":2}}
 
 ```
 
@@ -29,15 +28,14 @@ $ faustian follow x --last x --until x --json
 
 ```console
 $ faustian permissions x --json
-? 1
-{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian perm list` is not in this build yet","exit":1}}
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"no-chat","message":"no chat named x","exit":4}}
 
 ```
 
 ```console
 $ faustian accounts --json
-? 1
-{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian account list` is not in this build yet","exit":1}}
+{"v":1,"type":"account.list","ok":true,"accounts":[{"id":"claude","toolName":"claude","label":"Claude","tool":"claude","signedIn":true}]}
 
 ```
 
@@ -50,8 +48,7 @@ $ faustian usage --account x --days 1 --json
 
 ```console
 $ faustian projects --json
-? 1
-{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian project list` is not in this build yet","exit":1}}
+{"v":1,"type":"project.list","ok":true,"projects":[{"name":"app","path":"/work/app","id":"p1","title":"app","folder":"/work/app","personal":false,"items":3,"progress":"1/3","complete":false}]}
 
 ```
 
@@ -141,8 +138,7 @@ $ faustian auto-approve x on --json
 
 ```console
 $ faustian project list --json
-? 1
-{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian project list` is not in this build yet","exit":1}}
+{"v":1,"type":"project.list","ok":true,"projects":[{"name":"app","path":"/work/app","id":"p1","title":"app","folder":"/work/app","personal":false,"items":3,"progress":"1/3","complete":false}]}
 
 ```
 
@@ -407,8 +403,7 @@ $ faustian open x --json
 
 ```console
 $ faustian completion zsh --json
-? 1
-{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian completion` is not in this build yet","exit":1}}
+{"v":1,"type":"completion","ok":true,"shell":"zsh","script":"#compdef faustian/n# Faustian: eval /"$(faustian completion zsh)/" in ~/.zshrc, after compinit./n_faustian() {/n  local -a names/n  if (( CURRENT == 2 )); then/n    compadd -- status chats show follow permissions accounts usage projects send stop start close reveal allow reject decide mode model effort auto-approve project items item devices device machines machine jobs job runs run open completion help whoami doctor events call schema version bench chat perm agent account plan review changes browser preview docker computer phone mcp settings update daemon hub ui/n    _files/n    return/n  fi/n  case /"${words[CURRENT-1]}/" in/n    --account) names=(/"${(@f)$(faustian __complete accounts 2>/dev/null)}/"); compadd -- ${names}; return ;;/n    --folder|--attach) _files; return ;;/n  esac/n  case /"${words[2]}/" in/n    show|follow|permissions|send|stop|close|reveal|allow|reject|decide|mode|model|effort|auto-approve)/n      if (( CURRENT == 3 )); then/n        names=(/"${(@f)$(faustian __complete chats 2>/dev/null)}/")/n        compadd -- ${names}/n      fi ;;/n    completion) compadd zsh bash fish ;;/n    open) _files -/ ;;/n  esac/n}/ncompdef _faustian faustian/n"}
 
 ```
 

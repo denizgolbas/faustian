@@ -234,7 +234,17 @@ impl Ctx {
     }
 
     /// One op; `-m` names the computer for an op that can go there.
-    pub fn call(&mut self, op: &str, mut args: Value) -> Result<Value, CliError> {
+    pub fn call(&mut self, op: &str, args: Value) -> Result<Value, CliError> {
+        self.call_within(op, args, None)
+    }
+
+    /// [`Ctx::call`] with its own answer time (`None`: the link's); `--timeout` still wins.
+    pub fn call_within(
+        &mut self,
+        op: &str,
+        mut args: Value,
+        timeout: Option<Duration>,
+    ) -> Result<Value, CliError> {
         if let Some(m) = self.global.machine.clone() {
             let routable = faustian_proto::op(op).is_some_and(|o| o.routable);
             if !routable {
@@ -246,7 +256,7 @@ impl Ctx {
                 o.entry("machine").or_insert(Value::String(m));
             }
         }
-        let timeout = self.global.timeout;
+        let timeout = self.global.timeout.or(timeout);
         self.link()?;
         let link = self.link.as_ref().expect("connected above");
         let fut = link.call_raw(op, args, timeout);

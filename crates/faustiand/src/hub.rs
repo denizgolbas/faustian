@@ -468,6 +468,9 @@ pub struct Hub {
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
     /// The port of the HTTP MCP endpoint the hub keeps ([`crate::mcp::keep`]), while it has one.
     mcp_port: std::sync::OnceLock<watch::Receiver<Option<u16>>>,
+    /// Started with `--headless` (a server with no screen): no window ever comes, and the CLI
+    /// takes the hub as running without one (`hub.status`'s `headless`).
+    headless: AtomicBool,
     /// The MCP clients outside Faustian and their grants (`remote/clients.json`).
     clients: crate::mcp::clients::Clients,
     /// The team messages waiting for their answers (locked after `chats`, never before).
@@ -2017,6 +2020,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
             mcp_port: std::sync::OnceLock::new(),
+            headless: AtomicBool::new(false),
             clients: crate::mcp::clients::Clients::load(root),
             team: Mutex::new(team_ops::State::default()),
             reach: Mutex::new(team_ops::ask::ReachNow::new(crate::reach_file::load(root))),
@@ -2637,9 +2641,43 @@ impl Hub {
         let _ = self.server.set(server);
     }
 
+    /// Says the hub runs with no screen (`--headless`): before it serves.
+    pub fn set_headless(&self, on: bool) {
+        self.headless.store(on, Ordering::Relaxed);
+    }
+
     /// Clients connected now.
     pub fn clients(&self) -> usize {
         self.server.get().map_or(0, |s| s.conns().len())
+    }
+
+    /// `hub.status`'s `windows` (v2's field, which v2's CLI reads to tell whether Faustian runs):
+    /// one row per app connection (role `ui`) open now, in the order they came. `id` is the
+    /// connection's `welcome.client` (`c<n>`), `label` its `hello.client.name`, `chats` the chats
+    /// it shows: every chat, as v3's chats are the hub's and each window lists them all.
+    /// `proven` marks the proven window (plan/19-pencere-kaniti-tr.md), the one the owner's
+    /// work goes to.
+    pub fn windows(&self) -> Vec<Value> {
+        let Some(server) = self.server.get() else {
+            return Vec::new();
+        };
+        let chats = self.chat_count();
+        let mut ui: Vec<Conn> = server
+            .conns()
+            .into_iter()
+            .filter(|c| c.role() == Role::Ui)
+            .collect();
+        ui.sort_by_key(Conn::id);
+        ui.iter()
+            .map(|c| {
+                json!({
+                    "id": c.label(),
+                    "label": c.name(),
+                    "chats": chats,
+                    "proven": c.proven_ui(),
+                })
+            })
+            .collect()
     }
 
     /// Chats that exist.
@@ -5961,6 +5999,12 @@ impl Handler for Hub {
                 "epoch": self.epoch,
                 "chats": self.chat_count(),
                 "clients": self.clients(),
+                // v2's: the app's connections. `phone` is null: v3 has no phone access yet
+                // (v2's CLI reads it as off).
+                "windows": self.windows(),
+                "phone": null,
+                // With no window, the CLI takes the hub as running only when this is true.
+                "headless": self.headless.load(Ordering::Relaxed),
                 "working": self.working_count(),
                 // The port of the HTTP MCP endpoint the hub gives agents now (null: none yet,
                 // or it is starting again; an agent that starts meanwhile gets its own stdio).

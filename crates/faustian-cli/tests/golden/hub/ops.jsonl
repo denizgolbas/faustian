@@ -1,5 +1,5 @@
 // hub.status as faustiand answers it (crates/faustiand/src/hub.rs).
-{"call": {"op": "hub.status"}, "result": {"ok": true, "data": {"protocol": 4, "version": "3.0.0-fake", "pid": 4242, "state": "ready", "epoch": 7, "chats": 2, "clients": 1, "working": 0, "mcpPort": null}}}
+{"call": {"op": "hub.status"}, "result": {"ok": true, "data": {"protocol": 4, "version": "3.0.0-fake", "pid": 4242, "state": "ready", "epoch": 7, "chats": 1, "clients": 2, "windows": [{"id": "c1", "label": "faustian-app", "chats": 1, "proven": true}], "phone": null, "headless": false, "working": 0, "mcpPort": null}}}
 // One valid answer per op that schema/tests/golden.json has a valid data case for.
 {"call": {"op": "agent.start"}, "result": {"ok": true, "data": {"anything": 1}}}
 {"call": {"op": "changes.decide"}, "result": {"ok": true, "data": {"decided": [{"hunk": "01jg7k00000000000000000001:2:3", "state": "rejected"}], "conflicts": [{"hunk": "01jg7k00000000000000000001:2:4", "kind": "depends-on-later", "dependsOn": ["01jg7k00000000000000000001:2:5"]}], "filesWritten": ["src/a.rs"], "noticesQueued": ["w:c"], "dryRun": false}}}
@@ -17,6 +17,8 @@
 {"call": {"op": "chat.stop"}, "result": {"ok": true, "data": {"chat": "w:c"}}}
 {"call": {"op": "chat.subscribe"}, "result": {"ok": true, "data": {"chat": "w:c", "epoch": 1, "seq": 9, "total": 1787, "first": 1737, "items": [{"id": "id-user", "n": 1737, "rev": 1, "time": 1766600000000, "kind": "user", "text": "hi"}], "nextBefore": 1737, "meta": {"nickname": "Recep", "state": "idle"}, "openCards": [12], "form": "light", "sub": "s1"}}}
 {"call": {"op": "chat.unsubscribe"}, "result": {"ok": true, "data": {"sub": "s1"}}}
+{"call": {"op": "accounts.list"}, "result": {"ok": true, "data": {"accounts": [{"id": "claude", "tool": "claude", "label": "Claude", "signedIn": true}], "setup": []}}}
+{"call": {"op": "project.list"}, "result": {"ok": true, "data": [{"id": "p1", "title": "app", "folder": "/work/app", "personal": false, "items": 3, "progress": "1/3", "complete": false}]}}
 {"call": {"op": "chats.list"}, "result": {"ok": true, "data": [{"key": "w:c", "window": "w", "nickname": "Recep", "state": "idle", "tool": "claude"}]}}
 {"call": {"op": "editor.apply"}, "result": {"ok": true, "data": {"applied": 1, "conflicts": [{"index": 1, "kind": "overlaps-unsaved-edit"}], "cs": "01jg7k00000000000000000001"}}}
 {"call": {"op": "permission.answer"}, "result": {"ok": true, "data": {"chat": "w:c", "decision": "allow"}}}

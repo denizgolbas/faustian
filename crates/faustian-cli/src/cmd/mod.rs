@@ -6,8 +6,10 @@ use crate::ctx::Ctx;
 use crate::exit::CliError;
 use clap::ArgMatches;
 
+pub mod complete;
 pub mod hub;
 pub mod introspect;
+pub mod read;
 pub mod ui;
 
 /// A command: its matches in, its exit code out (0 unless the command's own table says
@@ -17,7 +19,14 @@ pub type Handler = fn(&mut Ctx, &ArgMatches) -> Result<i32, CliError>;
 /// The handler of the command at `path`.
 pub fn handler(path: &str) -> Option<Handler> {
     Some(match path {
-        "status" => hub::status,
+        "status" => read::status,
+        "chat list" => read::chat_list,
+        "chat show" => read::chat_show,
+        "account list" => read::account_list,
+        "project list" => read::project_list,
+        "perm list" => read::perm_list,
+        "completion" => complete::completion,
+        "__complete" => complete::complete,
         "hub status" => hub::hub_status,
         "version" => introspect::version,
         "help" => introspect::help,

@@ -14,10 +14,10 @@ use std::io::Read;
 /// The channel this build belongs to (its data root is `~/.faustian-preview`).
 pub const CHANNEL: &str = "preview";
 
-/// `faustian --version`'s line.
+/// `faustian --version`'s line: the version first, as v2 gave it (scripts match `^\d+\.\d+`).
 pub fn version_line() -> String {
     format!(
-        "faustian {} (protocol {}, schema v{SCHEMA_V}, {CHANNEL})\n",
+        "{} (faustian, protocol {}, schema v{SCHEMA_V}, {CHANNEL})\n",
         env!("CARGO_PKG_VERSION"),
         faustian_proto::PROTOCOL
     )
