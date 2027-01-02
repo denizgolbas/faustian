@@ -177,6 +177,11 @@ fn instr(args: &[String]) {
 }
 
 fn main() {
+    // A test runner lists the tests first (`--list`, as cargo-nextest does for `--all-targets`):
+    // this bench has none, so it answers with an empty list and runs nothing.
+    if std::env::args().any(|a| a == "--list") {
+        return;
+    }
     let args: Vec<String> = std::env::args()
         .skip(1)
         .filter(|a| a != "--bench")

@@ -315,6 +315,11 @@ fn anchors_in_edited_text(snapshot: &BufferSnapshot, rng: &mut Rng) -> Option<Ve
 }
 
 fn main() {
+    // A test runner lists the tests first (`--list`, as cargo-nextest does for `--all-targets`):
+    // this bench has none, so it answers with an empty list and runs nothing.
+    if std::env::args().any(|a| a == "--list") {
+        return;
+    }
     let histories: Vec<usize> = std::env::var("KOD_TEXT_BENCH_EDITS")
         .unwrap_or_else(|_| "0,1000,10000,100000".into())
         .split(',')

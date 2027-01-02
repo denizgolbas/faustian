@@ -218,6 +218,11 @@ fn measure(dir: &Path, mb: usize, rounds: usize) -> Result {
 }
 
 fn main() {
+    // A test runner lists the tests first (`--list`, as cargo-nextest does for `--all-targets`):
+    // this bench has none, so it answers with an empty list and runs nothing.
+    if std::env::args().any(|a| a == "--list") {
+        return;
+    }
     let sizes_mb: Vec<usize> = std::env::var("KOD_ROPE_OPEN_MB")
         .unwrap_or_else(|_| "1,100".into())
         .split(',')
