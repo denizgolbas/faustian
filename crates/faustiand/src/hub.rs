@@ -6797,22 +6797,28 @@ impl Hub {
         rows
     }
 
-    /// `accounts.add {label}`: a Claude account of its own, as v2's "Hesap ekle" makes one (its
-    /// card in accounts.json, then its folder, [`crate::accounts::add`]); the answer is its
-    /// `accounts.list` row, which says how to sign in, and `accounts.changed` says it too.
+    /// `accounts.add {label, tool?}`: an account of one of v2's seven tools (Claude Code when none
+    /// is named), as v2's "Hesap ekle" makes one (its card in accounts.json, then its folder, or
+    /// Antigravity's one card, [`crate::accounts::add`]); the answer is its `accounts.list` row,
+    /// which says how to sign in with the tool's own command, and `accounts.changed` says it too.
+    /// A tool Faustian does not know is BAD_ARGS.
     fn add_account(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
         let label = args
             .get("label")
             .and_then(Value::as_str)
             .ok_or_else(|| bad("accounts.add needs label"))?;
-        if let Some(tool) = args.get("tool").and_then(Value::as_str)
-            && tool != "claude"
-        {
-            return Err(bad(format!(
-                "accounts.add: only claude accounts, not {tool:?}"
-            )));
-        }
-        let id = crate::accounts::add(&self.root, label).map_err(|e| match e {
+        let tool = match args.get("tool") {
+            None | Some(Value::Null) => &agent::CLAUDE,
+            Some(t) => t.as_str().and_then(agent::tool).ok_or_else(|| {
+                bad(format!(
+                    "accounts.add: unknown tool {t}; one of {}",
+                    agent::TOOLS.map(|t| t.id).join(", ")
+                ))
+            })?,
+        };
+        let home = crate::places::home();
+        let added = crate::accounts::add(&self.root, tool, label, home.as_deref());
+        let id = added.map_err(|e| match e {
             crate::accounts::AddError::NoName => {
                 bad("accounts.add needs a label that is not empty")
             }

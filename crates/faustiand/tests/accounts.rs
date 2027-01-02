@@ -705,6 +705,153 @@ async fn an_account_is_added_with_its_card_and_says_how_to_sign_in() {
     stop(c, &root).await;
 }
 
+/// Hesap ekle for each of v2's seven tools, none of their programs needed: its card and folder as
+/// v2 writes them, its `accounts.list` row of its tool, in its colour, with its tool's own
+/// sign-in; then changed and removed as a Claude account is. Antigravity's one card has no folder
+/// and points at its folder in the home, which is not made. A tool Faustian does not know is
+/// refused. Listing the accounts writes nothing: v2's file, with a card that has no colour, stays
+/// byte for byte as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_of_each_tool_is_added_listed_changed_and_removed() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path().join("accounts/claude-old")).unwrap();
+    let file = root.path().join("accounts.json");
+    let v2 = "[\n  {\n    \"id\": \"claude-old\",\n    \"tool\": \"claude\",\n    \"label\": \"Old\",\n    \"isDefault\": false\n  }\n]";
+    std::fs::write(&file, v2).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    for _ in 0..2 {
+        let r = c.call_raw("accounts.list", json!({})).await.unwrap();
+        assert!(
+            r["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a["id"] == "claude-old")
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        v2,
+        "listing writes nothing"
+    );
+
+    let home = root.path().join("home");
+    let want = [
+        (
+            "codex",
+            "Work",
+            "codex-work",
+            "#10a37f",
+            "codex login --device-auth",
+        ),
+        ("gemini", "Work", "gemini-work", "#4f8cfa", "gemini"),
+        ("grok", "Work", "grok-work", "#c2c8d0", "grok login"),
+        (
+            "opencode",
+            "Work",
+            "opencode-work",
+            "#fab283",
+            "opencode auth login",
+        ),
+        (
+            "deepseek",
+            "Work",
+            "deepseek-work",
+            "#4d6bfe",
+            "opencode auth login --provider deepseek",
+        ),
+        (
+            "antigravity",
+            "Varsayılan",
+            "antigravity-default",
+            "#9a7bf7",
+            "agy acp --login",
+        ),
+    ];
+    for (tool, label, id, colour, sign_in) in want {
+        let r = c
+            .call_raw("accounts.add", json!({"tool": tool, "label": label}))
+            .await
+            .unwrap_or_else(|e| panic!("{tool}: {e:?}"));
+        let a = &r["account"];
+        assert_eq!(
+            (&a["id"], &a["tool"], &a["label"], &a["color"]),
+            (&json!(id), &json!(tool), &json!(label), &json!(colour)),
+            "{tool}: {r}"
+        );
+        let command = a["signIn"]["command"].as_str().unwrap_or_default();
+        assert!(command.ends_with(sign_in), "{tool}: {command}");
+        let folder = root.path().join("accounts").join(id);
+        if tool == "antigravity" {
+            assert!(!folder.exists(), "no folder of its own");
+        } else {
+            assert!(folder.is_dir() && command.contains(id), "{tool}: {command}");
+        }
+        assert_eq!(account(&c, id).await["tool"], tool);
+    }
+    let cards: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let agy = cards
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "antigravity-default")
+        .unwrap();
+    assert_eq!(
+        (&agy["isDefault"], &agy["directory"]),
+        (&json!(true), &json!(home.join(".gemini").to_string_lossy()))
+    );
+    assert!(!home.join(".gemini").exists(), "the home's folder not made");
+
+    let r = c
+        .call_raw(
+            "accounts.update",
+            json!({"id": "codex-work", "group": "İş"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (&r["account"]["tool"], &r["account"]["group"]),
+        (&json!("codex"), &json!("İş"))
+    );
+    for id in ["codex-work", "antigravity-default"] {
+        let r = c
+            .call_raw("accounts.remove", json!({"id": id}))
+            .await
+            .unwrap();
+        assert_eq!(r["removed"], true, "{r}");
+        let list = c.call_raw("accounts.list", json!({})).await.unwrap();
+        assert!(
+            !list["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a["id"] == id),
+            "{id} gone: {list}"
+        );
+    }
+    assert!(
+        !root.path().join("accounts/codex-work").exists(),
+        "moved to the trash"
+    );
+
+    let unknown = c
+        .call_raw("accounts.add", json!({"tool": "cursor", "label": "X"}))
+        .await;
+    assert!(
+        matches!(
+            unknown,
+            Err(faustian_link::LinkError::Hub {
+                code: Some(faustian_proto::ErrorCode::BadArgs),
+                ..
+            })
+        ),
+        "{unknown:?}"
+    );
+    assert!(!root.path().join("accounts/cursor-x").exists());
+    stop(c, &root).await;
+}
+
 /// A card changed (`accounts.update`): its name, colour, group and default model as v2's accounts
 /// page changes them, the answer and `accounts.changed` with its new row; an account with a
 /// folder and no card gets one; a bad change is refused and writes nothing.

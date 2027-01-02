@@ -2446,7 +2446,7 @@ pub struct AccountsListData {
 pub struct AccountsAddArgs {
     /// Its name (trimmed, one line, at most 40 characters; not empty).
     pub label: String,
-    /// Its tool: claude (the only one so far; claude when not given).
+    /// Its tool, as accounts.json names it (claude when not given).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<AccountsAddArgsTool>,
 }
@@ -2455,6 +2455,18 @@ pub struct AccountsAddArgs {
 pub enum AccountsAddArgsTool {
     #[serde(rename = "claude")]
     Claude,
+    #[serde(rename = "codex")]
+    Codex,
+    #[serde(rename = "gemini")]
+    Gemini,
+    #[serde(rename = "grok")]
+    Grok,
+    #[serde(rename = "opencode")]
+    Opencode,
+    #[serde(rename = "deepseek")]
+    Deepseek,
+    #[serde(rename = "antigravity")]
+    Antigravity,
     /// A value this build does not know (a newer peer's). Writing it is an error, so it is
     /// never sent on as the word `Unknown`.
     #[serde(other, skip_serializing)]
@@ -2466,6 +2478,12 @@ impl AccountsAddArgsTool {
     pub fn as_str(&self) -> &'static str {
         match self {
             AccountsAddArgsTool::Claude => "claude",
+            AccountsAddArgsTool::Codex => "codex",
+            AccountsAddArgsTool::Gemini => "gemini",
+            AccountsAddArgsTool::Grok => "grok",
+            AccountsAddArgsTool::Opencode => "opencode",
+            AccountsAddArgsTool::Deepseek => "deepseek",
+            AccountsAddArgsTool::Antigravity => "antigravity",
             AccountsAddArgsTool::Unknown => "",
         }
     }
@@ -6417,10 +6435,10 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the accounts page's Hesap ekle only"),
-        description: "Adds a Claude account of its own, as Faustian 2's Hesap ekle does: its card at the end of accounts.json in the data root (id claude-<the name as a folder name, as v2 makes it>, its name, tool claude, its folder, isDefault false, a colour no other card has; the other cards as they were; the file 0600) and its folder accounts/<id> (0700), then accounts.changed. The answer is its accounts.list row, not signed in, with signIn {command, then?}: the command to paste in a terminal. Nothing of the user's own Claude Code folder is shared into it. A refusal carries detail {code, args}: account_exists {id} (CONFLICT: a card or a folder has that id); accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts, so it is not written over). An empty name is BAD_ARGS.",
+        description: "Adds an account of one of Faustian 2's seven tools, as its Hesap ekle does: its card at the end of accounts.json in the data root (id <tool>-<the name as a folder name, as v2 makes it>, its name, its tool, its folder, isDefault false, the tool's own colour when no card has it, else the first of v2's further colours none has; the other cards as they were; the file 0600) and its folder accounts/<id> (0700), then accounts.changed. A tool with one sign-in for the whole computer (antigravity) has one card, <tool>-default, isDefault true, its directory the tool's folder in the home, and no folder. Whether the tool's program is installed is not asked: accounts.signIn says it (sign_in_no_program). The answer is its accounts.list row, not signed in, with signIn {command, then?}: the tool's own sign-in command to paste in a terminal. Nothing of the user's own folder of the tool is shared into it. Only Claude Code runs chats so far. A refusal carries detail {code, args}: account_exists {id} (CONFLICT: a card or a folder has that id, or the one card of a tool with one sign-in is there); accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts, so it is not written over). An empty name is BAD_ARGS.",
         args: &[
             ArgInfo { name: "label", kind: "string", required: true, cli: false, description: "Its name (trimmed, one line, at most 40 characters; not empty)." },
-            ArgInfo { name: "tool", kind: "string", required: false, cli: false, description: "Its tool: claude (the only one so far; claude when not given)." },
+            ArgInfo { name: "tool", kind: "string", required: false, cli: false, description: "Its tool, as accounts.json names it (claude when not given)." },
         ],
         has_data: true,
     },

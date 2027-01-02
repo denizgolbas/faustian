@@ -4,26 +4,37 @@
 //! a folder in `<root>/accounts` ([`faustian_agent::list_accounts`]); its entry in the file only
 //! says how it is shown: its name (`label`), colour, group and the model and effort its new
 //! chats start on. The file's `directory` is not followed (the folder is the one in the root),
-//! and an entry with no folder is left out (a tool v3 does not run, such as Codex).
+//! and an entry with no folder is left out (v2's own sign-in of a tool, `codex-default` at
+//! `~/.codex`, say), except a tool's with one sign-in for the whole computer (Antigravity), which
+//! has none.
 //!
 //! A missing, unreadable or malformed file is no entry; one entry's bad field is left out alone.
 //!
-//! `accounts.add` ([`add`]) writes a card as v2 does (`extension.js` `addAccount`): the id is the
-//! tool and the name made a folder name (`claude-is-hesabi` for "İş Hesabı"), the colour one no
-//! other card has, the file 0600 through a temporary file and a rename, every other card kept as
-//! it was. A file that is there but cannot be read as a list is not written over. Unlike v2,
-//! nothing of the user's own Claude Code folder (its settings and skills) is linked into the new
-//! one: the hub does not touch the home's `~/.claude`.
+//! `accounts.add` ([`add`]) writes a card of any of v2's seven tools as v2 does (`extension.js`
+//! `addAccount`): the id is the tool and the name made a folder name (`claude-is-hesabi` for "İş
+//! Hesabı", `codex-work`), the colour the tool's own when no card has it, else the first of v2's
+//! further ones no card has, the file 0600 through a temporary file and a rename, every other
+//! card kept as it was. A file that is there but cannot be read as a list is not written over.
+//! Unlike v2, nothing of the user's own folder of the tool (its settings and skills) is linked
+//! into the new one: the hub does not touch the home's `~/.claude` or `~/.codex`. A tool with one
+//! sign-in for the whole computer (Antigravity) has one card, `<tool>-default`, as v2's own
+//! (`defaultAccount`): `isDefault`, its `directory` the tool's folder in the home, and no folder
+//! of its own. Whether the tool's program is there is not asked: its sign-in says so.
 //!
 //! `accounts.update` ([`update`]) changes a card's name, colour, group or default model as v2's
-//! accounts page does, every other field as it was.
+//! accounts page does, every other field as it was, whatever tool it is of (a tool Faustian does
+//! not know is not its card).
 //!
 //! `accounts.remove` ([`remove`]) takes an account away as v2's Kaldır does: its folder goes to a
 //! trash, then its card. v2 put the folder in the system's trash; here it is moved to the data
 //! root's own `trash/accounts/<id>-<when>` (its sign-in and Claude Code's transcripts of that
 //! account are in it), from where it can be put back, and nothing empties it. Only
 //! `<root>/accounts/<id>`: an id that is not a plain folder name is refused, and a link there
-//! moves as the link, never what it names.
+//! moves as the link, never what it names. A card with no folder here (Antigravity's, or v2's
+//! own sign-in of a tool elsewhere) goes alone: nothing outside the root is moved.
+//!
+//! Only these write the file: listing the accounts reads it and never writes it, not even a
+//! colour a card has not got (v2 wrote one in when it loaded the cards).
 
 use serde_json::{Value, json};
 use std::io;
@@ -42,11 +53,10 @@ const NAME_MAX: usize = 40;
 /// A default model's or effort's id at most, in characters.
 const ID_MAX: usize = 100;
 
-/// v2's colour of a Claude card, then the ones it gives further cards (`extension.js`
-/// `TOOL_COLORS.claude`, `ACCOUNT_COLORS`).
-const COLOURS: [&str; 9] = [
-    "#d97757", "#e5b93c", "#e06c9f", "#3fbfbf", "#a3c94a", "#c98b5e", "#7f8cf5", "#d95f5f",
-    "#5fb0d9",
+/// The colours v2 gives further cards, after the tool's own ([`faustian_agent::Tool::color`])
+/// is taken (`extension.js` `ACCOUNT_COLORS`).
+const FURTHER_COLOURS: [&str; 8] = [
+    "#e5b93c", "#e06c9f", "#3fbfbf", "#a3c94a", "#c98b5e", "#7f8cf5", "#d95f5f", "#5fb0d9",
 ];
 
 /// One `accounts.add`, `accounts.update` or `accounts.remove` at a time writes the file.
@@ -123,44 +133,95 @@ pub enum AddError {
     Io(io::Error),
 }
 
-/// Adds a Claude account named `label` (trimmed, one line, at most 40 characters): its card at
-/// the end of `<root>/accounts.json`, then its folder `<root>/accounts/<id>` (0700). Returns its
+/// Adds an account of `tool` named `label` (trimmed, one line, at most 40 characters): its card
+/// at the end of `<root>/accounts.json`, then its folder `<root>/accounts/<id>` (0700). A tool
+/// with one sign-in for the whole computer gets its one card, `<tool>-default`, and no folder;
+/// `home` is the user's home, its card's `directory` being the tool's folder there. Returns its
 /// id.
-pub fn add(root: &Path, label: &str) -> Result<String, AddError> {
+pub fn add(
+    root: &Path,
+    tool: &faustian_agent::Tool,
+    label: &str,
+    home: Option<&Path>,
+) -> Result<String, AddError> {
     let label = clean(&json!(label), NAME_MAX).ok_or(AddError::NoName)?;
-    let id = format!("claude-{}", slug(&label));
+    let single = tool.single();
+    let id = if single {
+        format!("{}-default", tool.id)
+    } else {
+        format!("{}-{}", tool.id, slug(&label))
+    };
     let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
     let mut cards = read(root).map_err(|()| AddError::Unreadable)?;
     let dir = root.join("accounts").join(&id);
-    if dir.symlink_metadata().is_ok() || cards.iter().any(|c| c["id"].as_str() == Some(&id)) {
+    // One card of a tool with a single sign-in: the computer has one.
+    let its_one = |c: &Value| single && c["tool"].as_str() == Some(tool.id);
+    if dir.symlink_metadata().is_ok()
+        || cards
+            .iter()
+            .any(|c| c["id"].as_str() == Some(&id) || its_one(c))
+    {
         return Err(AddError::Taken(id));
     }
-    cards.push(card(&id, &label, &dir, &cards));
+    let directory = if single {
+        tool.home.zip(home).map(|(h, home)| home.join(h))
+    } else {
+        Some(dir.clone())
+    };
+    cards.push(card(
+        &id,
+        tool,
+        &label,
+        directory.as_deref(),
+        single,
+        &cards,
+    ));
     let body = serde_json::to_vec_pretty(&cards).map_err(|e| AddError::Io(e.into()))?;
     write(root, &body).map_err(AddError::Io)?;
-    faustian_hub_life::paths::ensure_private_dir(&root.join("accounts")).map_err(AddError::Io)?;
-    faustian_hub_life::paths::ensure_private_dir(&dir).map_err(AddError::Io)?;
+    if !single {
+        faustian_hub_life::paths::ensure_private_dir(&root.join("accounts"))
+            .map_err(AddError::Io)?;
+        faustian_hub_life::paths::ensure_private_dir(&dir).map_err(AddError::Io)?;
+    }
     Ok(id)
 }
 
-/// A new Claude card as v2 writes one, with the first colour none of `cards` has.
-fn card(id: &str, label: &str, dir: &Path, cards: &[Value]) -> Value {
+/// A new card of `tool` as v2 writes one, in v2's colour for it (`loadAccounts`): the tool's own
+/// when none of `cards` has it, else the first of v2's further colours none has, else the tool's.
+fn card(
+    id: &str,
+    tool: &faustian_agent::Tool,
+    label: &str,
+    directory: Option<&Path>,
+    is_default: bool,
+    cards: &[Value],
+) -> Value {
     let taken: Vec<String> = cards
         .iter()
         .filter_map(|c| c["color"].as_str().map(str::to_ascii_lowercase))
         .collect();
-    let colour = COLOURS
-        .iter()
-        .find(|c| !taken.iter().any(|t| t == *c))
-        .unwrap_or(&COLOURS[0]);
-    json!({
-        "id": id,
-        "tool": "claude",
-        "label": label,
-        "directory": dir.to_string_lossy(),
-        "isDefault": false,
-        "color": colour,
-    })
+    let free = |c: &&str| !taken.iter().any(|t| t == c);
+    let colour = std::iter::once(tool.color)
+        .chain(FURTHER_COLOURS)
+        .find(|c| free(c))
+        .unwrap_or(tool.color);
+    let mut card = json!({"id": id, "tool": tool.id, "label": label});
+    if let Some(d) = directory {
+        card["directory"] = json!(d.to_string_lossy());
+    }
+    card["isDefault"] = json!(is_default);
+    card["color"] = json!(colour);
+    card
+}
+
+/// Whether `card` is one this Faustian can change and remove: of a tool it knows, or of none
+/// (v2's earliest cards, Claude's).
+fn known_tool(card: &Value) -> bool {
+    card["tool"].is_null()
+        || card["tool"]
+            .as_str()
+            .and_then(faustian_agent::tool)
+            .is_some()
 }
 
 /// What `accounts.update` changes: each one given. An empty group or model takes it away.
@@ -177,7 +238,7 @@ pub struct Change<'a> {
 pub enum UpdateError {
     /// Not a plain folder name.
     BadId,
-    /// No folder and no Claude card has the id.
+    /// No folder and no card of a tool Faustian knows has the id.
     NotFound,
     /// The name is empty once trimmed.
     NoName,
@@ -224,7 +285,7 @@ pub fn update(root: &Path, id: &str, change: &Change) -> Result<bool, UpdateErro
     let mut cards = read(root).map_err(|()| UpdateError::Unreadable)?;
     let before = serde_json::to_vec_pretty(&cards).map_err(|e| UpdateError::Io(e.into()))?;
     let mut at = cards.iter().position(|c| c["id"].as_str() == Some(id));
-    if at.is_some_and(|i| cards[i]["tool"].as_str().is_some_and(|t| t != "claude")) {
+    if at.is_some_and(|i| !known_tool(&cards[i])) {
         return Err(UpdateError::NotFound);
     }
     if at.is_none() {
@@ -232,7 +293,8 @@ pub fn update(root: &Path, id: &str, change: &Change) -> Result<bool, UpdateErro
         if !dir.is_dir() {
             return Err(UpdateError::NotFound);
         }
-        cards.push(card(id, id, &dir, &cards));
+        let c = card(id, &faustian_agent::CLAUDE, id, Some(&dir), false, &cards);
+        cards.push(c);
         at = Some(cards.len() - 1);
     }
     let at = at.unwrap_or_default();
@@ -281,7 +343,7 @@ pub fn update(root: &Path, id: &str, change: &Change) -> Result<bool, UpdateErro
 pub enum RemoveError {
     /// Not a plain folder name (`..`, a path, a character an id has not).
     BadId,
-    /// No folder and no Claude card has the id.
+    /// No folder and no card of a tool Faustian knows has the id.
     NotFound,
     /// `accounts.json` is there but is not a list one can read.
     Unreadable,
@@ -302,9 +364,7 @@ pub fn remove(root: &Path, id: &str) -> Result<Option<String>, RemoveError> {
     }
     let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
     let mut cards = read(root).map_err(|()| RemoveError::Unreadable)?;
-    let own = |c: &Value| {
-        c["id"].as_str() == Some(id) && c["tool"].as_str().is_none_or(|t| t == "claude")
-    };
+    let own = |c: &Value| c["id"].as_str() == Some(id) && known_tool(c);
     let dir = root.join("accounts").join(id);
     let there = dir.symlink_metadata().is_ok();
     if !there && !cards.iter().any(own) {
@@ -489,7 +549,10 @@ mod tests {
         faustian_hub_life::paths::ensure_private_dir(&root).unwrap();
         std::fs::write(root.join(FILE), serde_json::to_vec(&json!([kept])).unwrap()).unwrap();
 
-        assert_eq!(add(&root, "  İş   Hesabı ").unwrap(), "claude-is-hesabi");
+        assert_eq!(
+            add(&root, &faustian_agent::CLAUDE, "  İş   Hesabı ", None).unwrap(),
+            "claude-is-hesabi"
+        );
         let cards = entries(&root);
         assert_eq!(cards[0], kept, "another card as it was");
         // Part by part, as `add` joins it: the card holds the system's separators (`\` on Windows).
@@ -510,18 +573,27 @@ mod tests {
         }
 
         assert!(
-            matches!(add(&root, "iş hesabı"), Err(AddError::Taken(id)) if id == "claude-is-hesabi")
+            matches!(add(&root, &faustian_agent::CLAUDE, "iş hesabı", None), Err(AddError::Taken(id)) if id == "claude-is-hesabi")
         );
         std::fs::create_dir_all(root.join("accounts/claude-home")).unwrap();
         assert!(
-            matches!(add(&root, "Home"), Err(AddError::Taken(_))),
+            matches!(
+                add(&root, &faustian_agent::CLAUDE, "Home", None),
+                Err(AddError::Taken(_))
+            ),
             "a folder with no card"
         );
-        assert!(matches!(add(&root, "   "), Err(AddError::NoName)));
+        assert!(matches!(
+            add(&root, &faustian_agent::CLAUDE, "   ", None),
+            Err(AddError::NoName)
+        ));
         assert_eq!(entries(&root).len(), 2, "nothing written by a refusal");
 
         std::fs::write(root.join(FILE), "{not a list").unwrap();
-        assert!(matches!(add(&root, "Other"), Err(AddError::Unreadable)));
+        assert!(matches!(
+            add(&root, &faustian_agent::CLAUDE, "Other", None),
+            Err(AddError::Unreadable)
+        ));
         assert_eq!(
             std::fs::read_to_string(root.join(FILE)).unwrap(),
             "{not a list",
@@ -530,12 +602,154 @@ mod tests {
         assert!(!root.join("accounts/claude-other").exists());
 
         let fresh = dir.path().join("fresh");
-        assert_eq!(add(&fresh, "Work").unwrap(), "claude-work");
+        assert_eq!(
+            add(&fresh, &faustian_agent::CLAUDE, "Work", None).unwrap(),
+            "claude-work"
+        );
         assert_eq!(
             entries(&fresh)[0]["color"],
             "#d97757",
             "the first card: Claude's colour"
         );
+    }
+
+    /// Hesap ekle for each of v2's seven tools, one after another in one file: the id is the
+    /// tool and the name, the first card of a tool takes the tool's colour and a second one the
+    /// first further colour none has; each has its folder (0700), except Antigravity's one card,
+    /// `antigravity-default`, whose `directory` is its folder in the home and which is one only.
+    /// The home is not touched.
+    #[test]
+    fn an_account_of_every_tool_is_added_as_v2_adds_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("h");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let add_as = |tool: &str, label: &str| {
+            add(
+                &root,
+                faustian_agent::tool(tool).unwrap(),
+                label,
+                Some(&home),
+            )
+        };
+        let want = [
+            ("claude", "Work", "claude-work", "#d97757"),
+            ("codex", "Work", "codex-work", "#10a37f"),
+            ("gemini", "İş", "gemini-is", "#4f8cfa"),
+            ("grok", "Work", "grok-work", "#c2c8d0"),
+            ("opencode", "Free", "opencode-free", "#fab283"),
+            ("deepseek", "API", "deepseek-api", "#4d6bfe"),
+            ("antigravity", "Default", "antigravity-default", "#9a7bf7"),
+            ("codex", "Client A", "codex-client-a", "#e5b93c"),
+        ];
+        for (tool, label, id, colour) in want {
+            assert_eq!(add_as(tool, label).unwrap(), id, "{tool}");
+            let card = entries(&root).into_iter().find(|c| c["id"] == id).unwrap();
+            let folder = root.join("accounts").join(id);
+            let single = tool == "antigravity";
+            let directory = if single {
+                home.join(".gemini")
+            } else {
+                folder.clone()
+            };
+            assert_eq!(
+                card,
+                json!({"id": id, "tool": tool, "label": label,
+                    "directory": directory.to_string_lossy(), "isDefault": single,
+                    "color": colour}),
+                "{tool}"
+            );
+            assert_eq!(folder.is_dir(), !single, "{tool}: a folder of its own");
+            #[cfg(unix)]
+            if !single {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o700, "{tool}");
+            }
+        }
+        assert!(!home.join(".gemini").exists(), "nothing made in the home");
+        assert!(
+            matches!(add_as("antigravity", "Again"), Err(AddError::Taken(id)) if id == "antigravity-default"),
+            "the computer has one sign-in of it"
+        );
+        assert!(matches!(add_as("codex", "work"), Err(AddError::Taken(id)) if id == "codex-work"));
+        assert_eq!(
+            entries(&root).len(),
+            want.len(),
+            "nothing written by a refusal"
+        );
+
+        // v2's own sign-in of Antigravity, written by v2 with another id: still its one card.
+        let other = dir.path().join("other");
+        faustian_hub_life::paths::ensure_private_dir(&other).unwrap();
+        let v2 = json!([{"id": "agy", "tool": "antigravity", "label": "Varsayılan",
+            "isDefault": true}]);
+        std::fs::write(other.join(FILE), serde_json::to_vec(&v2).unwrap()).unwrap();
+        let again = add(
+            &other,
+            faustian_agent::tool("antigravity").unwrap(),
+            "X",
+            None,
+        );
+        assert!(matches!(again, Err(AddError::Taken(_))));
+        // With no home known, the card says no directory.
+        let bare = dir.path().join("bare");
+        add(
+            &bare,
+            faustian_agent::tool("antigravity").unwrap(),
+            "Default",
+            None,
+        )
+        .unwrap();
+        assert!(
+            entries(&bare)[0].get("directory").is_none(),
+            "{:?}",
+            entries(&bare)
+        );
+    }
+
+    /// Kaldır of another tool's account: its folder moves to the trash and its card goes, as a
+    /// Claude account's; Antigravity's card goes alone, its folder in the home left as it is.
+    #[test]
+    fn another_tools_account_goes_as_v2s_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("h");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join(".gemini")).unwrap();
+        std::fs::write(home.join(".gemini/settings.json"), "{}").unwrap();
+        for tool in ["codex", "antigravity", "deepseek"] {
+            add(
+                &root,
+                faustian_agent::tool(tool).unwrap(),
+                "Work",
+                Some(&home),
+            )
+            .unwrap();
+        }
+        std::fs::write(root.join("accounts/codex-work/auth.json"), "{}").unwrap();
+
+        let moved = remove(&root, "codex-work")
+            .unwrap()
+            .expect("its folder moved");
+        assert!(moved.starts_with("trash/accounts/codex-work-"), "{moved}");
+        assert!(
+            root.join(&moved).join("auth.json").exists(),
+            "all in it, kept"
+        );
+        assert_eq!(
+            remove(&root, "antigravity-default").unwrap(),
+            None,
+            "no folder"
+        );
+        assert!(
+            home.join(".gemini/settings.json").exists(),
+            "the home's folder left"
+        );
+        let ids: Vec<Value> = entries(&root)
+            .into_iter()
+            .map(|c| c["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("deepseek-work")]);
     }
 
     fn row(id: &str) -> Value {
@@ -598,7 +812,7 @@ mod tests {
         let kept = json!({"id": "codex-default", "tool": "codex", "label": "Codex", "extra": 1});
         faustian_hub_life::paths::ensure_private_dir(&root).unwrap();
         std::fs::write(root.join(FILE), serde_json::to_vec(&json!([kept])).unwrap()).unwrap();
-        add(&root, "Work").unwrap();
+        add(&root, &faustian_agent::CLAUDE, "Work", None).unwrap();
         let work = root.join("accounts/claude-work");
         std::fs::create_dir_all(work.join("projects")).unwrap();
         std::fs::write(work.join(".claude.json"), "{}").unwrap();
@@ -630,7 +844,7 @@ mod tests {
         assert!(outside.join("kept/file").exists());
 
         // Added again, then removed again: a new folder, and the trash's first copy is left.
-        add(&root, "Work").unwrap();
+        add(&root, &faustian_agent::CLAUDE, "Work", None).unwrap();
         assert!(
             !root.join("accounts/claude-work/.claude.json").exists(),
             "a fresh folder"
@@ -665,11 +879,20 @@ mod tests {
             remove(&root, "claude-none"),
             Err(RemoveError::NotFound)
         ));
+        let cursor = json!({"id": "cursor-x", "tool": "cursor", "label": "Not ours"});
+        std::fs::write(
+            root.join(FILE),
+            serde_json::to_vec(&json!([kept, cursor])).unwrap(),
+        )
+        .unwrap();
         assert!(
-            matches!(remove(&root, "codex-default"), Err(RemoveError::NotFound)),
-            "another tool's card is not ours"
+            matches!(remove(&root, "cursor-x"), Err(RemoveError::NotFound)),
+            "a tool Faustian does not know: not its card"
         );
-        assert_eq!(entries(&root), vec![kept]);
+        assert_eq!(entries(&root), vec![kept.clone(), cursor.clone()]);
+        // v2's own sign-in of another tool, its folder outside the root: the card goes alone.
+        assert_eq!(remove(&root, "codex-default").unwrap(), None);
+        assert_eq!(entries(&root), vec![cursor]);
 
         // A card with no folder: the card goes, nothing moves.
         let cards = json!([{"id": "claude-gone", "tool": "claude", "label": "Gone"}]);
@@ -677,7 +900,7 @@ mod tests {
         assert_eq!(remove(&root, "claude-gone").unwrap(), None);
         assert_eq!(entries(&root), Vec::<Value>::new());
 
-        add(&root, "Home").unwrap();
+        add(&root, &faustian_agent::CLAUDE, "Home", None).unwrap();
         std::fs::write(root.join(FILE), "{not a list").unwrap();
         assert!(matches!(
             remove(&root, "claude-home"),
@@ -697,7 +920,7 @@ mod tests {
             "group": "İş Yeri"});
         faustian_hub_life::paths::ensure_private_dir(&root).unwrap();
         std::fs::write(root.join(FILE), serde_json::to_vec(&json!([kept])).unwrap()).unwrap();
-        add(&root, "Work").unwrap();
+        add(&root, &faustian_agent::CLAUDE, "Work", None).unwrap();
         let mine = |root: &Path| {
             entries(root)
                 .into_iter()
@@ -750,6 +973,10 @@ mod tests {
         );
         assert_eq!(c["label"], "Day job");
 
+        let cursor = json!({"id": "cursor-x", "tool": "cursor", "label": "Not ours"});
+        let mut with = entries(&root);
+        with.push(cursor);
+        std::fs::write(root.join(FILE), serde_json::to_vec_pretty(&with).unwrap()).unwrap();
         let before = std::fs::read(root.join(FILE)).unwrap();
         let name = Change {
             label: Some(" "),
@@ -768,10 +995,10 @@ mod tests {
             update(&root, "claude-work", &odd),
             Err(UpdateError::BadColour)
         ));
-        assert!(matches!(
-            update(&root, "codex-default", &gone),
-            Err(UpdateError::NotFound)
-        ));
+        assert!(
+            matches!(update(&root, "cursor-x", &gone), Err(UpdateError::NotFound)),
+            "a tool Faustian does not know: not its card"
+        );
         assert!(matches!(
             update(&root, "claude-none", &gone),
             Err(UpdateError::NotFound)
@@ -802,6 +1029,17 @@ mod tests {
             (&json!("claude"), &json!("claude-plain"), &json!("Home"))
         );
         assert!(p["color"].as_str().is_some_and(|c| c != "#abcdef"), "{p}");
+
+        // Another tool's card changes the same way, with no folder of its own here.
+        assert!(update(&root, "codex-default", &group).unwrap());
+        let c = entries(&root)
+            .into_iter()
+            .find(|c| c["id"] == "codex-default")
+            .unwrap();
+        assert_eq!(
+            (&c["tool"], &c["label"], &c["group"]),
+            (&json!("codex"), &json!("Codex"), &json!("Home"))
+        );
 
         std::fs::write(root.join(FILE), "{not a list").unwrap();
         assert!(matches!(
