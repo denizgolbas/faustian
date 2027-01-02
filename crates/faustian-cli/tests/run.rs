@@ -188,6 +188,10 @@ fn help_json_is_the_whole_tree() {
             "perm list",
             "account list",
             "project list",
+            "mcp clients list",
+            "mcp clients add",
+            "mcp clients remove",
+            "mcp clients grants",
             "hub status",
             "ui keymap check"
         ]

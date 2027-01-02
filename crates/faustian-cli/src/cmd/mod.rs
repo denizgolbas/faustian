@@ -9,6 +9,7 @@ use clap::ArgMatches;
 pub mod complete;
 pub mod hub;
 pub mod introspect;
+pub mod mcp;
 pub mod read;
 pub mod ui;
 
@@ -25,6 +26,10 @@ pub fn handler(path: &str) -> Option<Handler> {
         "account list" => read::account_list,
         "project list" => read::project_list,
         "perm list" => read::perm_list,
+        "mcp clients list" => mcp::clients_list,
+        "mcp clients add" => mcp::clients_add,
+        "mcp clients remove" => mcp::clients_remove,
+        "mcp clients grants" => mcp::clients_grants,
         "completion" => complete::completion,
         "__complete" => complete::complete,
         "hub status" => hub::hub_status,

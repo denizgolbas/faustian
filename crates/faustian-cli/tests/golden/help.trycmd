@@ -628,10 +628,10 @@ $ faustian help --all
 · faustian phone address             Where phones reach this computer
 · faustian mcp serve                 The MCP server on stdio
 · faustian mcp config                An MCP client's config snippet
-· faustian mcp clients list          Outside MCP clients
-· faustian mcp clients add           Add an outside MCP client (prints its token once)
-· faustian mcp clients remove        Remove an outside MCP client
-· faustian mcp clients grants        An outside MCP client's grants
+  faustian mcp clients list          Outside MCP clients
+  faustian mcp clients add           Add an outside MCP client (prints its token once)
+  faustian mcp clients remove        Remove an outside MCP client
+  faustian mcp clients grants        An outside MCP client's grants
 · faustian settings list             Settings
 · faustian settings get              One setting
 · faustian settings set              Set a setting (the value is read as JSON, else as text)
