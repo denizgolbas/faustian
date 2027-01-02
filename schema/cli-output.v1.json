@@ -23,6 +23,24 @@
       "$ref": "#/$defs/status"
     },
     {
+      "$ref": "#/$defs/chat.list"
+    },
+    {
+      "$ref": "#/$defs/chat.show"
+    },
+    {
+      "$ref": "#/$defs/account.list"
+    },
+    {
+      "$ref": "#/$defs/project.list"
+    },
+    {
+      "$ref": "#/$defs/perm.list"
+    },
+    {
+      "$ref": "#/$defs/completion"
+    },
+    {
       "$ref": "#/$defs/hub.status"
     },
     {
@@ -169,6 +187,138 @@
       "properties": {
         "type": {
           "const": "status"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "chat.list": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/ChatListDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "chat.list"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "chat.show": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/ChatShowDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "chat.show"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "account.list": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/AccountListDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "account.list"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "project.list": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/ProjectListDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "project.list"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "perm.list": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/PermListDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "perm.list"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "completion": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/CompletionDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "completion"
         },
         "ok": {
           "const": true
@@ -672,13 +822,350 @@
       "properties": {
         "running": {
           "type": "boolean"
+        },
+        "protocol": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The hub's Link protocol (0: a hub that did not say)."
+        },
+        "phone": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether phone access is on (v3: always off; its hub says null)."
+        },
+        "windows": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/StatusWindow"
+          },
+          "description": "The app's windows the hub has, the proven one marked (`proven`, v3's hub only)."
+        },
+        "chats": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatCounts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The chats, by state."
         }
       },
       "required": [
         "running"
       ],
       "additionalProperties": true,
-      "description": "`faustian status`: the hub's `hub.status`, and whether it runs (exit 3 when not)."
+      "description": "`faustian status`: whether Faustian runs (exit 3 when not), in v2's fields (`status` and\n`status.running` of v2's `cli/schema.json`), and the rest of the hub's `hub.status`."
+    },
+    "StatusWindow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "chats": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The chats it shows."
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "chats"
+      ],
+      "additionalProperties": true
+    },
+    "ChatCounts": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "working": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "At work (state `running`)."
+        },
+        "waiting": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Waiting for a permission answer (state `permission`)."
+        },
+        "idle": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total",
+        "working",
+        "waiting",
+        "idle"
+      ]
+    },
+    "ChatListDoc": {
+      "type": "object",
+      "properties": {
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatRow"
+          }
+        }
+      },
+      "required": [
+        "chats"
+      ],
+      "description": "`faustian chat list` (v2's `chats`): the chats, v2's fields first (`chats` of v2's\n`cli/schema.json`), then what the hub adds."
+    },
+    "ChatRow": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "`<window>:<chat>`: what the other commands take."
+        },
+        "window": {
+          "type": "string",
+          "description": "The window's id (v3: the hub's, empty when it did not say)."
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string",
+          "description": "The agent tool's id (`claude`, `codex`, …)."
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string",
+          "description": "The account's label."
+        },
+        "folder": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "`starting`, `idle`, `running`, `permission`, `failed`, … (an open set).",
+          "x-open-enum": true
+        },
+        "waitingPermission": {
+          "type": "boolean"
+        },
+        "autoApprove": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "window",
+        "nickname",
+        "tool",
+        "toolName",
+        "account",
+        "folder",
+        "state",
+        "waitingPermission",
+        "autoApprove"
+      ],
+      "additionalProperties": true
+    },
+    "ChatShowDoc": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The chat's items in all."
+        },
+        "nextBefore": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Where the page before this one ends (`--before`); null at the chat's start."
+        },
+        "items": {
+          "type": "array",
+          "items": true,
+          "description": "The items, oldest first, each with its place (`at`) and `kind` (`schema/chat-items.json`)."
+        },
+        "permission": {
+          "description": "The chat's open permission card, if one is."
+        }
+      },
+      "required": [
+        "chat",
+        "nickname",
+        "state",
+        "total",
+        "items"
+      ],
+      "description": "`faustian chat show` (v2's `show`): a page of a chat, as the hub's `chat.read` gives it."
+    },
+    "AccountListDoc": {
+      "type": "object",
+      "properties": {
+        "accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccountRow"
+          }
+        }
+      },
+      "required": [
+        "accounts"
+      ],
+      "description": "`faustian account list` (v2's `accounts`)."
+    },
+    "AccountRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "toolName",
+        "label"
+      ],
+      "additionalProperties": true
+    },
+    "ProjectListDoc": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProjectRow"
+          }
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "description": "`faustian project list` (v2's `projects`): the folders Faustian knows."
+    },
+    "ProjectRow": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "additionalProperties": true
+    },
+    "PermListDoc": {
+      "type": "object",
+      "properties": {
+        "permissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermCard"
+          }
+        }
+      },
+      "required": [
+        "permissions"
+      ],
+      "description": "`faustian perm list` (v2's `permissions`): the open permission cards, oldest chat first."
+    },
+    "PermCard": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "The chat's key."
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "description": "The card's id (`--card`)."
+        },
+        "title": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": true,
+          "description": "`{id, label, kind}` each."
+        }
+      },
+      "required": [
+        "chat",
+        "nickname",
+        "id",
+        "title",
+        "options"
+      ],
+      "additionalProperties": true
+    },
+    "CompletionDoc": {
+      "type": "object",
+      "properties": {
+        "shell": {
+          "type": "string",
+          "description": "`zsh`, `bash` or `fish`."
+        },
+        "script": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "shell",
+        "script"
+      ],
+      "description": "`faustian completion <shell>`: the script (its text is the script alone)."
     },
     "HubStatusDoc": {
       "$ref": "#/$defs/HubStatus",

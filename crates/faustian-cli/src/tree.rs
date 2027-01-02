@@ -402,6 +402,33 @@ fn v2_form_is_the_leaf(words: &str, cmd: &Cmd) -> bool {
     w.join(" ") == cmd.path
 }
 
+const AFTER_HELP: &str =
+    "Text output may change in any release; scripts use --json (plan/11 §4.2).";
+
+/// `--help`'s list of v2's commands (rfmv8x): each word v2 took at the top, and the command
+/// it runs here. v2's scripts and its test look for `  status`, `  chats`, … in it.
+pub fn v2_words_help() -> String {
+    let mut rows: Vec<(&str, &str)> = Vec::new();
+    for (form, _) in spec::V2_FORMS {
+        if form.contains(' ') || rows.iter().any(|(w, _)| w == form) {
+            continue;
+        }
+        let path = COMMANDS
+            .iter()
+            .find(|c| c.v2.contains(form))
+            .map(|c| c.path)
+            .or_else(|| spec::find(form).map(|c| c.path))
+            .unwrap_or("");
+        rows.push((form, path));
+    }
+    let width = rows.iter().map(|(w, _)| w.len()).max().unwrap_or(0) + 2;
+    let mut out = String::from("v2's commands (they still run; the same command here):");
+    for (word, path) in rows {
+        out.push_str(&format!("\n  {word:<width$}{path}"));
+    }
+    out
+}
+
 /// The whole tree.
 pub fn command() -> Command {
     let mut root = Command::new("faustian")
@@ -409,7 +436,8 @@ pub fn command() -> Command {
         // `faustian.exe`, never a path or a renamed copy).
         .bin_name("faustian")
         .about("Faustian from a terminal: chats, cards, jobs, projects, devices and the hub")
-        .after_help("Text output may change in any release; scripts use --json (plan/11 §4.2).")
+        .after_help(AFTER_HELP)
+        .after_long_help(format!("{}\n\n{AFTER_HELP}", v2_words_help()))
         .disable_help_subcommand(true)
         .disable_version_flag(true)
         .subcommand_required(false)

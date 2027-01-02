@@ -58,7 +58,11 @@ fn faustian_json_and_its_version() {
     assert_eq!((code, doc(&out)["type"].as_str()), (0, Some("version")));
     for off in ["0", "false", "no", "off"] {
         let (_, out, _) = run(&["version"], &[("FAUSTIAN_JSON", off)]);
-        assert!(out.starts_with("faustian "), "{off}: {out}");
+        // Text: the version line (the number first, as v2's), not a document.
+        assert!(
+            !out.starts_with('{') && out.contains(" (faustian, protocol "),
+            "{off}: {out}"
+        );
     }
     let (code, out, _) = run(&["version", "--json"], &[("FAUSTIAN_JSON_VERSION", "1")]);
     assert_eq!((code, doc(&out)["v"].as_u64()), (0, Some(1)));

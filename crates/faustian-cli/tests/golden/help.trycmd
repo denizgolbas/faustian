@@ -114,7 +114,37 @@ Options:
           Print the version
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
+
+v2's commands (they still run; the same command here):
+  status        status
+  chats         chat list
+  show          chat show
+  follow        chat follow
+  permissions   perm list
+  accounts      account list
+  usage         usage
+  projects      project list
+  send          chat send
+  stop          chat stop
+  start         chat start
+  close         chat close
+  reveal        chat reveal
+  allow         perm allow
+  reject        perm reject
+  decide        perm decide
+  mode          chat mode
+  model         chat model
+  effort        chat effort
+  auto-approve  chat auto-approve
+  items         item list
+  devices       device list
+  machines      computer list
+  jobs          job list
+  runs          run list
+  open          open
+  completion    completion
+  help          help
 
 Text output may change in any release; scripts use --json (plan/11 §4.2).
 
@@ -164,24 +194,107 @@ Commands:
   ui          The app's windows, panes, actions and keymap
 
 Options:
-      --json                One JSON document per command (JSON Lines for streams) [env: FAUSTIAN_JSON]
-      --json-version <N>    Pin the output schema's major [env: FAUSTIAN_JSON_VERSION]
-      --fields <A,B.C>      With --json: keep only these fields of each list item
-  -q, --quiet               No notes on stderr; data only
-      --color               Colour even when stdout is not a terminal
-      --no-color            No colour (also NO_COLOR)
-  -m, --machine <C>         Act on a paired computer through this hub [env: FAUSTIAN_MACHINE]
-  -H, --host <URL>          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port] [env: FAUSTIAN_HOST]
-      --home <DIR>          Data root (default: the app's data root) [env: FAUSTIAN_HOME]
-      --socket <PATH>       Override only the hub's socket [env: FAUSTIAN_SOCKET]
-      --timeout <S>         Deadline for the command, waits included (seconds) [env: FAUSTIAN_TIMEOUT]
-      --launch              Start the app window if needed [env: FAUSTIAN_LAUNCH]
-      --launch-timeout <S>  How long --launch waits (default 30)
-      --no-start            Never start faustiand [env: FAUSTIAN_NO_START]
-  -y, --yes                 Confirm in a script
-  -v, --verbose...          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
-      --version             Print the version
-  -h, --help                Print help
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default: the app's data root)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+v2's commands (they still run; the same command here):
+  status        status
+  chats         chat list
+  show          chat show
+  follow        chat follow
+  permissions   perm list
+  accounts      account list
+  usage         usage
+  projects      project list
+  send          chat send
+  stop          chat stop
+  start         chat start
+  close         chat close
+  reveal        chat reveal
+  allow         perm allow
+  reject        perm reject
+  decide        perm decide
+  mode          chat mode
+  model         chat model
+  effort        chat effort
+  auto-approve  chat auto-approve
+  items         item list
+  devices       device list
+  machines      computer list
+  jobs          job list
+  runs          run list
+  open          open
+  completion    completion
+  help          help
 
 Text output may change in any release; scripts use --json (plan/11 §4.2).
 
@@ -301,7 +414,37 @@ Options:
           Print the version
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
+
+v2's commands (they still run; the same command here):
+  status        status
+  chats         chat list
+  show          chat show
+  follow        chat follow
+  permissions   perm list
+  accounts      account list
+  usage         usage
+  projects      project list
+  send          chat send
+  stop          chat stop
+  start         chat start
+  close         chat close
+  reveal        chat reveal
+  allow         perm allow
+  reject        perm reject
+  decide        perm decide
+  mode          chat mode
+  model         chat model
+  effort        chat effort
+  auto-approve  chat auto-approve
+  items         item list
+  devices       device list
+  machines      computer list
+  jobs          job list
+  runs          run list
+  open          open
+  completion    completion
+  help          help
 
 Text output may change in any release; scripts use --json (plan/11 §4.2).
 
@@ -319,10 +462,10 @@ $ faustian help --all
   faustian help                      Help for a command; --json gives the whole tree
 · faustian usage                     Token use from the usage log
 · faustian open                      Open files or folders in the app
-· faustian completion                A shell completion script
+  faustian completion                A shell completion script
 · faustian bench                     Run a benchmark scenario
-· faustian chat list                 Chats, with their state
-· faustian chat show                 A chat's messages and steps
+  faustian chat list                 Chats, with their state
+  faustian chat show                 A chat's messages and steps
 · faustian chat follow               Follow a chat as it goes
 · faustian chat send                 Send a message (`-` reads it from stdin)
 · faustian chat wait                 Wait until a chat is idle or replied
@@ -343,7 +486,7 @@ $ faustian help --all
 · faustian chat model                A chat's model; with a value, set it
 · faustian chat effort               A chat's effort; with a value, set it
 · faustian chat auto-approve         Turn a chat's auto-approval on or off
-· faustian perm list                 Open permission cards
+  faustian perm list                 Open permission cards
 · faustian perm allow                Allow a chat's card
 · faustian perm reject               Reject a chat's card
 · faustian perm decide               Answer a card with one of its options
@@ -353,7 +496,7 @@ $ faustian help --all
 · faustian agent doctor              Check an agent tool
 · faustian agent install             Install an agent tool's adapter
 · faustian agent update              Update adapters
-· faustian account list              Accounts, with their use
+  faustian account list              Accounts, with their use
 · faustian account show              One account
 · faustian account add               Add an account
 · faustian account remove            Remove an account
@@ -361,7 +504,7 @@ $ faustian help --all
 · faustian account group             Move an account to a group
 · faustian account login             Sign an account in
 · faustian account logout            Sign an account out
-· faustian project list              Projects
+  faustian project list              Projects
 · faustian project show              A project's overview
 · faustian project create            Make a folder a project
 · faustian project commit            Commit a project's item files

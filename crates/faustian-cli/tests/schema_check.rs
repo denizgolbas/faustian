@@ -115,7 +115,12 @@ fn documents_the_cli_writes_are_valid() {
     let v = Validator::new(&s);
     for doc in [
         json!({"v": 1, "type": "status", "ok": true, "running": false}),
-        json!({"v": 1, "type": "status", "ok": true, "running": true, "protocol": 4, "chats": 2}),
+        json!({"v": 1, "type": "status", "ok": true, "running": true, "protocol": 4, "phone": false,
+            "windows": [{"id": "c3", "label": "faustian-app", "chats": 2, "proven": true}],
+            "chats": {"total": 2, "working": 1, "waiting": 0, "idle": 1}, "version": "3.0.0", "headless": false}),
+        json!({"v": 1, "type": "chat.list", "ok": true, "chats": [{"key": "w:c1", "window": "w", "nickname": "N",
+            "tool": "claude", "toolName": "Claude Code", "account": "Work", "folder": "/p", "state": "idle",
+            "waitingPermission": false, "autoApprove": false, "title": "t"}]}),
         json!({"v": 1, "type": "error", "ok": false, "error": {"code": "no-chat", "message": "m", "exit": 4, "detail": {"what": "chat"}}}),
         json!({"v": 1, "type": "event", "event": "end", "seq": 3, "reason": "idle"}),
         json!({"v": 1, "type": "call", "ok": true, "op": "hub.status", "data": {"anything": [1, "x"]}}),
@@ -164,8 +169,16 @@ fn documents_that_break_the_schema_are_refused() {
             "exit is an integer",
         ),
         (
-            json!({"v": 1, "type": "chat.list", "ok": true, "chats": []}),
+            json!({"v": 1, "type": "job.list", "ok": true, "jobs": []}),
             "no such type in this build",
+        ),
+        (
+            json!({"v": 1, "type": "status", "ok": true, "running": true, "chats": 2}),
+            "status's chats are v2's counts, not the hub's number",
+        ),
+        (
+            json!({"v": 1, "type": "chat.list", "ok": true, "chats": [{"key": "w:c1"}]}),
+            "a chat has v2's fields",
         ),
         (
             json!({"v": 1, "type": "version", "ok": true, "version": "0", "protocol": -1, "minProtocol": 3, "schema": 1, "channel": "p", "hub": {"running": false}}),
@@ -196,7 +209,7 @@ fn schema_compat_refuses_what_breaks_v1() {
     // Additive: a new document type, a new field, a field made required.
     assert!(
         change(&|s| {
-            s["$defs"]["chat.list"] = json!({"type": "object"});
+            s["$defs"]["job.list"] = json!({"type": "object"});
         })
         .is_empty()
     );
