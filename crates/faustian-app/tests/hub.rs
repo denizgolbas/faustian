@@ -528,13 +528,19 @@ fn the_apps_mcp_is_the_team_server_and_nothing_else() {
         .filter_map(|t| t["name"].as_str())
         .collect();
     // The team server's own tools (faustiand's), the first four always among them; with no
-    // hub to say the user lets agents make projects, not create_project (v2's server).
+    // hub to say the user lets agents use one (its op's `agentsIf`: create_project, the
+    // browser's, running jobs), not that one (v2's server).
     let team: Vec<String> = faustiand::mcp::tools()
         .as_array()
         .unwrap()
         .iter()
         .filter_map(|t| t["name"].as_str().map(str::to_string))
-        .filter(|t| t != "create_project")
+        .filter(|t| {
+            faustian_proto::OPS
+                .iter()
+                .find(|o| o.tool == Some(t.as_str()))
+                .is_none_or(|o| o.agents_if.is_none())
+        })
         .collect();
     assert_eq!(tools, team, "{lines:?}");
     assert!(!tools.contains(&"create_project"), "{tools:?}");
