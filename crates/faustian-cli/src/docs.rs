@@ -286,6 +286,82 @@ impl Documented for PermListDoc {
     const TYPE: &'static str = "perm.list";
 }
 
+/// `faustian mcp clients list`: the MCP clients outside Faustian the user connected. Never a
+/// token: the hub keeps only its hash and gives neither.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct McpClientListDoc {
+    pub clients: Vec<McpClientRow>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct McpClientRow {
+    /// Its id (`<client>`).
+    pub id: String,
+    pub name: String,
+    /// What it may do: `read`, `message`, `autoChats`, `start`, `permissions`, `jobs`,
+    /// `jobsAdmin`, each true or false.
+    pub grants: Map<String, Value>,
+    /// When it was added, ms since the epoch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created: Option<u64>,
+    /// When it last connected, ms since the epoch; 0: never.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<u64>,
+    /// How many of its connections are open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub online: Option<u64>,
+}
+
+impl Documented for McpClientListDoc {
+    const TYPE: &'static str = "mcp.clients.list";
+}
+
+/// `faustian mcp clients add`: the client the owner allowed, with its token. The only document
+/// with a token, and this is the only time it is given.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct McpClientAddDoc {
+    pub id: String,
+    pub name: String,
+    /// `FAUSTIAN_MCP_TOKEN` of the client's settings.
+    pub token: String,
+    /// What it may do, as asked.
+    pub grants: Map<String, Value>,
+    /// What the client runs: Faustian's MCP server, or `cmd` on Windows.
+    pub command: String,
+    /// Its arguments: none, or on Windows `/c` and the command.
+    pub args: Vec<String>,
+}
+
+impl Documented for McpClientAddDoc {
+    const TYPE: &'static str = "mcp.clients.add";
+}
+
+/// `faustian mcp clients grants`: what a client may do (after the change, when one was asked).
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct McpClientGrantsDoc {
+    pub id: String,
+    pub name: String,
+    pub grants: Map<String, Value>,
+    /// Whether the grants were changed now (`--grant`, `--revoke`) or only read.
+    pub changed: bool,
+}
+
+impl Documented for McpClientGrantsDoc {
+    const TYPE: &'static str = "mcp.clients.grants";
+}
+
+/// `faustian mcp clients remove`: the client removed; its token opens nothing any more.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct McpClientRemoveDoc {
+    pub id: String,
+    pub name: String,
+}
+
+impl Documented for McpClientRemoveDoc {
+    const TYPE: &'static str = "mcp.clients.remove";
+}
+
 /// `faustian completion <shell>`: the script (its text is the script alone).
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CompletionDoc {
@@ -402,6 +478,10 @@ fn defs(g: &mut schemars::SchemaGenerator) -> Vec<(&'static str, Value)> {
         one::<AccountListDoc>(g),
         one::<ProjectListDoc>(g),
         one::<PermListDoc>(g),
+        one::<McpClientListDoc>(g),
+        one::<McpClientAddDoc>(g),
+        one::<McpClientGrantsDoc>(g),
+        one::<McpClientRemoveDoc>(g),
         one::<CompletionDoc>(g),
         one::<HubStatusDoc>(g),
         one::<SchemaDoc>(g),

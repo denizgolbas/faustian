@@ -38,6 +38,18 @@
       "$ref": "#/$defs/perm.list"
     },
     {
+      "$ref": "#/$defs/mcp.clients.list"
+    },
+    {
+      "$ref": "#/$defs/mcp.clients.add"
+    },
+    {
+      "$ref": "#/$defs/mcp.clients.grants"
+    },
+    {
+      "$ref": "#/$defs/mcp.clients.remove"
+    },
+    {
       "$ref": "#/$defs/completion"
     },
     {
@@ -297,6 +309,94 @@
       "properties": {
         "type": {
           "const": "perm.list"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "mcp.clients.list": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/McpClientListDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "mcp.clients.list"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "mcp.clients.add": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/McpClientAddDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "mcp.clients.add"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "mcp.clients.grants": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/McpClientGrantsDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "mcp.clients.grants"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "mcp.clients.remove": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/envelope"
+        },
+        {
+          "$ref": "#/$defs/McpClientRemoveDoc"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "mcp.clients.remove"
         },
         "ok": {
           "const": true
@@ -1149,6 +1249,152 @@
         "options"
       ],
       "additionalProperties": true
+    },
+    "McpClientListDoc": {
+      "type": "object",
+      "properties": {
+        "clients": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/McpClientRow"
+          }
+        }
+      },
+      "required": [
+        "clients"
+      ],
+      "description": "`faustian mcp clients list`: the MCP clients outside Faustian the user connected. Never a\ntoken: the hub keeps only its hash and gives neither."
+    },
+    "McpClientRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Its id (`<client>`)."
+        },
+        "name": {
+          "type": "string"
+        },
+        "grants": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "What it may do: `read`, `message`, `autoChats`, `start`, `permissions`, `jobs`,\n`jobsAdmin`, each true or false."
+        },
+        "created": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "When it was added, ms since the epoch."
+        },
+        "lastSeen": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "When it last connected, ms since the epoch; 0: never."
+        },
+        "online": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How many of its connections are open."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "grants"
+      ]
+    },
+    "McpClientAddDoc": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string",
+          "description": "`FAUSTIAN_MCP_TOKEN` of the client's settings."
+        },
+        "grants": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "What it may do, as asked."
+        },
+        "command": {
+          "type": "string",
+          "description": "What the client runs: Faustian's MCP server, or `cmd` on Windows."
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Its arguments: none, or on Windows `/c` and the command."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "token",
+        "grants",
+        "command",
+        "args"
+      ],
+      "description": "`faustian mcp clients add`: the client the owner allowed, with its token. The only document\nwith a token, and this is the only time it is given."
+    },
+    "McpClientGrantsDoc": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "grants": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "changed": {
+          "type": "boolean",
+          "description": "Whether the grants were changed now (`--grant`, `--revoke`) or only read."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "grants",
+        "changed"
+      ],
+      "description": "`faustian mcp clients grants`: what a client may do (after the change, when one was asked)."
+    },
+    "McpClientRemoveDoc": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "description": "`faustian mcp clients remove`: the client removed; its token opens nothing any more."
     },
     "CompletionDoc": {
       "type": "object",

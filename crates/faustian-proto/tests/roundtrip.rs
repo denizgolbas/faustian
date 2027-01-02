@@ -2299,6 +2299,18 @@ fn mcp_clients_ops_are_the_apps_alone_and_typed() {
             "{name}: no agent, no MCP tool"
         );
     }
+    // CLI-1.13: the user's terminal runs each as `faustian mcp clients …` (update: `grants`).
+    for (name, word) in [
+        ("mcpClients.list", "list"),
+        ("mcpClients.add", "add"),
+        ("mcpClients.update", "grants"),
+        ("mcpClients.remove", "remove"),
+    ] {
+        match op(name).unwrap().cli {
+            faustian_proto::Cli::Path(p) => assert_eq!(p, ["mcp", "clients", word], "{name}"),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
     let add = serde_json::json!({"name": "Desk", "grants": {"read": true, "start": false}});
     same::<McpClientsAddArgs>(&add, "mcpClients.add args");
     assert_eq!(check_args("mcpClients.add", Some(&add)), "");
