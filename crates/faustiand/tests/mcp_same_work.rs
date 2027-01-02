@@ -48,7 +48,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         1,
         "the setting is on by default and goes to the hub",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
         ),
     ),
@@ -80,7 +80,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         8,
         "no cap: past the hop counter, the hourly cap and 4 waiting, every message goes without a question",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `mcp.sameWorkFree`: on the same work no cap holds; today the chain's limit (`team_hops`), the rate (`team_rate`) and the waiting answers (`team_pending`) hold there too",
         ),
     ),
@@ -88,7 +88,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         9,
         "...and the hop counter is left for agents of other work",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `mcp.sameWorkFree`: on the same work no cap holds; today the chain's limit (`team_hops`), the rate (`team_rate`) and the waiting answers (`team_pending`) hold there too",
         ),
     ),
@@ -96,7 +96,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         10,
         "start_agent in its own folder past 3 starts: no question",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
         ),
     ),
@@ -104,7 +104,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         11,
         "an agent started by an agent starts one in its folder without the question",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
         ),
     ),
@@ -147,7 +147,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         17,
         "chats bound to items of the same project: the same work",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "v3's same work is the team, a chain of starts or a folder (crates/faustiand/src/reach.rs); chats bound to items of one work-item project are not one work",
         ),
     ),
@@ -155,7 +155,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         18,
         "...message without a question",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "v3's same work is the team, a chain of starts or a folder (crates/faustiand/src/reach.rs); chats bound to items of one work-item project are not one work",
         ),
     ),
@@ -205,7 +205,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         27,
         "...Always allow frees that pair from the caps",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `mcp.sameWorkFree`: on the same work no cap holds; today the chain's limit (`team_hops`), the rate (`team_rate`) and the waiting answers (`team_pending`) hold there too",
         ),
     ),
@@ -254,7 +254,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         34,
         "the guard is much higher than the old caps",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
         ),
     ),
@@ -262,7 +262,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         35,
         "the ${max}th message in an hour still goes",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
         ),
     ),
@@ -270,7 +270,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         36,
         "past it the messages are held",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
         ),
     ),
@@ -278,7 +278,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         37,
         "...with one note for the user, not one per message",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
         ),
     ),
@@ -286,7 +286,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         38,
         "...and the chat says why",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
         ),
     ),
@@ -294,7 +294,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         39,
         "writing to the chat lets it go on",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
         ),
     ),
@@ -302,7 +302,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         40,
         "...and so does the note's button",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `agents.sameWorkHourly` (200 messages an hour on one work, then held with one note) is a registry row only; nothing holds messages on the same work",
         ),
     ),
@@ -310,7 +310,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         41,
         "starts in its own folder are held past the guard too, with one note",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
         ),
     ),
@@ -318,7 +318,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         42,
         "${w1.agentLink.GROUP_RUNNING} agents busy in the folder tree: a start into it is held",
         Waiting(
-            "ptvskp",
+            "xfvwz4",
             "plan/18's `agents.groupRunning` (12 agents busy in one folder tree, then starts are held with one note) is a registry row only; v3 has `accounts.parallelPerAccount` (`team_busy`), per account",
         ),
     ),
@@ -326,7 +326,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         43,
         "...also for another chat of the same work, with no second note and no question",
         Waiting(
-            "ptvskp",
+            "xfvwz4",
             "plan/18's `agents.groupRunning` (12 agents busy in one folder tree, then starts are held with one note) is a registry row only; v3 has `accounts.parallelPerAccount` (`team_busy`), per account",
         ),
     ),
@@ -334,7 +334,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         44,
         "...and the chat says why, once",
         Waiting(
-            "ptvskp",
+            "xfvwz4",
             "plan/18's `agents.groupRunning` (12 agents busy in one folder tree, then starts are held with one note) is a registry row only; v3 has `accounts.parallelPerAccount` (`team_busy`), per account",
         ),
     ),
@@ -342,7 +342,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         45,
         "when they finish, starts go again",
         Waiting(
-            "ptvskp",
+            "xfvwz4",
             "plan/18's `agents.groupRunning` (12 agents busy in one folder tree, then starts are held with one note) is a registry row only; v3 has `accounts.parallelPerAccount` (`team_busy`), per account",
         ),
     ),
@@ -350,7 +350,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         46,
         "${maxStarts} starts into one work from two of its chats go",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
         ),
     ),
@@ -358,7 +358,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         47,
         "the next start into that work is held, from any of its chats",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
         ),
     ),
@@ -366,7 +366,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         48,
         "...with one note for the group, not one per start",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
         ),
     ),
@@ -374,7 +374,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         49,
         "...offering \"Let it go on\" (Devam etsin)",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
         ),
     ),
@@ -382,7 +382,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         50,
         "...whose button lets the work start agents again",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "today a chat's starts are capped the same on its own work (`team_children`, `team_depth`); plan/18's `agents.sameWorkStarts` (20 into one work) is a registry row only",
         ),
     ),
@@ -390,7 +390,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         51,
         "setting off: the hub is told",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
         ),
     ),
@@ -398,7 +398,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         52,
         "setting off: a chat in the same folder is \"ask\" again",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
         ),
     ),
@@ -406,7 +406,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         53,
         "...reading it asks, with Allow and Deny only",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
         ),
     ),
@@ -414,7 +414,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         54,
         "...and a refusal is asked again at the next call, as before",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "plan/18's `mcp.sameWorkFree` (on by default: chats on the same work are free of the caps) is a row of the limit registry only; nothing reads it, and there is no such setting for the user yet",
         ),
     ),
@@ -449,7 +449,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         60,
         "the home folder and the root do not hold everything under them",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "v3's `same_folder` takes one folder inside the other with no exception: a chat in the home or the root is on the same work as every chat under it (crates/faustiand/src/reach.rs)",
         ),
     ),

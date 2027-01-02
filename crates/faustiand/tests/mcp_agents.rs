@@ -334,14 +334,14 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         46,
         "an agent started by an agent asks the user before it starts one; no answer refuses",
         Waiting(
-            "ptvskp",
+            "xfvwz4",
             "plan/18's `agents.nestedStart` is \"ask\" by default; today a chain deeper than 2 is refused, `team_depth`, and nobody is asked",
         ),
     ),
     (
         47,
         "...and Allow lets it",
-        Waiting("ptvskp", "the same: no question, so no Allow"),
+        Waiting("xfvwz4", "the same: no question, so no Allow"),
     ),
     (
         48,
@@ -474,7 +474,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         65,
         "the client reads the open question",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "`read_chat` never gives a permission question (`team.read`), so an outside client with the permissions grant cannot learn the item `answer_permission` takes",
         ),
     ),
@@ -567,7 +567,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         77,
         "a message a chat could not take after all (a failed wake): the caller is told why, not left waiting",
         Waiting(
-            "g19yb1",
+            "xfvwz4",
             "no v3 test says what a waiting `send_message` hears when the chat's agent cannot be started again for it",
         ),
     ),
