@@ -1563,6 +1563,12 @@ fn cmd_shift_p_reaches_the_app_as_palette_open_from_every_focus_place() {
     });
 }
 
+/// Hint mode, timed by the app ([`driven::hint_mode`]).
+#[test]
+fn holding_the_command_key_alone_shows_each_targets_key() {
+    driven(driven::hint_mode);
+}
+
 /// v2's keys, from the key table's layers ([`driven::v2_keys`]).
 #[test]
 fn v2_keys_reach_the_app_as_the_key_tables_actions() {

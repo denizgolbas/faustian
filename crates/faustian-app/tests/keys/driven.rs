@@ -653,3 +653,82 @@ pub fn keymap_json_is_read_and_read_again() {
         Ok(())
     });
 }
+
+/// Hint mode (00fyzh, UI-1.11; design screen 04, state "ipucu"): the command key (⌘; Ctrl on
+/// Windows and Linux) held alone in a page for 400 ms, timed by the app (a page's timers
+/// sleep in a hidden window), puts each target's key over it in the pages, the shell's search
+/// box's among them; letting it go takes them away. Held for a chord (⌘K) it shows nothing.
+/// The key is the page's own keydown, so no key of the system.
+pub fn hint_mode(d: &Driven) -> Result<(), String> {
+    let (key, code, held) = if cfg!(target_os = "macos") {
+        ("Meta", "MetaLeft", "metaKey: true,")
+    } else {
+        ("Control", "ControlLeft", "ctrlKey: true,")
+    };
+    let hints = |after: u64, on: bool| -> Result<u64, String> {
+        let e = d.call(
+            "wait_for",
+            json!({"cond": {"event": "hints", "after": after}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(e["event"]["data"]["on"], on, "{e}");
+        e["event"]["seq"].as_u64().ok_or("hints with no seq".into())
+    };
+    let release = format!(
+        "const e = new KeyboardEvent('keyup', {{ key: '{key}', code: '{code}', bubbles: true }}); \
+         (document.activeElement || document.body).dispatchEvent(e); return true;"
+    );
+    d.start_chat()?;
+    // The shell page draws its search box with its key (⌥⌘J, Ctrl+Alt+J).
+    d.there("shell", "[aria-keyshortcuts]")?;
+    let t = d.last_seq()?;
+    // Held for a chord: the key goes down, then K while it is down. No hints.
+    d.chat(&format!(
+        "{{ {} }} {{ {} }} return true;",
+        press(key, code, held).replace("return e.defaultPrevented;", ""),
+        press("k", "KeyK", held).replace("return e.defaultPrevented;", "")
+    ))?;
+    let (m, _) = command_key();
+    let t = action(d, t, "palette.open", &Value::Null, &format!("{m}-k"))?;
+    d.chat(&release)?;
+    // Held alone: the hints show, in the shell page as well as in the chat.
+    d.chat(&press(key, code, held))?;
+    let t = hints(t, true)?;
+    let count = |island: &str| -> Result<u64, String> {
+        d.call(
+            "island.eval",
+            json!({"island": island,
+                "js": "return document.querySelectorAll('[data-faustian-hint]').length;"}),
+        )
+        .map(|v| v.as_u64().unwrap_or(0))
+    };
+    d.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "[data-faustian-hint]", "timeout_ms": WAIT_MS}),
+    )?;
+    let badge = d.call(
+        "island.eval",
+        json!({"island": "shell", "js": "return Array.from(document.querySelectorAll('[data-faustian-hint]')).map((b) => b.textContent);"}),
+    )?;
+    let want = if cfg!(target_os = "macos") {
+        "⌥⌘J"
+    } else {
+        "Ctrl+Alt+J"
+    };
+    assert!(
+        badge
+            .as_array()
+            .is_some_and(|all| all.iter().any(|b| b == want)),
+        "the search box's key {want} among the badges: {badge}"
+    );
+    // Let go: they go, everywhere.
+    d.chat(&release)?;
+    hints(t, false)?;
+    d.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "#root",
+            "until": "return document.querySelectorAll('[data-faustian-hint]').length === 0 || null;",
+            "timeout_ms": WAIT_MS}),
+    )?;
+    assert_eq!(count("chat")?, 0);
+    Ok(())
+}
