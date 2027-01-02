@@ -173,7 +173,7 @@ fn reparse(label: &str, text: &str) {
             (at..at + 1, "")
         };
         let t = Instant::now();
-        let e = apply_edit(&mut rope, range.clone(), ins);
+        let e = apply_edit(&mut rope, range.clone(), ins).unwrap();
         tree.edit(&e);
         edit_ms.push(ms(t.elapsed()));
         text.replace_range(range, ins);

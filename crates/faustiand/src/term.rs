@@ -18,12 +18,16 @@
 //! - A terminal whose program runs keeps the hub: it does not stop when idle with no window
 //!   ([`Terms::running`]), so closing the app does not end the user's shells.
 //! - A terminal's input and output are never written to the hub's log.
-//! - `accounts.signIn` opens an account's sign-in terminal ([`Terms::open_sign_in`]): Claude
-//!   Code with the account's folder, purpose `signin`, its account in `term.list`.
+//! - `accounts.signIn` opens an account's sign-in terminal ([`Terms::open_sign_in`]): the tool's
+//!   sign-in with the account's folder, purpose `signin`, its account in `term.list`. When its
+//!   program ends with code 0 by itself, the hub reads the account again
+//!   ([`Terms::on_signed_in`]).
 //! - A `term.list` row says whether another program is in the terminal's foreground than its
 //!   own (`busy`: a shell running `vim` is, one at its prompt is not) and that program's name
 //!   (`program`), read when it is asked ([`Terminal::foreground`]: on Windows, a process the
 //!   program started that still runs); without `busy` once the program has ended.
+//! - `docker.shell` opens a shell in a container ([`Terms::open_docker`]): `docker exec -it`,
+//!   purpose `docker`, its container in `term.list`.
 //! - `term.rerun` starts a terminal whose program ended again as it was opened ([`Terms::rerun`]),
 //!   under the same id; what it was opened with is kept in memory only.
 //! - `term.rename` gives a tab another name ([`Terms::rename`]); an empty one gives back the name
@@ -184,6 +188,8 @@ struct Opening {
     title: String,
     purpose: String,
     account: Option<String>,
+    /// The container a docker terminal's shell runs in ([`Terms::open_docker`]).
+    container: Option<String>,
     /// The group it joins (`term.open` `beside`); its own when none.
     group: Option<String>,
 }
@@ -214,6 +220,9 @@ pub struct Terms {
     ended: Arc<dyn Fn() + Send + Sync>,
     /// Called when the list changed ([`Terms::rows`] differs), never under this one's lock.
     changed: Arc<dyn Fn() + Send + Sync>,
+    /// Called with the account when a sign-in terminal's program ended well by itself (code 0,
+    /// not closed): the hub reads the account again ([`Terms::on_signed_in`]).
+    signed_in: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 impl Terms {
@@ -229,7 +238,15 @@ impl Terms {
             home,
             ended,
             changed,
+            signed_in: Arc::new(|_| {}),
         }
+    }
+
+    /// What is called with the account when a sign-in terminal's program ends with code 0 by
+    /// itself (not closed, no signal): the tool says it signed in.
+    pub fn on_signed_in(mut self, f: Arc<dyn Fn(&str) + Send + Sync>) -> Terms {
+        self.signed_in = f;
+        self
     }
 
     /// Terminals whose program still runs: they keep the hub (it does not stop when idle, nor on
@@ -398,6 +415,7 @@ impl Terms {
             title,
             purpose,
             account: None,
+            container: None,
             group,
         })
     }
@@ -431,6 +449,48 @@ impl Terms {
             title,
             purpose: "signin".into(),
             account: Some(account.into()),
+            container: None,
+            group: None,
+        })
+    }
+
+    /// A shell in `container` (`docker.shell`): `program` (docker or podman) `exec -it`
+    /// [`--user user`] `container`, then bash when the container has it, else sh; in the home,
+    /// purpose `docker`, titled with the container.
+    pub fn open_docker(
+        &self,
+        program: String,
+        container: &str,
+        user: Option<&str>,
+        size: Size,
+    ) -> Result<Value, HubError> {
+        let mut args = vec!["exec".to_string(), "-it".to_string()];
+        if let Some(user) = user {
+            args.extend(["--user".to_string(), user.to_string()]);
+        }
+        args.extend(
+            [
+                container,
+                "sh",
+                "-c",
+                "command -v bash >/dev/null && exec bash || exec sh",
+            ]
+            .map(str::to_string),
+        );
+        let mut env = Vec::new();
+        if let Some(path) = &self.path {
+            env.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
+        }
+        self.start(Opening {
+            program: Some(program),
+            args,
+            cwd: self.home.clone().filter(|h| h.is_dir()),
+            env,
+            size,
+            title: container.to_string(),
+            purpose: "docker".into(),
+            account: None,
+            container: Some(container.to_string()),
             group: None,
         })
     }
@@ -471,6 +531,16 @@ impl Terms {
             ended();
             changed();
         });
+        if o.purpose == "signin"
+            && let Some(account) = o.account.clone()
+        {
+            let signed_in = self.signed_in.clone();
+            terminal.on_exit_with(move |exit| {
+                if exit.code == 0 && !exit.closed && exit.signal.is_none() {
+                    signed_in(&account);
+                }
+            });
+        }
         Ok(terminal)
     }
 
@@ -654,6 +724,7 @@ impl Terms {
                             title,
                             purpose: AGENT.into(),
                             account: None,
+                            container: None,
                             group: None,
                         },
                         chat: Some(chat.into()),
@@ -876,6 +947,9 @@ impl Terms {
                 }
                 if let Some(chat) = &e.chat {
                     row["chat"] = json!(chat);
+                }
+                if let Some(container) = &e.opening.container {
+                    row["container"] = json!(container);
                 }
                 if e.purpose == AGENT && t.exit().is_none() {
                     // Its foreground: the command that began last of those still running.

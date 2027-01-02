@@ -666,6 +666,7 @@ fn opening_size(r: &Run) -> Result<(), String> {
 /// Markdown's hard break (two spaces, a backslash) is drawn the same, the backslash not shown.
 #[test]
 fn an_answers_lines_are_drawn_as_lines() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -692,6 +693,7 @@ fn an_answers_lines_are_drawn_as_lines() {
 /// chip.
 #[test]
 fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -750,6 +752,7 @@ fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
 
 #[test]
 fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -764,6 +767,7 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 /// for a change of the element's style).
 #[test]
 fn a_click_waits_for_its_element_to_come_into_view() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -854,6 +858,7 @@ fn a_click_waits_for_its_element_to_come_into_view() {
 /// wait's, as before.
 #[test]
 fn a_pages_wait_ends_when_the_app_says_its_event() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -904,6 +909,7 @@ fn a_pages_wait_ends_when_the_app_says_its_event() {
 /// v2's strings in Turkish for a Turkish user.
 #[test]
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -975,6 +981,7 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
 /// runs on is installed ([`Scratch::tools`]): the sign-in is the step missing.
 #[test]
 fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
+    not_on_the_desk!();
     let s = Scratch::new();
     std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -1044,6 +1051,7 @@ fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
 /// `a_pasted_image_goes_with_the_message`.)
 #[test]
 fn the_chat_page_takes_no_dropped_or_pasted_file() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -1162,6 +1170,7 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
 /// state carries (15,000 characters, v3's old cut) comes back whole with the page.
 #[test]
 fn a_message_longer_than_chat_draft_max_comes_back_whole_and_the_box_names_the_limit() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -1235,6 +1244,7 @@ fn a_message_longer_than_chat_draft_max_comes_back_whole_and_the_box_names_the_l
 /// the limit the words go.
 #[test]
 fn a_message_typed_past_chat_draft_max_is_said_beside_the_box_until_it_is_back_at_the_limit() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -1298,6 +1308,7 @@ fn a_message_typed_past_chat_draft_max_is_said_beside_the_box_until_it_is_back_a
 /// run late.
 #[test]
 fn every_request_of_the_chat_page_is_answered() {
+    not_on_the_desk!();
     /// How long the requests have for their answers, together.
     const ANSWERED_WAIT: u64 = 20_000;
     let s = Scratch::new();
@@ -1350,6 +1361,7 @@ fn every_request_of_the_chat_page_is_answered() {
 /// takes one off before it goes.
 #[test]
 fn a_pasted_image_goes_with_the_message() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -1420,6 +1432,7 @@ fn a_pasted_image_goes_with_the_message() {
 /// picked is not taken, and the box says why.
 #[test]
 fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
+    not_on_the_desk!();
     let s = Scratch::new();
     std::fs::create_dir_all(s.work()).unwrap();
     let big = s.work().join("big.pdf");
@@ -1495,6 +1508,7 @@ fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
 /// data (`the_chat_page_takes_no_dropped_or_pasted_file`).
 #[test]
 fn files_dropped_on_the_chat_go_with_the_message_by_their_path() {
+    not_on_the_desk!();
     let s = Scratch::new();
     std::fs::create_dir_all(s.work()).unwrap();
     let big = s.work().join("big.pdf");
@@ -1569,6 +1583,7 @@ fn files_dropped_on_the_chat_go_with_the_message_by_their_path() {
 /// pasted.) A picture of the sent message goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn a_dropped_or_pasted_file_is_copied_into_the_chats_folder_which_git_ignores() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let folder = s.user();
     s.git(&folder, &["init", "-q"]);
@@ -1712,6 +1727,7 @@ fn a_dropped_or_pasted_file_is_copied_into_the_chats_folder_which_git_ignores() 
 /// back to the message box, and the box says why in the user's language (chat.draft {note}).
 #[test]
 fn a_message_whose_image_the_hub_cannot_keep_comes_back_with_why() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -1757,6 +1773,7 @@ fn a_message_whose_image_the_hub_cannot_keep_comes_back_with_why() {
 /// notice; the page draws that one as an error (not v2's small faint notice), selectable.
 #[test]
 fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let missing = s.dir.path().join("no-such-agent");
@@ -1809,6 +1826,7 @@ fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
 /// approval in a section of its own, and a pick reaches the agent (`chat.option`).
 #[test]
 fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -1876,6 +1894,7 @@ fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
 /// in the answer with its own copy button.
 #[test]
 fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -1967,6 +1986,7 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
 /// v2's own words. The agent's words on why are not shown: they may carry a path.
 #[test]
 fn the_mcp_line_names_the_servers_that_did_not_start() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -2021,6 +2041,7 @@ fn the_mcp_line_names_the_servers_that_did_not_start() {
 /// words v2 has none for: "Süresi doldu; /mcp ile yeniden dene."
 #[test]
 fn an_mcp_sign_in_card_shows_its_pages_host_only_and_the_window_opens_it() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -2168,6 +2189,7 @@ fn an_mcp_sign_in_card_shows_its_pages_host_only_and_the_window_opens_it() {
 /// one whose line the agent did not say has its lines with no numbers.
 #[test]
 fn a_changes_card_shows_no_button_that_does_nothing() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -2236,6 +2258,7 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
 /// team its menu only lists them: nothing there is a button.
 #[test]
 fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -2334,6 +2357,7 @@ fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
 /// exits is drawn as stopped.
 #[test]
 fn a_subagent_is_one_box_that_opens_in_the_chat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -2465,6 +2489,7 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
 /// focus and caret, and the log stays where it was scrolled to.
 #[test]
 fn a_style_the_page_sets_itself_keeps_the_boxs_focus_and_caret_and_the_logs_scroll() {
+    not_on_the_desk!();
     const STOP: &str = "#go[data-act=\"cancel\"]";
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -2536,6 +2561,7 @@ fn a_style_the_page_sets_itself_keeps_the_boxs_focus_and_caret_and_the_logs_scro
 /// `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn a_recorded_subagent_is_one_whole_box_green_while_it_runs_and_leaves_the_chats_menus() {
+    not_on_the_desk!();
     const TITLE: &str = "Map every caller of the hub's start path across all of the crates";
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -2700,6 +2726,7 @@ fn a_recorded_subagent_is_one_whole_box_green_while_it_runs_and_leaves_the_chats
 /// fails midway leaves its tool call failed, says why and ends as interrupted ("Yarım kaldı").
 #[test]
 fn a_thought_a_failed_and_a_long_tool_call_and_a_failed_turn_are_drawn() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -2817,6 +2844,7 @@ fn a_thought_a_failed_and_a_long_tool_call_and_a_failed_turn_are_drawn() {
 /// line ("Sohbet sıkıştırıldı") whose summary opens from its button; failed, it says why.
 #[test]
 fn a_compaction_is_one_line_whose_summary_opens_and_a_failed_one_says_why() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -2890,6 +2918,7 @@ fn a_compaction_is_one_line_whose_summary_opens_and_a_failed_one_says_why() {
 /// says "Bitti" once it has answered.
 #[test]
 fn the_list_follows_several_chats_at_work_and_one_not_shown() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -3025,6 +3054,7 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
 /// to go on with), in its row and in the head's badge.
 #[test]
 fn a_chat_that_ended_in_an_error_says_hata_and_a_stopped_one_yarim_kaldi() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -3104,6 +3134,7 @@ fn a_chat_that_ended_in_an_error_says_hata_and_a_stopped_one_yarim_kaldi() {
 /// once the turn is over.
 #[test]
 fn a_waiting_message_is_taken_back_with_its_x() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -3179,6 +3210,7 @@ fn a_waiting_message_is_taken_back_with_its_x() {
 /// again and is answered.
 #[test]
 fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answered() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -3216,6 +3248,7 @@ fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answ
 /// less motion the two are cut short and none plays (the test says which it checked).
 #[test]
 fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -3333,6 +3366,7 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
 /// the agent again on the same chat, the offer goes, and the next message is answered.
 #[test]
 fn a_failed_chats_start_again_brings_its_agent_back() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -3382,6 +3416,7 @@ fn a_failed_chats_start_again_brings_its_agent_back() {
 /// model goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn a_balance_cards_buttons_go_on_with_the_free_model_or_another_account() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -3591,6 +3626,7 @@ fn a_balance_cards_buttons_go_on_with_the_free_model_or_another_account() {
 /// which the window shows, while the old one stays.
 #[test]
 fn a_chat_at_its_limit_goes_on_with_the_account_picked_for_it() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -3714,6 +3750,7 @@ fn place_for(r: &Run, size: [f64; 2], after: u64) -> Result<Value, String> {
 /// hand-over's red in run 52364256182: the bar over the chat came and went).
 #[test]
 fn a_chat_moved_twice_has_its_page_at_the_last_place() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -3772,6 +3809,7 @@ fn a_chat_moved_twice_has_its_page_at_the_last_place() {
 
 #[test]
 fn the_shells_handover_opens_the_chats_account_menu() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -3909,6 +3947,7 @@ fn the_shells_handover_opens_the_chats_account_menu() {
 /// a word only the agent's answer has finds the chat, its quote under its name.
 #[test]
 fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -3970,6 +4009,7 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
 /// in it, each item once, and its next message starts its agent again and is answered.
 #[test]
 fn a_closed_chat_opens_from_the_history_after_the_app_is_started_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -4054,6 +4094,7 @@ fn a_closed_chat_opens_from_the_history_after_the_app_is_started_again() {
 /// one line says so instead.
 #[test]
 fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let chats = s.home().join("chats");
@@ -4134,6 +4175,7 @@ fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() 
 /// `the_panes_wiring_works_in_the_window`).
 #[test]
 fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -4318,6 +4360,7 @@ fn handed_over(r: &Run, after: u64, old: &str) -> Result<String, String> {
 /// shell's list and only the new one is left, shown.
 #[test]
 fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -4353,6 +4396,7 @@ fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
 /// keeps it there.
 #[test]
 fn a_chat_shown_again_is_drawn_where_it_was_left() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -4480,6 +4524,7 @@ fn a_chat_shown_again_is_drawn_where_it_was_left() {
 /// comes back empty: the draft before is not given back.
 #[test]
 fn a_draft_typed_just_before_another_chat_is_shown_by_its_key_is_there_when_it_comes_back() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -4574,6 +4619,7 @@ fn a_draft_typed_just_before_another_chat_is_shown_by_its_key_is_there_when_it_c
 /// line says why nothing opened.
 #[test]
 fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -4694,6 +4740,7 @@ fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
 /// that the new chat did not get going.
 #[test]
 fn a_chat_handed_over_stays_when_the_new_ones_first_turn_is_stopped() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -4762,6 +4809,7 @@ fn a_chat_handed_over_stays_when_the_new_ones_first_turn_is_stopped() {
 /// added and removed (v2's "Değişen dosyalar"), read from the chat once its turn is over.
 #[test]
 fn the_right_panel_lists_the_files_the_chats_edits_changed() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -4970,6 +5018,7 @@ fn build_note() -> String {
 /// steps and state, the tab counting them.
 #[test]
 fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -5042,6 +5091,7 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
 /// piece does not take it out of sight nor the focus off it).
 #[test]
 fn a_changed_files_row_shows_its_card_while_an_answer_streams() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -5104,6 +5154,7 @@ fn a_changed_files_row_shows_its_card_while_an_answer_streams() {
 
 #[test]
 fn the_right_panel_lists_the_chats_subagents() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -5162,6 +5213,7 @@ fn the_right_panel_lists_the_chats_subagents() {
 /// no subagent; the first one shown again, its file and subagent are back.
 #[test]
 fn the_right_panel_follows_the_shown_chat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -5241,6 +5293,7 @@ fn the_right_panel_follows_the_shown_chat() {
 /// "Giriş yap" (`the_panes_wiring_works_in_the_window`).
 #[test]
 fn a_used_account_folder_without_a_sign_in_may_still_start() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let folder = s.home().join("accounts").join("claude");
     std::fs::create_dir_all(&folder).unwrap();
@@ -5302,6 +5355,7 @@ fn a_used_account_folder_without_a_sign_in_may_still_start() {
 /// limit stopped is "Limit doldu" with no "Başka hesapla".
 #[test]
 fn the_panes_wiring_works_in_the_window() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -5413,6 +5467,7 @@ fn the_panes_wiring_works_in_the_window() {
 /// yet, so v2's thought markup is put into the log as v2's `paint` draws it.
 #[test]
 fn a_thought_box_opens_from_the_keyboard() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -5482,6 +5537,7 @@ fn a_thought_box_opens_from_the_keyboard() {
 /// title and its steps, the one done struck through, once in the log however often it changed.
 #[test]
 fn a_turns_plan_is_drawn_once_with_its_done_step_struck_through() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -5542,6 +5598,7 @@ fn a_turns_plan_is_drawn_once_with_its_done_step_struck_through() {
 /// limit as "Limit doldu · …'de açılır" there, with no "Başka hesapla".
 #[test]
 fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -5620,6 +5677,7 @@ fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
 /// picks it, and the chat "Başlat" starts works there (`agent.start`'s folder).
 #[test]
 fn the_dialogs_pick_folder_reaches_the_window() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let picked = s.work().join("proje");
@@ -5675,6 +5733,7 @@ fn the_dialogs_pick_folder_reaches_the_window() {
 /// `queuedAttachments`); one without it beside it keeps its own.
 #[test]
 fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     // The stand-in takes messages into a running turn only in a folder named so.
@@ -5805,6 +5864,7 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
 /// its ↑ and goes in a turn of its own after it.
 #[test]
 fn a_message_typed_while_a_turn_runs_joins_it() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     // The stand-in takes messages into a running turn only in a folder named so; it does not
@@ -5913,6 +5973,7 @@ fn a_message_typed_while_a_turn_runs_joins_it() {
 /// under a closed "Ayrıntı", shown when it is opened.
 #[test]
 fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     // The stand-in writes a Node.js-like error and exits with 1 in a folder named so.
@@ -6036,6 +6097,7 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
 #[cfg(unix)]
 #[test]
 fn a_step_to_install_has_its_command_on_its_own_and_the_done_one_goes() {
+    not_on_the_desk!();
     use std::os::unix::fs::PermissionsExt;
     let s = Scratch::new();
     let bin = s.dir.path().join("bin");
@@ -6167,6 +6229,7 @@ fn a_step_to_install_has_its_command_on_its_own_and_the_done_one_goes() {
 #[cfg(unix)]
 #[test]
 fn a_notice_that_no_longer_holds_is_not_shown() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let mut env = s.bare();
     env.push(("FAUSTIAN_TEST_ACP", "".into()));
@@ -6257,6 +6320,7 @@ fn a_notice_that_no_longer_holds_is_not_shown() {
 /// sent it.
 #[test]
 fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     // The stand-in takes messages into a running turn only in a folder named so.
@@ -6379,6 +6443,7 @@ fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
 /// the chat works in the home), another folder picked last when that is it.
 #[test]
 fn the_new_agent_dialog_opens_on_ev_klasoru() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -6489,6 +6554,7 @@ fn the_new_agent_dialog_opens_on_ev_klasoru() {
 /// `s.user()`), as the hub keeps the chat and as the agent writes its `stub.pid`.
 #[test]
 fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -6562,6 +6628,7 @@ fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
 /// title names this computer.
 #[test]
 fn the_dialog_names_this_computer() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -6591,6 +6658,7 @@ fn the_dialog_names_this_computer() {
 /// "Otomatik" could find no other.
 #[test]
 fn the_dialog_says_an_account_at_its_limit_is_full() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -6624,6 +6692,7 @@ fn the_dialog_says_an_account_at_its_limit_is_full() {
 /// folder is offered a new worktree (agent.start makes it, #426).
 #[test]
 fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let folder = s.work().join("placed");
@@ -6712,6 +6781,7 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
 /// the new chat runs on it.
 #[test]
 fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     // The stand-in offers a reasoning level only in a folder named so.
@@ -6852,6 +6922,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
 /// them); what the hub does with a chat asked for in one is faustiand's to test.
 #[test]
 fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -6917,6 +6988,7 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
 /// in (more lines each time it is looked at), and the hub has the chat on that account.
 #[test]
 fn a_new_agent_starts_on_the_account_picked_and_its_answer_streams_in() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -7025,6 +7097,7 @@ fn a_new_agent_starts_on_the_account_picked_and_its_answer_streams_in() {
 /// the hub kept).
 #[test]
 fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -7091,6 +7164,7 @@ fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
 /// path (the agent gets a link to it); a folder picked is not taken, and the dialog says why.
 #[test]
 fn files_picked_in_the_new_agent_dialog_go_with_its_first_message() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     std::fs::create_dir_all(s.work()).unwrap();
@@ -7156,6 +7230,7 @@ fn files_picked_in_the_new_agent_dialog_go_with_its_first_message() {
 /// next dialog has no files. On Windows the island takes no drop and the dialog reads it as data.
 #[test]
 fn files_dropped_on_the_shell_go_to_the_open_new_agent_dialog() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     std::fs::create_dir_all(s.work()).unwrap();
@@ -7227,6 +7302,7 @@ fn files_dropped_on_the_shell_go_to_the_open_new_agent_dialog() {
 /// with no need to come back to the window (nothing activates it here).
 #[test]
 fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -7285,6 +7361,7 @@ fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
 /// "team-tools" lists them). A picture of the dialog goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_team() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -7353,6 +7430,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
 /// (both), and its chip is no longer the team's (the chats it may write to are still open).
 #[test]
 fn a_team_chats_header_turns_its_team_off_or_stops_it() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -7449,6 +7527,7 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
 /// and its line in the list say "başlatanı kapandı".
 #[test]
 fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -7591,6 +7670,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
 /// the way was dropped.
 #[test]
 fn the_dialogs_new_worktree_is_where_the_chat_works() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     // A repository with a commit (a worktree needs one), in the test's own folder.
@@ -7859,6 +7939,7 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
 /// its name and the model it starts on are shown.
 #[test]
 fn the_dialogs_account_cards_say_an_unread_use_as_bars_of_dashes() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -7913,6 +7994,7 @@ fn the_dialogs_account_cards_say_an_unread_use_as_bars_of_dashes() {
 #[cfg(unix)]
 #[test]
 fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
+    not_on_the_desk!();
     use std::os::unix::fs::PermissionsExt;
     let s = Scratch::new();
     let bin = s.dir.path().join("bin");
@@ -8059,6 +8141,7 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
 /// before "Başlat", the dialog stays open and its foot says why, and no chat starts.
 #[test]
 fn the_dialog_says_why_a_picked_folder_will_not_do() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let gone = s.work().join("gitti");
@@ -8128,6 +8211,7 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
 /// drawn.
 #[test]
 fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -8231,6 +8315,7 @@ fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
 /// the composer, then to the agent as the message.
 #[test]
 fn the_agents_commands_are_offered_behind_the_slash_button() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -8288,6 +8373,7 @@ fn the_agents_commands_are_offered_behind_the_slash_button() {
 /// is recorded here rather than run, so the Mac's clipboard is left alone.
 #[test]
 fn the_copy_buttons_copy_the_answer_and_the_code() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -8367,6 +8453,7 @@ fn the_copy_buttons_copy_the_answer_and_the_code() {
 /// The menu has no "Önizlemede aç" (the app has no preview beside the chat).
 #[test]
 fn a_link_in_an_answer_is_handed_to_the_browser() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -8426,6 +8513,7 @@ fn a_link_in_an_answer_is_handed_to_the_browser() {
 /// elsewhere closes it and "Adresi kopyala" opens nothing; only "Tarayıcıda aç" asks the window.
 #[test]
 fn a_plain_web_address_is_a_link_that_asks_before_it_opens_and_no_other_scheme_is() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -8591,6 +8679,7 @@ fn a_plain_web_address_is_a_link_that_asks_before_it_opens_and_no_other_scheme_i
 /// it did not close: "Vazgeç" keeps it, "Durdur ve kapat" closes it with its turn stopped.
 #[test]
 fn a_chat_the_hub_says_is_at_work_closes_after_durdur_ve_kapat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -8666,6 +8755,7 @@ fn a_chat_the_hub_says_is_at_work_closes_after_durdur_ve_kapat() {
 /// agent that named no `/mcp` command (v2's `canRefreshMcp`).
 #[test]
 fn the_chat_pages_right_click_is_the_systems_and_its_mcp_refresh_is_left_out() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -8695,6 +8785,7 @@ fn the_chat_pages_right_click_is_the_systems_and_its_mcp_refresh_is_left_out() {
 /// shows as v2 draws it ("Sohbet sıkıştırılıyor…"), and its end as one line.
 #[test]
 fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -8793,6 +8884,7 @@ fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
 /// is hidden to a test's call at once, and holds back nothing the app sends it.
 #[test]
 fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -8927,6 +9019,7 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
 /// `window.ipc` cannot be changed.)
 #[test]
 fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -9018,6 +9111,7 @@ fn draft_on_disk_within(home: &std::path::Path, text: &str, limit: Duration, kep
 /// (`settings-font-size.png`).
 #[test]
 fn the_text_size_set_in_the_settings_is_kept_and_comes_back_after_a_reopen() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let slider = "#root .fa-sx .fa-sx-font input[type=range]";
@@ -9151,6 +9245,7 @@ fn the_text_size_set_in_the_settings_is_kept_and_comes_back_after_a_reopen() {
 /// chat's message box.
 #[test]
 fn a_draft_comes_back_after_the_app_was_killed() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let draft = "yarım kalan\nmesaj ğüşiöç";
@@ -9193,6 +9288,7 @@ fn a_draft_comes_back_after_the_app_was_killed() {
 /// answers with their letters; once closed with no answer, why, and no buttons.
 #[test]
 fn a_reach_question_is_drawn_with_its_own_head_and_answers() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -9369,6 +9465,7 @@ fn reach_card_decided(r: &Run) -> Result<Value, String> {
 /// in another chat keeps it from going, and the agent is told no.
 #[test]
 fn an_agent_reaching_a_chat_outside_its_work_is_let_or_refused_on_that_chats_card() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
@@ -9468,6 +9565,7 @@ fn an_agent_reaching_a_chat_outside_its_work_is_let_or_refused_on_that_chats_car
 /// asked again. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
@@ -9654,6 +9752,7 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
 /// varsayılanı" takes it away. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_settings_pick_the_model_an_accounts_new_chats_start_on() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -9790,6 +9889,7 @@ fn the_settings_pick_the_model_an_accounts_new_chats_start_on() {
 /// `team_start_off`; on again, it is let. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_settings_switch_keeps_agents_from_starting_agents() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -9874,6 +9974,7 @@ fn the_settings_switch_keeps_agents_from_starting_agents() {
 /// to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_settings_switch_keeps_finished_items_chats_open() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -9983,6 +10084,7 @@ fn the_settings_switch_keeps_finished_items_chats_open() {
 /// goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_settings_switch_lets_agents_create_projects() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -10173,6 +10275,7 @@ fn agent_makes_project(
 /// goes to `FAUSTIAN_LOOK_DIR` when it is set (`projects-made-notice.png`).
 #[test]
 fn a_project_an_agent_made_is_told_with_open_and_close() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -10375,6 +10478,7 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
 /// `FAUSTIAN_LOOK_DIR` when it is set (`projects-made-delete-ask.png`).
 #[test]
 fn a_made_projects_delete_asks_first_and_deletes_only_its_own_files() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -10581,6 +10685,7 @@ fn a_made_projects_delete_asks_first_and_deletes_only_its_own_files() {
 /// question goes to `FAUSTIAN_LOOK_DIR` when it is set (`projects-remove-ask.png`).
 #[test]
 fn the_projects_view_takes_a_project_off_the_list_or_deletes_its_files() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -10766,6 +10871,7 @@ fn the_projects_view_takes_a_project_off_the_list_or_deletes_its_files() {
 /// why; the agent is told no.
 #[test]
 fn a_reach_card_left_unanswered_is_drawn_closed_with_no_buttons() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "1")]);
@@ -10834,6 +10940,7 @@ fn card_head_name(card: &Value) -> String {
 /// in the chat, the card waits where it was.
 #[test]
 fn a_reach_cards_open_shows_the_chat_that_asks() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
@@ -11009,6 +11116,7 @@ const HEAD_CHIP_SAYS_JS: &str = "return [...document.querySelectorAll('#root .aj
 /// from 693 px to 659 (Windows, run 52520094965). What the chips say is the name's description.
 #[test]
 fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -11234,6 +11342,7 @@ fn leave_question(r: &Run, after: u64) -> Result<Value, String> {
 /// everything as it was: the window stays, its chat goes on, the pages are as tall as before.
 #[test]
 fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     // A narrow window (it fits a runner's 1024 x 768 screen): the band's words give way, its
@@ -11320,6 +11429,7 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
 /// 10 s neither the agent nor the hub runs.
 #[test]
 fn stop_and_quit_ends_the_agent_and_the_hub_at_once() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -11372,6 +11482,7 @@ fn stop_and_quit_ends_the_agent_and_the_hub_at_once() {
 /// now goes through.
 #[test]
 fn an_unproven_window_stops_the_hub_and_is_proven_once_it_started_it_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     // Another program (this test) starts the hub with a key of its own.
@@ -11518,6 +11629,7 @@ fn an_unproven_window_stops_the_hub_and_is_proven_once_it_started_it_again() {
 /// 10 s: no agent is left behind half started.
 #[test]
 fn the_quit_chord_while_an_agent_still_starts_asks_and_stop_ends_it() {
+    not_on_the_desk!();
     use s1_bridge::origin::Platform;
     use s1_focus::keymap::{DEFAULT, KeyTable};
     let table = KeyTable::builtin(DEFAULT).unwrap();
@@ -11605,6 +11717,7 @@ fn the_quit_chord_while_an_agent_still_starts_asks_and_stop_ends_it() {
 /// with the whole answer. With nothing at work then, closing asks nothing.
 #[test]
 fn let_them_finish_quits_now_and_the_turn_finishes_behind() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -11719,6 +11832,7 @@ fn let_them_finish_quits_now_and_the_turn_finishes_behind() {
 /// not after the hub's idle time (30 s) with nothing shown of them meanwhile.
 #[test]
 fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -11763,6 +11877,7 @@ fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
 
 #[test]
 fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
 
@@ -11827,6 +11942,7 @@ fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
 /// writes its answer, which says it was allowed.
 #[test]
 fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -11907,6 +12023,7 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
 /// would have said "(allowed)" and the Esc found nothing to answer.
 #[test]
 fn enter_on_a_button_of_the_chat_is_that_buttons_and_never_allows_the_question() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -11965,6 +12082,7 @@ fn enter_on_a_button_of_the_chat_is_that_buttons_and_never_allows_the_question()
 /// drawn on the history only if that Esc took the page nowhere.
 #[test]
 fn esc_leaves_the_history_but_not_from_its_search_box() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -12022,6 +12140,7 @@ fn esc_leaves_the_history_but_not_from_its_search_box() {
 /// `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_auto_approval_is_turned_on_after_asking_and_each_answer_stays_in_the_chat() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -12158,6 +12277,7 @@ fn the_auto_approval_is_turned_on_after_asking_and_each_answer_stays_in_the_chat
 /// the turn (`chat.stop`) as the composer's stop button does.
 #[test]
 fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -12239,6 +12359,7 @@ fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
 /// not an answer. Each answer says its letter as its shortcut.
 #[test]
 fn a_permission_question_is_answered_with_its_buttons_letter() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -12290,6 +12411,7 @@ fn a_permission_question_is_answered_with_its_buttons_letter() {
 /// growing, the button is send again, and the next message gets its answer.
 #[test]
 fn the_stop_button_ends_a_long_answer_and_the_next_message_is_answered() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -12336,6 +12458,7 @@ fn the_stop_button_ends_a_long_answer_and_the_next_message_is_answered() {
 /// the chat then goes to `FAUSTIAN_LOOK_DIR` when it is set (`stop-forced.png`).
 #[test]
 fn a_hanging_turn_is_given_up_after_its_stop_and_the_next_message_is_answered() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -12463,6 +12586,7 @@ fn stop_not_given_up(s: &Scratch, r: &Run, key: &str) -> String {
 /// goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
+    not_on_the_desk!();
     let s = Scratch::new();
     // An account the hub lists, not signed in (its folder made, no sign-in in it).
     std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
@@ -12673,6 +12797,7 @@ fn the_edit_menu_selects_copies_cuts_and_pastes_in_the_composer_with_no_key_or_m
 /// the same when typed: "Yeni ajan"'s, and the quit chord quits.
 #[test]
 fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
+    not_on_the_desk!();
     use s1_bridge::origin::Platform;
     use s1_focus::keymap::{DEFAULT, KeyTable};
     let table = KeyTable::builtin(DEFAULT).unwrap();
@@ -12774,6 +12899,7 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
 /// (its note to stderr is the app's last word) and the app still ends with 0, not aborted.
 #[test]
 fn an_app_whose_stdout_and_stderr_are_closed_goes_on_and_ends_cleanly() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_unread(&s, &drv);
@@ -12810,6 +12936,7 @@ fn an_app_whose_stdout_and_stderr_are_closed_goes_on_and_ends_cleanly() {
 /// the app's process is gone.
 #[test]
 fn a_run_dropped_by_a_failed_step_leaves_no_app_behind() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let pid = std::cell::Cell::new(0);
@@ -12835,6 +12962,7 @@ fn a_run_dropped_by_a_failed_step_leaves_no_app_behind() {
 /// the window opens smaller, its title bar on the screen, and that is what is kept.
 #[test]
 fn the_window_opens_where_it_was_when_it_closed() {
+    not_on_the_desk!();
     use faustian_app::place::{BAR_H, FIRST_H, FIRST_W, Place};
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -12913,6 +13041,7 @@ fn the_window_opens_where_it_was_when_it_closed() {
 /// writes good files anew, the `.bak` beside them as it was.
 #[test]
 fn files_of_the_app_that_cannot_be_read_are_moved_aside_and_the_app_opens_clean() {
+    not_on_the_desk!();
     use faustian_app::place::{BAR_H, FIRST_H, FIRST_W, Place};
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -12993,6 +13122,7 @@ fn files_of_the_app_that_cannot_be_read_are_moved_aside_and_the_app_opens_clean(
 #[cfg(target_os = "macos")]
 #[test]
 fn the_dock_and_the_menu_bar_say_faustian_with_v2s_icon() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -13021,6 +13151,7 @@ fn the_dock_and_the_menu_bar_say_faustian_with_v2s_icon() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let out = s.dir.path().join("preview");
@@ -13123,6 +13254,7 @@ fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_shell_page_that_never_starts_is_said_and_tried_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "shell")]);
@@ -13175,6 +13307,7 @@ fn a_shell_page_that_never_starts_is_said_and_tried_again() {
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "shell:once")]);
@@ -13223,6 +13356,7 @@ fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
 #[cfg(windows)]
 #[test]
 fn a_chat_made_anew_when_its_island_thread_is_left_has_its_draft_back() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "term:once")]);
@@ -13254,6 +13388,7 @@ fn a_chat_made_anew_when_its_island_thread_is_left_has_its_draft_back() {
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_chat_page_that_never_starts_is_said_and_tried_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -13307,6 +13442,7 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -13374,6 +13510,7 @@ fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
 /// whole at the end.
 #[test]
 fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -13439,6 +13576,7 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
 /// what it got added to it; a change in an earlier block draws again from there.
 #[test]
 fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -13498,6 +13636,7 @@ fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
 /// `documentElement`, null then, and the browser threw "parameter 1 is not of type 'Node'".
 #[test]
 fn a_wait_begun_on_a_page_with_no_element_yet_waits_for_it() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -13528,6 +13667,7 @@ fn a_wait_begun_on_a_page_with_no_element_yet_waits_for_it() {
 /// line ends in Chromium's web view, Windows'.)
 #[test]
 fn a_streaming_answer_adds_its_new_lines_and_builds_nothing_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -13581,6 +13721,7 @@ fn a_streaming_answer_adds_its_new_lines_and_builds_nothing_again() {
 /// only after it saw the turn at work).
 #[test]
 fn updates_that_come_together_still_draw_the_turn_at_work_before_its_end() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -13614,6 +13755,7 @@ fn updates_that_come_together_still_draw_the_turn_at_work_before_its_end() {
 /// half answer as if it were whole; so does its row in the list.
 #[test]
 fn a_turn_the_hub_died_in_says_it_was_cut_short() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -13675,6 +13817,7 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
 /// to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn two_chats_are_shown_side_by_side() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -14222,6 +14365,7 @@ fn two_chats_are_shown_side_by_side() {
 /// Pictures of each go to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -14500,6 +14644,7 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
 /// stand-in's "account?"), six different ones, and the hub has each chat on its account.
 #[test]
 fn six_chats_side_by_side_each_run_on_their_own_account() {
+    not_on_the_desk!();
     const ACCOUNTS: [&str; 6] = [
         "claude", "claude-2", "claude-3", "claude-4", "claude-5", "claude-6",
     ];
@@ -14621,6 +14766,7 @@ fn six_chats_side_by_side_each_run_on_their_own_account() {
 /// out of range is refused with the range; raised again, every pane is live.
 #[test]
 fn panes_over_the_live_islands_sleep_and_wake_when_shown() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -14808,6 +14954,7 @@ fn panes_over_the_live_islands_sleep_and_wake_when_shown() {
 /// after the start, as a stack and as the grid, go to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
@@ -14983,6 +15130,7 @@ fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
 /// the start after it reopens no pane at all.
 #[test]
 fn a_pane_whose_chat_was_deleted_while_the_app_was_closed_does_not_come_back_empty() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -15117,6 +15265,7 @@ fn a_pane_whose_chat_was_deleted_while_the_app_was_closed_does_not_come_back_emp
 /// before and after the key go to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_keyboard_goes_from_pane_to_pane() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -15223,6 +15372,7 @@ fn the_keyboard_goes_from_pane_to_pane() {
 /// looks answered"), so that part is checked only when one was.
 #[test]
 fn an_island_wait_that_never_holds_says_the_page_answered() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -15262,6 +15412,7 @@ fn an_island_wait_that_never_holds_says_the_page_answered() {
 /// again. The rail's foot says it; the top bar says nothing of the hub.
 #[test]
 fn the_shell_page_hears_where_the_hub_is() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -15317,6 +15468,7 @@ fn the_shell_page_hears_where_the_hub_is() {
 /// disk, shows its earlier answer and answers a new message.
 #[test]
 fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -15386,6 +15538,7 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
 /// `a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was`.)
 #[test]
 fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -15578,6 +15731,7 @@ fn listed_until(
 /// chat wakes ("uyanıyor", the meta's `waking`); a new chat's says it starts ("başlıyor").
 #[test]
 fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -15770,6 +15924,7 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
 /// until "Başlat"). Picking the failed folder again shows it again; the next start goes on.
 #[test]
 fn the_dialogs_error_goes_once_another_folder_is_picked() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let gone = s.work().join("gitti");
@@ -15864,6 +16019,7 @@ fn the_dialogs_error_goes_once_another_folder_is_picked() {
 /// the field; the week it said nothing of is "—".
 #[test]
 fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -15914,6 +16070,7 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
 /// `FAUSTIAN_LOOK_DIR` when it is set (`accounts-usage-unknown.png`, `accounts-usage.png`).
 #[test]
 fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
@@ -16002,6 +16159,7 @@ fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
 /// A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`accounts-quota.png`).
 #[test]
 fn a_use_past_a_share_of_the_limit_is_said_in_the_chat_and_on_the_card() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
@@ -16050,6 +16208,7 @@ fn a_use_past_a_share_of_the_limit_is_said_in_the_chat_and_on_the_card() {
 /// words.
 #[test]
 fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -16125,6 +16284,7 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
 /// started in the folder, not in the worktree picked.)
 #[test]
 fn the_dialog_keeps_the_worktree_picked_when_its_folder_is_read_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -16180,6 +16340,7 @@ fn the_dialog_keeps_the_worktree_picked_when_its_folder_is_read_again() {
 /// first message; the name stays "Sohbet N".
 #[test]
 fn a_rows_second_line_is_the_title_its_agent_gave() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -16215,6 +16376,7 @@ fn a_rows_second_line_is_the_title_its_agent_gave() {
 /// `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -16435,6 +16597,7 @@ fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
 /// items; another project goes to the pane; Escape goes back to the chats.
 #[test]
 fn the_projects_place_shows_the_projects_beside_the_rail() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -16691,6 +16854,7 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
 /// and is scrolled to as a user would. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_projects_view_follows_an_items_file_changed_by_hand() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -16762,6 +16926,7 @@ fn the_projects_view_follows_an_items_file_changed_by_hand() {
 /// and the item's panel too; another view starts at its top.
 #[test]
 fn the_projects_list_keeps_its_scroll_when_the_project_is_read_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects/plan");
@@ -16880,6 +17045,7 @@ fn the_projects_list_keeps_its_scroll_when_the_project_is_read_again() {
 /// `projects-item-edited.png`).
 #[test]
 fn the_projects_detail_writes_an_items_title_description_and_criteria_into_its_file() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -17087,6 +17253,7 @@ fn the_projects_detail_writes_an_items_title_description_and_criteria_into_its_f
 /// is set (`projects-item-settings-refused.png`, `projects-item-settings.png`).
 #[test]
 fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -17283,6 +17450,7 @@ fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
 /// `FAUSTIAN_LOOK_DIR` when it is set (`projects-commit.png`).
 #[test]
 fn the_projects_view_commits_a_projects_own_files_from_its_bar() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -17383,6 +17551,7 @@ fn the_projects_view_commits_a_projects_own_files_from_its_bar() {
 /// `projects-item-flags.png`).
 #[test]
 fn the_projects_detail_writes_an_items_flags_and_what_it_waits_for_into_its_file() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -17564,6 +17733,7 @@ fn the_projects_detail_writes_an_items_flags_and_what_it_waits_for_into_its_file
 /// (`projects-item-add.png`, `projects-item-delete.png`).
 #[test]
 fn the_projects_view_adds_and_deletes_items_as_files() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -17765,6 +17935,7 @@ fn the_projects_view_adds_and_deletes_items_as_files() {
 /// is set (`projects-item-move.png`).
 #[test]
 fn the_projects_detail_moves_an_item_in_its_file() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -17918,6 +18089,7 @@ fn the_projects_detail_moves_an_item_in_its_file() {
 /// `projects-new-exists.png`).
 #[test]
 fn the_projects_view_makes_a_project_in_a_folder() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let folder = s.work().join("deneme");
     std::fs::create_dir_all(&folder).unwrap();
@@ -18098,6 +18270,7 @@ fn the_projects_view_makes_a_project_in_a_folder() {
 /// set (`projects-plan.png`).
 #[test]
 fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects/plan");
@@ -18207,6 +18380,7 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
 /// (`projects-plan-versions.png`).
 #[test]
 fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects/plan");
@@ -18364,6 +18538,7 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
 /// `FAUSTIAN_LOOK_DIR` when it is set (`projects-planner.png`, `projects-reviewer.png`).
 #[test]
 fn the_projects_view_starts_an_items_planner_and_reviewer() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects/plan");
@@ -18584,6 +18759,7 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
 /// A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_projects_detail_writes_an_items_status_into_its_file() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -18789,6 +18965,7 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
 /// `projects-item-continue.png`).
 #[test]
 fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -19112,6 +19289,7 @@ fn said_js(sel: &str) -> String {
 /// three, none accepted; one accepted is 1/3, a second 2/3, and that one reopened 1/3 again.
 #[test]
 fn a_phase_says_how_many_of_its_sub_items_are_done_as_they_are_accepted_or_reopened() {
+    not_on_the_desk!();
     let s = Scratch::new();
     projects_fixture(&s);
     // h7j8k9 is a draft in the fixture, which the hub does not count: here it is one of three.
@@ -19204,6 +19382,7 @@ fn a_phase_says_how_many_of_its_sub_items_are_done_as_they_are_accepted_or_reope
 /// the chat closed"): the hub says the chat is open (`live`), though its row keeps `closed`.
 #[test]
 fn an_items_chat_closed_when_it_was_done_is_marked_until_surdur_opens_it() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let work = projects_fixture(&s);
     // h7j8k9 is to do and waits for nothing; in the fixture it is a draft, which is not started.
@@ -19368,6 +19547,7 @@ fn an_items_chat_closed_when_it_was_done_is_marked_until_surdur_opens_it() {
 /// A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -19502,6 +19682,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
 /// "Ajanlar" goes back to the chats.
 #[test]
 fn the_settings_item_and_cmd_comma_ask_the_shell_for_its_settings_page() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -19574,6 +19755,7 @@ fn the_settings_item_and_cmd_comma_ask_the_shell_for_its_settings_page() {
 /// beside the rail (`.fa-sxpage .fa-sx`).
 #[test]
 fn the_top_bars_gear_asks_the_shell_for_its_settings_page() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -19650,6 +19832,7 @@ fn the_top_bars_gear_asks_the_shell_for_its_settings_page() {
 /// (`review.png`).
 #[test]
 fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(std::path::PathBuf::from)
@@ -19796,6 +19979,7 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
 /// accepts it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`review-decide.png`).
 #[test]
 fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -19986,6 +20170,7 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
 /// widened again.
 #[test]
 fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_line() {
+    not_on_the_desk!();
     const N: usize = 14;
     let s = Scratch::new();
     s.sign_in("claude");
@@ -20123,6 +20308,7 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
 /// is printed.
 #[test]
 fn a_resize_tells_the_chat_its_new_place_once_and_the_right_one() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -20207,6 +20393,7 @@ fn a_resize_tells_the_chat_its_new_place_once_and_the_right_one() {
 /// (`data-late`, and a line on its console), not silently.
 #[test]
 fn a_place_not_laid_out_in_half_a_second_is_told_as_it_is_and_counted_late() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -20280,6 +20467,7 @@ fn a_place_not_laid_out_in_half_a_second_is_told_as_it_is_and_counted_late() {
 /// words, and no dot.
 #[test]
 fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -20424,6 +20612,7 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
 /// 55–83 MB; Uşak 101's count: 3 360 nodes for 200 lines).
 #[test]
 fn a_streaming_answer_does_not_draw_the_shells_page_again() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -20480,6 +20669,7 @@ fn a_streaming_answer_does_not_draw_the_shells_page_again() {
 /// pages they were resized, `nudge_islands`).
 #[test]
 fn a_resize_after_a_quiet_while_moves_the_chat_where_the_page_has_it() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -20533,6 +20723,7 @@ fn a_resize_after_a_quiet_while_moves_the_chat_where_the_page_has_it() {
 /// with the range.
 #[test]
 fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -20712,6 +20903,7 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
 /// a frame on Linux' CI.
 #[test]
 fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
+    not_on_the_desk!();
     // The fixed work's time (see `speed` below) on CI's runner of each OS when the row's time
     // was well within the bound (faustian-app's run 52706069836: the row in 7 to 28 ms on Linux,
     // load 23): what the bound scales the frame against. The shared Mac does it in 12 to 13 ms.
@@ -21017,6 +21209,7 @@ fn load_average() -> String {
 /// more. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`pending-question.png`).
 #[test]
 fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -21260,6 +21453,7 @@ fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() 
 /// item's log keeps the review, applied.
 #[test]
 fn the_review_verdict_of_an_items_reviewer_reopens_it_and_its_comment_goes_to_the_worker() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
@@ -21372,6 +21566,7 @@ fn the_review_verdict_of_an_items_reviewer_reopens_it_and_its_comment_goes_to_th
 /// was answered are saved there (`pending-0-before.png`, `pending-1-after.png`).
 #[test]
 fn an_answer_in_bekleyenler_closes_the_chats_card_and_one_on_the_card_takes_its_row_away() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -21577,6 +21772,7 @@ fn through_command(home: &std::path::Path, token: &str, name: &str) -> Result<Va
 /// when it is set.
 #[test]
 fn the_chats_mcp_panel_gives_a_server_and_the_draft_stays_through_the_restart() {
+    not_on_the_desk!();
     let s = Scratch::new();
     // A server added in Faustian, given only to the chats it is given to (its command is this
     // test's own program: found, never run by the stand-in agent).
@@ -21747,6 +21943,7 @@ fn the_chats_mcp_panel_gives_a_server_and_the_draft_stays_through_the_restart() 
 /// when it is set.
 #[test]
 fn the_settings_add_turn_off_and_remove_an_mcp_server_whose_value_is_never_shown() {
+    not_on_the_desk!();
     const VALUE: &str = "typed-value-of-this-test-0b4c";
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -21953,6 +22150,7 @@ fn the_settings_add_turn_off_and_remove_an_mcp_server_whose_value_is_never_shown
 /// `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_settings_connect_an_mcp_client_whose_token_works_until_it_is_removed() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -22156,6 +22354,7 @@ fn pane_places(r: &Run, dir: &std::path::Path, step: &str) -> Result<Vec<Option<
 /// nothing is added; asked again, "Onayla": it is added, and the terminal gets the hub's answer.
 #[test]
 fn the_users_terminal_asks_the_owner_on_a_card_in_the_window() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
@@ -22329,6 +22528,7 @@ fn the_users_terminal_asks_the_owner_on_a_card_in_the_window() {
 /// same: this test fails there.
 #[test]
 fn an_owner_card_left_unanswered_is_refused_and_says_so_until_closed() {
+    not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "2")]);

@@ -232,11 +232,17 @@ pub fn input_edit(before: &Rope, range: Range<usize>, text: &str) -> InputEdit {
     }
 }
 
-/// Applies an edit to the rope and returns the matching tree-sitter edit.
-pub fn apply_edit(rope: &mut Rope, range: Range<usize>, text: &str) -> InputEdit {
+/// Applies an edit to the rope and returns the matching tree-sitter edit. A range the rope
+/// refuses ([`kod_rope::Rope::replace`]) leaves the rope as it was and comes back as the error.
+pub fn apply_edit(
+    rope: &mut Rope,
+    range: Range<usize>,
+    text: &str,
+) -> Result<InputEdit, kod_rope::RangeError> {
+    rope.check_range(range.clone())?;
     let e = input_edit(rope, range.clone(), text);
-    rope.replace(range, text);
-    e
+    rope.replace(range, text)?;
+    Ok(e)
 }
 
 // ---------------------------------------------------------------------------------------------

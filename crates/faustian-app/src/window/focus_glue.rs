@@ -529,9 +529,21 @@ impl AppWindow {
         args: Option<&Value>,
         window: &mut Window,
     ) {
+        self.focus_action_from(action, args, "menu", window);
+    }
+
+    /// [`Self::focus_menu_action`] for an action from elsewhere than a key: `source` says where
+    /// ("menu", or "shell" for the shell page's own ask, as v2's command bar).
+    pub(super) fn focus_action_from(
+        &mut self,
+        action: &str,
+        args: Option<&Value>,
+        source: &str,
+        window: &mut Window,
+    ) {
         report(
             "action",
-            json!({"id": action, "args": args, "chord": Value::Null, "source": "menu"}),
+            json!({"id": action, "args": args, "chord": Value::Null, "source": source}),
         );
         self.focus_run(action, args, window);
     }

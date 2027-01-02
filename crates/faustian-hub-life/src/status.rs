@@ -17,7 +17,7 @@ use std::io;
 /// The CLI output schema version (stand-in for `faustian_proto::CLI_SCHEMA`).
 pub const CLI_SCHEMA: u32 = 1;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HubStatus {
     pub v: u32,
