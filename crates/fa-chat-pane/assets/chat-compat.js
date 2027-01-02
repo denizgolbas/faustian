@@ -511,6 +511,15 @@
         );
         return;
       default:
+        // A container's shell is the shell page's alone (xssa3k): a chat's page shows what an
+        // agent wrote, so none opens from here. Refused, with why, in the window's log.
+        if (m.type === "areaMsg" && m.msg && m.msg.op === "dockerShell") {
+          B.send("sys.log", {
+            level: "warn",
+            msg: "chat-compat: dockerShell refused: a container's shell opens only from the shell page, not from a chat",
+          });
+          return;
+        }
         if (same[m.type]) {
           B.send(`chat.${m.type}`, same[m.type](m));
         } else if (!dropped.has(m.type)) {
