@@ -420,7 +420,8 @@ fn run(
         .count();
 
     let before = selections.clone();
-    let applied = buffer.edit(author, edits)?;
+    // Ranges from resolved selections are always right; a refusal would change nothing.
+    let applied = buffer.edit(author, edits).ok()??;
     selections.store(buffer, after);
     let transaction = buffer
         .transaction_of(applied.id)

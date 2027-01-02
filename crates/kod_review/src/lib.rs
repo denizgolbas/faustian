@@ -475,10 +475,13 @@ impl Replay {
     }
 
     fn start(base: &str) -> Replay {
-        let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay);
-        let reviewer = buffer.intern_author(Author::Cli {
-            client: "replay".into(),
-        });
+        let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay)
+            .expect("a reviewed file is under 4 GiB");
+        let reviewer = buffer
+            .intern_author(Author::Cli {
+                client: "replay".into(),
+            })
+            .expect("a new buffer has room for authors");
         Replay {
             buffer,
             hunks: Vec::new(),
@@ -489,7 +492,10 @@ impl Replay {
 
     /// Step 2: one observed write. The buffer's text is `before`.
     fn observe(&mut self, cs: &str, file: u16, author: Author, before: &str, after: &str) {
-        let author = self.buffer.intern_author(author);
+        let author = self
+            .buffer
+            .intern_author(author)
+            .expect("a ledger names fewer than 65,536 authors per file");
         let hunks = diff_texts(before, after);
         let edits = hunks
             .iter()
@@ -549,9 +555,12 @@ impl Replay {
                 hunk.state = HunkState::DiskDiverged;
             }
         }
-        let author = self.buffer.intern_author(Author::Disk {
-            attributed_to: None,
-        });
+        let author = self
+            .buffer
+            .intern_author(Author::Disk {
+                attributed_to: None,
+            })
+            .expect("a ledger names fewer than 65,536 authors per file");
         let edits = delta
             .iter()
             .map(|hunk| {

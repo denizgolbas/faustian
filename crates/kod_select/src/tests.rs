@@ -18,11 +18,13 @@ fn cases(default: u32) -> u32 {
 }
 
 fn new_buffer(text: &str) -> (Buffer, AuthorId, AuthorId) {
-    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(text), Author::Replay);
-    let user = buffer.intern_author(Author::User);
-    let agent = buffer.intern_author(Author::Cli {
-        client: "test-agent".into(),
-    });
+    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(text), Author::Replay).unwrap();
+    let user = buffer.intern_author(Author::User).unwrap();
+    let agent = buffer
+        .intern_author(Author::Cli {
+            client: "test-agent".into(),
+        })
+        .unwrap();
     (buffer, user, agent)
 }
 
@@ -91,7 +93,7 @@ fn a_100_cursor_keystroke_is_one_op_with_100_ranges() {
 fn dropping_the_one_op_undoes_all_100_cursors() {
     let text: String = (0..100).map(|i| format!("fn f{i}() {{}}\n")).collect();
     let (mut buffer, user, agent) = new_buffer(&text);
-    buffer.edit(agent, [(0..0, "// agent\n")]);
+    buffer.edit(agent, [(0..0, "// agent\n")]).unwrap();
     let mut sel = cursors_at_line_ends(&buffer, 101);
     insert_at_selections(&mut buffer, &mut sel, "x", user).unwrap();
     let before_keystroke = buffer.text();
@@ -182,7 +184,7 @@ fn cursors_follow_edits_by_others() {
     let mut sel = cursors_at_line_ends(&buffer, 3);
     assert_eq!(ranges(&sel, &buffer), vec![3..3, 7..7, 11..11]);
     // The agent inserts a line at the top and text right at the second cursor.
-    buffer.edit(agent, [(0..0, "new\n"), (7..7, "!!")]);
+    buffer.edit(agent, [(0..0, "new\n"), (7..7, "!!")]).unwrap();
     assert_eq!(buffer.text(), "new\naaa\nbbb!!\nccc\n");
     // Left-biased: the agent's text at the cursor went after it.
     assert_eq!(ranges(&sel, &buffer), vec![7..7, 11..11, 17..17]);
@@ -194,7 +196,7 @@ fn cursors_follow_edits_by_others() {
 fn selection_edges_keep_text_inserted_there_outside() {
     let (mut buffer, _, agent) = new_buffer("0123456789");
     let sel = SelectionSet::from_offsets(&buffer, [2..5]);
-    buffer.edit(agent, [(2..2, "AA"), (5..5, "BB")]);
+    buffer.edit(agent, [(2..2, "AA"), (5..5, "BB")]).unwrap();
     assert_eq!(buffer.text(), "01AA234BB56789");
     assert_eq!(ranges(&sel, &buffer), vec![4..7]);
 }
@@ -203,7 +205,7 @@ fn selection_edges_keep_text_inserted_there_outside() {
 fn edits_by_others_can_merge_selections() {
     let (mut buffer, user, agent) = new_buffer("aXbXc");
     let mut sel = SelectionSet::from_offsets(&buffer, [1..1, 3..3]);
-    buffer.edit(agent, [(1..4, "")]);
+    buffer.edit(agent, [(1..4, "")]).unwrap();
     assert_eq!(buffer.text(), "ac");
     assert_eq!(ranges(&sel, &buffer), vec![1..1]);
     insert_at_selections(&mut buffer, &mut sel, "-", user).unwrap();
@@ -218,12 +220,12 @@ fn refresh_ties_cursors_to_visible_text_again() {
     for refresh in [false, true] {
         let (mut buffer, _, agent) = new_buffer("abXcd");
         let mut sel = SelectionSet::from_offsets(&buffer, [3..3]);
-        buffer.edit(agent, [(2..3, "")]);
+        buffer.edit(agent, [(2..3, "")]).unwrap();
         assert_eq!(ranges(&sel, &buffer), vec![2..2]);
         if refresh {
             sel.refresh(&buffer);
         }
-        buffer.edit(agent, [(2..2, "YY")]);
+        buffer.edit(agent, [(2..2, "YY")]).unwrap();
         let expected = if refresh { 2..2 } else { 4..4 };
         assert_eq!(ranges(&sel, &buffer), vec![expected], "refresh: {refresh}");
     }
@@ -290,7 +292,7 @@ fn a_selection_that_collapses_is_no_longer_reversed() {
     assert!(s.reversed);
     assert_eq!((s.range(), s.head()), (1..4, 1));
     // Another author deletes the selected text; the selection becomes a cursor.
-    buffer.edit(agent, [(0..5, "")]);
+    buffer.edit(agent, [(0..5, "")]).unwrap();
     sel.refresh(&buffer);
     let s = sel.all(&buffer)[0];
     assert_eq!(s.range(), 0..0);

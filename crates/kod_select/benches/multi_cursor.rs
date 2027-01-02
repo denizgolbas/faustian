@@ -84,11 +84,13 @@ fn setup(file: &str, history: &str, cursors: usize) -> Case {
     };
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ bytes as u64);
     let base = base_text(bytes, &mut rng);
-    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(&base), Author::Replay);
-    let user = buffer.intern_author(Author::User);
-    let agent = buffer.intern_author(Author::Cli {
-        client: "bench-agent".into(),
-    });
+    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(&base), Author::Replay).unwrap();
+    let user = buffer.intern_author(Author::User).unwrap();
+    let agent = buffer
+        .intern_author(Author::Cli {
+            client: "bench-agent".into(),
+        })
+        .unwrap();
     match history {
         "fresh" => {}
         "edited" => {
@@ -98,12 +100,12 @@ fn setup(file: &str, history: &str, cursors: usize) -> Case {
                     .clip_offset(rng.below(buffer.len()), Bias::Left);
                 if rng.below(2) == 0 {
                     let text: String = (0..1 + rng.below(8)).map(|_| some_char(&mut rng)).collect();
-                    buffer.edit(agent, [(at..at, text)]);
+                    buffer.edit(agent, [(at..at, text)]).unwrap();
                 } else {
                     let end = buffer
                         .rope()
                         .clip_offset((at + 1 + rng.below(8)).min(buffer.len()), Bias::Right);
-                    buffer.edit(agent, [(at..end, "")]);
+                    buffer.edit(agent, [(at..end, "")]).unwrap();
                 }
             }
         }

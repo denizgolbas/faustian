@@ -8,6 +8,8 @@ name: schema
 # - The golden cases: v2's check() for args, the generated JS, the generated TS (Node type
 #   stripping, then tsc --strict) and the Rust crate all give the same answers.
 # - The paging prototype's store (spikes/vs799w) keeps the first page within H-B1.
+# - cli-schema-compat (CLI-1.19, plan/11 §4.2): schema/cli-output.v1.json may not remove or
+#   retype a field of the base's while `v` is the same.
 # fmt and clippy for xtask and faustian-proto run in crates.yml.
 on:
   push:
@@ -20,6 +22,8 @@ on:
       - "spikes/vs799w/**"
       - ".cargo/config.toml"
       - "Cargo.lock"
+      - "crates/faustian-cli/examples/schema-compat.rs"
+      - "crates/faustian-cli/tests/support/schema.rs"
       - ".github/workflows/schema.yml"
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
@@ -31,6 +35,8 @@ on:
       - "crates/faustian-review-ledger/**"
       - "spikes/vs799w/**"
       - ".cargo/config.toml"
+      - "crates/faustian-cli/examples/schema-compat.rs"
+      - "crates/faustian-cli/tests/support/schema.rs"
       - ".github/workflows/schema.yml"
   workflow_dispatch:
 
@@ -97,3 +103,35 @@ jobs:
         run: node --test spikes/vs799w/paging/store.test.js
       - name: the generated TS type-checks (tsc --strict)
         run: npx -y -p typescript@5.9.3 tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler schema/gen/protocol.ts
+
+  cli-schema-compat:
+    name: CLI output schema against the base (schema-compat)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: the base's schema/cli-output.v1.json
+        id: base
+        env:
+          # A pull request: its base branch. A push to v3: the commit before it.
+          BASE: ${{ github.event_name == 'pull_request' && github.base_ref || github.event.before || 'v3' }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=v3; fi
+          git fetch --no-tags --depth=1 origin "$BASE"
+          if git show FETCH_HEAD:schema/cli-output.v1.json > "$RUNNER_TEMP/base.json" 2>/dev/null; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::the base ($BASE) has no schema/cli-output.v1.json yet: nothing to compare"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rust toolchain (from rust-toolchain.toml)
+        if: steps.base.outputs.found == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.base.outputs.found == 'true'
+        with:
+          save-if: false
+          key: cli-schema-compat
+      - name: schema-compat
+        if: steps.base.outputs.found == 'true'
+        run: cargo run --locked -q -p faustian-cli --example schema-compat -- "$RUNNER_TEMP/base.json" schema/cli-output.v1.json

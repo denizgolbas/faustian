@@ -12,7 +12,7 @@ use std::ops::Range;
 use crate::author::{Author, AuthorId};
 use crate::buffer::Buffer;
 use crate::clock::OpId;
-use crate::operation::Patch;
+use crate::operation::{EditError, Patch};
 
 /// Names a transaction: the id of its first operation.
 ///
@@ -25,21 +25,32 @@ pub struct TransactionId(pub OpId);
 /// buffer itself treats all causes alike.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cause {
+    /// The user typed.
     Typing,
+    /// The user pasted.
     Paste,
+    /// An editor command, by name.
     Command(&'static str),
+    /// An agent's tool call wrote the file.
     AgentToolCall,
+    /// The file changed on disk and was read again.
     DiskReload,
+    /// Operations replayed from a log.
     Replay,
+    /// A review decision (reject, un-reject).
     Review,
+    /// A language server's edit.
     Lsp,
 }
 
 /// One finished transaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransactionInfo {
+    /// The transaction's id.
     pub id: TransactionId,
+    /// Who made all its edits.
     pub author: AuthorId,
+    /// Why it was made.
     pub cause: Cause,
     /// Its edit operations, in the order they were made. Never empty.
     pub ops: Vec<OpId>,
@@ -106,20 +117,18 @@ impl Buffer {
     /// transaction and return its id, and the transaction ends with the outermost
     /// `end_transaction`. An edit outside any transaction is a transaction of its own.
     ///
-    /// # Panics
-    /// If a transaction by another author is open.
-    pub fn start_transaction(&mut self, author: AuthorId, cause: Cause) -> TransactionId {
-        assert!(
-            (author.0 as usize) < self.authors().len(),
-            "{author:?} is not an author of this buffer"
-        );
+    /// Refused, with nothing changed, if `author` is not an author of this buffer
+    /// ([`EditError::UnknownAuthor`]) or a transaction by another author is open
+    /// ([`EditError::AnotherAuthorsTransaction`]).
+    pub fn start_transaction(
+        &mut self,
+        author: AuthorId,
+        cause: Cause,
+    ) -> Result<TransactionId, EditError> {
+        self.check_author(author)?;
         if let Some(open) = &mut self.history.open {
-            assert_eq!(
-                open.author, author,
-                "a transaction by another author is open"
-            );
-            open.depth += 1;
-            return open.id;
+            open.depth = open.depth.saturating_add(1);
+            return Ok(open.id);
         }
         // The id the next local operation will get. Nothing else can take it: while the
         // transaction is open the buffer accepts only this transaction's edits.
@@ -134,7 +143,7 @@ impl Buffer {
             depth: 1,
             ops: Vec::new(),
         });
-        id
+        Ok(id)
     }
 
     /// Ends the transaction (or one level of nesting). `None` while outer levels are still open,
@@ -149,8 +158,8 @@ impl Buffer {
         if open.ops.is_empty() {
             return None;
         }
-        debug_assert_eq!(open.ops[0], open.id.0);
-        let by_user = *self.author(open.author) == Author::User;
+        debug_assert_eq!(open.ops.first(), Some(&open.id.0));
+        let by_user = self.author(open.author) == Some(&Author::User);
         self.history.finish(
             TransactionInfo {
                 id: open.id,
@@ -208,7 +217,7 @@ impl Buffer {
             }
             None => {
                 let transaction = TransactionId(id);
-                let by_user = local && *self.author(author) == Author::User;
+                let by_user = local && self.author(author) == Some(&Author::User);
                 self.history.finish(
                     TransactionInfo {
                         id: transaction,
@@ -243,14 +252,16 @@ impl Buffer {
     /// The undo goes ahead even if an agent has since edited inside the user's text (K15: the
     /// user asked for it); the agent's text stays where it is.
     ///
-    /// `None` when there is nothing to undo.
-    ///
-    /// # Panics
-    /// If a transaction is open.
+    /// `None` when there is nothing to undo, and while a transaction is open (it must end first;
+    /// nothing is changed).
     pub fn undo(&mut self) -> Option<(TransactionId, Patch)> {
-        assert!(!self.in_transaction(), "undo inside a transaction");
+        if self.in_transaction() {
+            return None;
+        }
         while let Some(id) = self.history.undo_stack.pop() {
-            let info = &self.history.transactions[&id];
+            let Some(info) = self.history.transactions.get(&id) else {
+                continue;
+            };
             let author = info.author;
             // Operations a review already switched off stay off; only the rest are undone, and
             // only those come back on redo.
@@ -263,7 +274,11 @@ impl Buffer {
             if live.is_empty() {
                 continue;
             }
-            let (_, patch) = self.flip(author, &live);
+            let Ok((_, patch)) = self.flip(author, &live) else {
+                // Refused (nothing changed); the transaction stays on the stack.
+                self.history.undo_stack.push(id);
+                return None;
+            };
             self.history.redo_stack.push((id, live));
             return Some((id, patch));
         }
@@ -271,20 +286,31 @@ impl Buffer {
     }
 
     /// Cmd-Shift-Z: brings back what the last [`Buffer::undo`] took away. A new edit by the user
-    /// empties the redo list. `None` when there is nothing to redo.
-    ///
-    /// # Panics
-    /// If a transaction is open.
+    /// empties the redo list. `None` when there is nothing to redo, and while a transaction is
+    /// open (it must end first; nothing is changed).
     pub fn redo(&mut self) -> Option<(TransactionId, Patch)> {
-        assert!(!self.in_transaction(), "redo inside a transaction");
+        if self.in_transaction() {
+            return None;
+        }
         while let Some((id, ops)) = self.history.redo_stack.pop() {
-            let author = self.history.transactions[&id].author;
-            let undone: Vec<OpId> = ops.into_iter().filter(|op| self.is_undone(*op)).collect();
-            self.history.undo_stack.push(id);
+            let Some(author) = self.history.transactions.get(&id).map(|info| info.author) else {
+                continue;
+            };
+            let undone: Vec<OpId> = ops
+                .iter()
+                .copied()
+                .filter(|op| self.is_undone(*op))
+                .collect();
             if undone.is_empty() {
+                self.history.undo_stack.push(id);
                 continue;
             }
-            let (_, patch) = self.flip(author, &undone);
+            let Ok((_, patch)) = self.flip(author, &undone) else {
+                // Refused (nothing changed); the entry stays on the stack.
+                self.history.redo_stack.push((id, ops));
+                return None;
+            };
+            self.history.undo_stack.push(id);
             return Some((id, patch));
         }
         None

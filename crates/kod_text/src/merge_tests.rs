@@ -27,7 +27,7 @@ const AGENT: AuthorId = AuthorId(2);
 const OTHER_AGENT: AuthorId = AuthorId(3);
 
 fn buffer(base: &str) -> Buffer {
-    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay);
+    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay).unwrap();
     let agent = |chat: &str| {
         Author::Agent(AgentRef {
             chat: ChatId(chat.into()),
@@ -36,9 +36,9 @@ fn buffer(base: &str) -> Buffer {
             machine: None,
         })
     };
-    assert_eq!(buffer.intern_author(Author::User), USER);
-    assert_eq!(buffer.intern_author(agent("chat-a")), AGENT);
-    assert_eq!(buffer.intern_author(agent("chat-b")), OTHER_AGENT);
+    assert_eq!(buffer.intern_author(Author::User).unwrap(), USER);
+    assert_eq!(buffer.intern_author(agent("chat-a")).unwrap(), AGENT);
+    assert_eq!(buffer.intern_author(agent("chat-b")).unwrap(), OTHER_AGENT);
     buffer
 }
 
@@ -95,7 +95,11 @@ fn k1_an_agent_write_away_from_the_users_edit_is_merged() {
     let synced = buffer.snapshot();
     // The user types on line 200 and does not save.
     let at = lines(200, 200).start + 4;
-    let typed = buffer.edit(USER, [(at..at, "(mine) ")]).unwrap().id;
+    let typed = buffer
+        .edit(USER, [(at..at, "(mine) ")])
+        .unwrap()
+        .unwrap()
+        .id;
 
     // The agent rewrites lines 40–52 on disk; the new file is diffed against the last synced
     // snapshot, which is not what the buffer holds any more.
@@ -152,7 +156,11 @@ fn k2_an_agent_write_over_the_users_edit_is_held() {
     let mut buffer = buffer(&disk);
     let synced = buffer.snapshot();
     let at = lines(45, 45).start + 4;
-    let typed = buffer.edit(USER, [(at..at, "(mine) ")]).unwrap().id;
+    let typed = buffer
+        .edit(USER, [(at..at, "(mine) ")])
+        .unwrap()
+        .unwrap()
+        .id;
     let before = buffer.text();
     let (version, log) = (buffer.version(), buffer.operations().len());
 
@@ -203,7 +211,7 @@ fn hunks_of_one_write_are_judged_one_by_one() {
     let mut buffer = buffer(&disk);
     let synced = buffer.snapshot();
     let at = lines(45, 45).start;
-    buffer.edit(USER, [(at..at + 4, "LINE")]).unwrap();
+    buffer.edit(USER, [(at..at + 4, "LINE")]).unwrap().unwrap();
 
     let outcome = hold(
         &mut buffer,
@@ -248,7 +256,7 @@ fn text_at_an_edge_overlaps_only_on_a_row_of_the_range() {
     let held_after = |at: usize, typed: &str| {
         let mut buffer = buffer(disk);
         let synced = buffer.snapshot();
-        buffer.edit(USER, [(at..at, typed)]).unwrap();
+        buffer.edit(USER, [(at..at, typed)]).unwrap().unwrap();
         let outcome = hold(&mut buffer, &synced, &[(range.clone(), "BBB\n")]);
         buffer.check_invariants();
         (!outcome.held.is_empty(), buffer.text())
@@ -279,7 +287,7 @@ fn text_at_an_edge_overlaps_only_on_a_row_of_the_range() {
     // A range that ends in the middle of a row: text right after it shares the row.
     let mut buffer = buffer(disk);
     let synced = buffer.snapshot();
-    buffer.edit(USER, [(6..6, "x")]).unwrap();
+    buffer.edit(USER, [(6..6, "x")]).unwrap().unwrap();
     let outcome = hold(&mut buffer, &synced, &[(4..6, "BB")]);
     assert_eq!(outcome.held.len(), 1);
 }
@@ -291,7 +299,7 @@ fn a_pure_insertion_overlaps_text_at_its_point_and_a_rewritten_stretch() {
     let run = |user: &[(Range<usize>, &str)], at: usize| {
         let mut buffer = buffer(disk);
         let synced = buffer.snapshot();
-        buffer.edit(USER, user.iter().cloned()).unwrap();
+        buffer.edit(USER, user.iter().cloned()).unwrap().unwrap();
         let outcome = hold(&mut buffer, &synced, &[(at..at, "NEW\n")]);
         buffer.check_invariants();
         (!outcome.held.is_empty(), buffer.text())
@@ -332,8 +340,8 @@ fn only_changes_by_others_that_are_still_there_overlap() {
     // Typed and deleted again since the base: nothing is there to overlap.
     let mut buffer = buffer(disk);
     let synced = buffer.snapshot();
-    buffer.edit(USER, [(5..5, "x")]).unwrap();
-    buffer.edit(USER, [(5..6, "")]).unwrap();
+    buffer.edit(USER, [(5..5, "x")]).unwrap().unwrap();
+    buffer.edit(USER, [(5..6, "")]).unwrap().unwrap();
     assert!(
         hold(&mut buffer, &synced, &[(4..8, "BBB\n")])
             .held
@@ -344,7 +352,7 @@ fn only_changes_by_others_that_are_still_there_overlap() {
     // Typed and undone: the same.
     let mut buffer = self::buffer(disk);
     let synced = buffer.snapshot();
-    buffer.edit(USER, [(5..5, "x")]).unwrap();
+    buffer.edit(USER, [(5..5, "x")]).unwrap().unwrap();
     buffer.undo().unwrap();
     assert!(
         hold(&mut buffer, &synced, &[(4..8, "BBB\n")])
@@ -355,7 +363,7 @@ fn only_changes_by_others_that_are_still_there_overlap() {
     // The incoming author's own earlier edit since the base does not count...
     let mut buffer = self::buffer(disk);
     let synced = buffer.snapshot();
-    buffer.edit(AGENT, [(5..5, "x")]).unwrap();
+    buffer.edit(AGENT, [(5..5, "x")]).unwrap().unwrap();
     assert!(
         hold(&mut buffer, &synced, &[(4..8, "BBB\n")])
             .held
@@ -365,14 +373,14 @@ fn only_changes_by_others_that_are_still_there_overlap() {
     // ...another agent's does.
     let mut buffer = self::buffer(disk);
     let synced = buffer.snapshot();
-    let other = buffer.edit(OTHER_AGENT, [(5..5, "x")]).unwrap().id;
+    let other = buffer.edit(OTHER_AGENT, [(5..5, "x")]).unwrap().unwrap().id;
     let outcome = hold(&mut buffer, &synced, &[(4..8, "BBB\n")]);
     assert_eq!(outcome.held[0].overlaps, [other]);
 
     // A deletion by the user inside the range overlaps, and is named.
     let mut buffer = self::buffer(disk);
     let synced = buffer.snapshot();
-    let deletion = buffer.edit(USER, [(5..6, "")]).unwrap().id;
+    let deletion = buffer.edit(USER, [(5..6, "")]).unwrap().unwrap().id;
     let outcome = hold(&mut buffer, &synced, &[(4..8, "BBB\n")]);
     assert_eq!(outcome.held[0].overlaps, [deletion]);
 }
@@ -383,7 +391,11 @@ fn an_undo_since_the_base_overlaps() {
     let disk = "aaa\nbbb\nccc\n";
     let mut buffer = buffer(disk);
     // An agent hunk that is on disk and in the buffer; then the snapshot that equals the disk.
-    let hunk = buffer.edit(OTHER_AGENT, [(4..8, "BBB\n")]).unwrap().id;
+    let hunk = buffer
+        .edit(OTHER_AGENT, [(4..8, "BBB\n")])
+        .unwrap()
+        .unwrap()
+        .id;
     let synced = buffer.snapshot();
     assert_eq!(synced.text(), "aaa\nBBB\nccc\n");
     // The user rejects that hunk in the buffer (the disk still has it).
@@ -440,20 +452,21 @@ fn malformed_calls_are_refused_without_a_change() {
         ReplicaId(0),
         Rope::from_str("aé\nb\n"),
         Author::Replay,
-    );
-    elsewhere.intern_author(Author::User);
+    )
+    .unwrap();
+    elsewhere.intern_author(Author::User).unwrap();
     assert_eq!(
         apply(&mut buffer, &elsewhere.snapshot(), &[(0..1, "x")]),
         Err(MergeError::ForeignBase)
     );
     let mut ahead = self::buffer("aé\nb\n");
-    ahead.edit(USER, [(0..0, "x")]).unwrap();
+    ahead.edit(USER, [(0..0, "x")]).unwrap().unwrap();
     assert_eq!(
         apply(&mut buffer, &ahead.snapshot(), &[(0..1, "x")]),
         Err(MergeError::ForeignBase)
     );
 
-    buffer.start_transaction(USER, Cause::Typing);
+    buffer.start_transaction(USER, Cause::Typing).unwrap();
     assert_eq!(
         apply(&mut buffer, &base, &[(0..1, "x")]),
         Err(MergeError::TransactionOpen)
@@ -534,7 +547,7 @@ proptest! {
             let start = rope.clip_offset(*seed as usize % (rope.len() + 1), crate::Bias::Left);
             let end = rope.clip_offset((start + *delete as usize).min(rope.len()), crate::Bias::Right);
             let author = [USER, AGENT, OTHER_AGENT][*author as usize];
-            if let Some(applied) = buffer.edit(author, [(start..end, text.as_str())]) {
+            if let Some(applied) = buffer.edit(author, [(start..end, text.as_str())]).unwrap() {
                 made.push(applied.id);
             }
             if *undo && !made.is_empty() {
@@ -680,7 +693,7 @@ proptest! {
 
         let mut buffer = buffer(&base);
         let s = buffer.snapshot();
-        let typed = buffer.edit(USER, user.iter().map(|(r, t)| (r.clone(), t.as_str())));
+        let typed = buffer.edit(USER, user.iter().map(|(r, t)| (r.clone(), t.as_str()))).unwrap();
         let users_text = buffer.text();
         prop_assert_eq!(&users_text, &merged(&base, &user, &[]));
 
@@ -724,7 +737,7 @@ proptest! {
         // The same write with `Apply` holds nothing and never fails.
         let mut forced = self::buffer(&base);
         let s = forced.snapshot();
-        forced.edit(USER, user.iter().map(|(r, t)| (r.clone(), t.as_str())));
+        forced.edit(USER, user.iter().map(|(r, t)| (r.clone(), t.as_str()))).unwrap();
         let incoming = agent.iter().map(|(r, t)| (r.clone(), Arc::from(t.as_str()))).collect();
         let outcome = forced
             .apply_at(&s, incoming, AGENT, Cause::AgentToolCall, OverlapPolicy::Apply)

@@ -21,6 +21,16 @@
 //! The input format is whatever this file reads; it only has to stay stable enough for the
 //! corpus to keep its coverage.
 
+// A test harness: it panics on purpose when a promise is broken, and indexes freely into its own
+// `String`s to say what the right answer is.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "a fuzz harness reports a broken promise by panicking"
+)]
+
 use std::ops::Range;
 
 use std::sync::Arc;
@@ -93,8 +103,9 @@ fn new_buffer(id: u64, replica: u16, base: &str) -> (Buffer, [AuthorId; 4]) {
         ReplicaId(replica),
         Rope::from_str(base),
         Author::Replay,
-    );
-    let ids = authors().map(|author| buffer.intern_author(author));
+    )
+    .expect("a small base text");
+    let ids = authors().map(|author| buffer.intern_author(author).expect("four authors"));
     (buffer, ids)
 }
 
@@ -112,6 +123,20 @@ fn ranges(input: &mut Input, rope: &Rope) -> Vec<(Range<usize>, String)> {
         floor = end;
     }
     edits
+}
+
+/// Whether `str` would take `edits` on `text`: each range in order, within the text and on char
+/// boundaries, and no range before the end of the one before it.
+fn sorted_on_boundaries(text: &str, edits: &[(Range<usize>, String)]) -> bool {
+    let mut floor = 0;
+    edits.iter().all(|(range, _)| {
+        let right = floor <= range.start
+            && range.start <= range.end
+            && text.is_char_boundary(range.start)
+            && text.is_char_boundary(range.end);
+        floor = range.end;
+        right
+    })
 }
 
 /// `old` with `edits` applied the way `str` does it.
@@ -306,18 +331,48 @@ pub fn run(data: &[u8]) {
                 {
                     continue;
                 }
-                let ranges = ranges(&mut input, buffer.rope());
+                let mut ranges = ranges(&mut input, buffer.rope());
+                // Sometimes a range as an agent or a language server might get it wrong: past
+                // the end, reversed, inside a char, or out of order.
+                if input.number() % 8 == 0 {
+                    let bump = input.number() % 6;
+                    if let Some((range, _)) = ranges.last_mut() {
+                        match bump {
+                            0 => range.end += 1,
+                            1 => range.end += expected.len() + 1,
+                            2 => (range.start, range.end) = (range.end, range.start),
+                            3 => range.start += 1,
+                            _ => {}
+                        }
+                    }
+                    if bump >= 4 {
+                        ranges.reverse();
+                    }
+                }
+                let right = sorted_on_boundaries(&expected, &ranges);
+                let (version, log) = (buffer.version(), buffer.operations().len());
                 let applied =
                     buffer.edit(author, ranges.iter().map(|(r, t)| (r.clone(), t.as_str())));
-                let new = edited(&expected, &ranges);
                 match applied {
-                    Some(applied) => {
-                        check_patch(&expected, &new, &applied.patch);
-                        edits.push(applied.id);
+                    Ok(applied) => {
+                        assert!(right, "{ranges:?} was taken on {} bytes", expected.len());
+                        let new = edited(&expected, &ranges);
+                        match applied {
+                            Some(applied) => {
+                                check_patch(&expected, &new, &applied.patch);
+                                edits.push(applied.id);
+                            }
+                            None => assert_eq!(new, expected),
+                        }
+                        expected = new;
                     }
-                    None => assert_eq!(new, expected),
+                    // Refused: nothing changed.
+                    Err(why) => {
+                        assert!(!right, "{ranges:?} was refused: {why}");
+                        assert_eq!(buffer.version(), version);
+                        assert_eq!(buffer.operations().len(), log);
+                    }
                 }
-                expected = new;
             }
             // Selective undo.
             5 | 6 => {
@@ -373,7 +428,9 @@ pub fn run(data: &[u8]) {
                     .open_transaction()
                     .is_none_or(|(_, open)| open == author)
                 {
-                    buffer.start_transaction(author, Cause::Command("fuzz"));
+                    buffer
+                        .start_transaction(author, Cause::Command("fuzz"))
+                        .expect("a known author, no other author's transaction");
                 }
             }
             11 => {
@@ -469,7 +526,11 @@ pub fn run(data: &[u8]) {
     assert_eq!(replica.text(), expected);
     assert_eq!(replica.fragments_for_test(), buffer.fragments_for_test());
     assert_eq!(replica.version(), buffer.version());
-    if buffer.edit(ids[0], [(0..0, "x")]).is_some() {
+    if buffer
+        .edit(ids[0], [(0..0, "x")])
+        .expect("a right range")
+        .is_some()
+    {
         assert_eq!(snapshot.text(), expected);
         snapshot.check_invariants();
     }

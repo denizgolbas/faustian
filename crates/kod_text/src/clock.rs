@@ -11,7 +11,9 @@ pub struct ReplicaId(pub u16);
 /// "smaller id".
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct OpId {
+    /// The Lamport timestamp.
     pub lamport: u32,
+    /// The replica that made the operation.
     pub replica: ReplicaId,
 }
 
@@ -46,10 +48,12 @@ pub struct LamportClock {
 }
 
 impl LamportClock {
+    /// A clock for `replica` that has seen nothing yet.
     pub fn new(replica: ReplicaId) -> Self {
         LamportClock { replica, value: 0 }
     }
 
+    /// The replica this clock hands out ids for.
     pub fn replica(&self) -> ReplicaId {
         self.replica
     }
@@ -59,17 +63,25 @@ impl LamportClock {
         self.value
     }
 
-    /// The id for the next local operation.
-    ///
-    /// # Panics
-    /// When the 32-bit timestamp space is used up (about 4 billion operations).
-    pub fn tick(&mut self) -> OpId {
-        assert!(self.value < u32::MAX - 1, "Lamport clock overflow");
-        self.value += 1;
-        OpId {
-            lamport: self.value,
-            replica: self.replica,
+    /// The id for the next local operation; `None` when the 32-bit timestamp space is used up
+    /// (about 4 billion operations). The last timestamp is never given out: it belongs to
+    /// [`OpId::MAX`].
+    pub fn tick(&mut self) -> Option<OpId> {
+        let id = self.peek()?;
+        self.value = id.lamport;
+        Some(id)
+    }
+
+    /// The id [`LamportClock::tick`] would give, without taking it. An operation that may still
+    /// be refused takes its id with [`LamportClock::observe`] once it is sure.
+    pub(crate) fn peek(&self) -> Option<OpId> {
+        if self.value >= u32::MAX - 1 {
+            return None;
         }
+        Some(OpId {
+            lamport: self.value + 1,
+            replica: self.replica,
+        })
     }
 
     /// Records an operation made elsewhere, so the next local id is greater than it.
@@ -105,8 +117,8 @@ mod tests {
     #[test]
     fn tick_is_strictly_increasing_and_tagged() {
         let mut clock = LamportClock::new(ReplicaId(3));
-        let a = clock.tick();
-        let b = clock.tick();
+        let a = clock.tick().unwrap();
+        let b = clock.tick().unwrap();
         assert!(a < b);
         assert_eq!(a.replica, ReplicaId(3));
         assert_eq!(b.lamport, a.lamport + 1);
@@ -115,7 +127,7 @@ mod tests {
     #[test]
     fn observe_pushes_the_next_tick_past_what_was_seen() {
         let mut clock = LamportClock::new(ReplicaId(1));
-        clock.tick();
+        clock.tick().unwrap();
         clock.observe(OpId {
             lamport: 40,
             replica: ReplicaId(0),
@@ -125,7 +137,19 @@ mod tests {
             lamport: 7,
             replica: ReplicaId(2),
         });
-        assert_eq!(clock.tick().lamport, 41);
+        assert_eq!(clock.tick().unwrap().lamport, 41);
+    }
+
+    #[test]
+    fn a_used_up_clock_gives_no_id() {
+        let mut clock = LamportClock::new(ReplicaId(0));
+        clock.observe(OpId {
+            lamport: u32::MAX - 2,
+            replica: ReplicaId(0),
+        });
+        assert_eq!(clock.tick().map(|id| id.lamport), Some(u32::MAX - 1));
+        assert_eq!(clock.tick(), None);
+        assert_eq!(clock.now(), u32::MAX - 1);
     }
 
     #[test]
