@@ -14,7 +14,13 @@
 //! hang. It asks for no cookie (the CLI reaches it with `--socket`/`FAUSTIAN_SOCKET`).
 //!
 //! It runs on a thread of its own with its own runtime, so a synchronous test (trycmd) can start
-//! it, point the CLI at [`FakeHub::address`], and read what it was asked ([`FakeHub::calls`]).
+//! it, point the CLI at [`FakeHub::address`], and read what it was asked ([`FakeHub::calls`]) and
+//! who said hello ([`FakeHub::hellos`]).
+//!
+//! [`Script::v2`] greets as v2's Node hub does (`join` in v2's `extension/remote/hub.js`): only a
+//! hello with `role: "client"` is a client (protocol 3, a welcome with `client`); any other role
+//! is taken for a window: a welcome with `window` and no `client`, then the window's `status`,
+//! and nothing it sends after is answered.
 
 use faustian_proto::frame::{self, Frame, FrameDecoder};
 use faustian_proto::{
@@ -65,6 +71,8 @@ impl CallMatch {
 #[derive(Debug, Clone, Default)]
 pub struct Script {
     pub lines: Vec<Line>,
+    /// Greets as v2's hub does (see the crate docs).
+    pub v2: bool,
 }
 
 impl Script {
@@ -90,7 +98,13 @@ impl Script {
             }
             lines.push(line);
         }
-        Ok(Script { lines })
+        Ok(Script { lines, v2: false })
+    }
+
+    /// This script, greeted as v2's hub greets (see the crate docs).
+    pub fn v2(mut self) -> Self {
+        self.v2 = true;
+        self
     }
 
     /// Every `*.jsonl` of `dir`, by name.
@@ -201,7 +215,20 @@ impl FakeHub {
 
     /// The calls it received, in order: `{"op", "args"}`.
     pub fn calls(&self) -> Vec<Value> {
-        self.log.lock().expect("log").clone()
+        self.logged("op")
+    }
+
+    /// The hellos it received, in order: `{"hello": role, "name": client name}`.
+    pub fn hellos(&self) -> Vec<Value> {
+        self.logged("hello")
+    }
+
+    fn logged(&self, key: &str) -> Vec<Value> {
+        let log = self.log.lock().expect("log");
+        log.iter()
+            .filter(|e| e.get(key).is_some())
+            .cloned()
+            .collect()
     }
 }
 
@@ -300,6 +327,8 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
     let mut nd = NdjsonDecoder::new();
     let mut fr = FrameDecoder::new();
     let mut welcomed = false;
+    // A v2 hub took this connection for a window.
+    let mut window = false;
     loop {
         let n = match r.read(&mut chunk).await {
             Ok(0) | Err(_) => return,
@@ -341,11 +370,41 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
                 },
             };
             let reply = if !welcomed {
-                let Msg::Hello(_) = msg else { return };
+                let Msg::Hello(h) = msg else { return };
                 welcomed = true;
+                let role = serde_json::to_value(h.role).unwrap_or(Value::Null);
+                let name = h.client.as_ref().map(|c| c.name.clone());
+                log.lock()
+                    .expect("log")
+                    .push(json!({"hello": role, "name": name}));
+                if script.v2 && f != Framing::Ndjson {
+                    // v2's hub reads lines only.
+                    return;
+                }
+                if script.v2 && role != "client" {
+                    // v2's hub: a window's welcome, then (its hello read as a window's) the
+                    // window's status; a window's messages are not calls.
+                    let welcome = json!({"t": "welcome", "window": format!("w{conn}"),
+                        "protocol": 3, "features": [], "built": 0});
+                    let status = json!({"t": "status", "phone": false});
+                    let lines = format!("{welcome}\n{status}\n");
+                    if w.write_all(lines.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    window = true;
+                    continue;
+                }
                 Msg::Welcome(Welcome {
-                    protocol: faustian_proto::PROTOCOL as u64,
-                    features: vec!["page".into()],
+                    protocol: if script.v2 {
+                        3
+                    } else {
+                        faustian_proto::PROTOCOL as u64
+                    },
+                    features: if script.v2 {
+                        Vec::new()
+                    } else {
+                        vec!["page".into()]
+                    },
                     client: format!("fake{conn}"),
                     window: None,
                     built: None,
@@ -356,6 +415,8 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
                     resume: None,
                     nonce: None,
                 })
+            } else if window {
+                continue;
             } else if let Msg::Call(c) = msg {
                 let args = c.args.unwrap_or_default();
                 log.lock()

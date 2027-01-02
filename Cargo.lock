@@ -2172,6 +2172,7 @@ dependencies = [
  "clap",
  "fa-actions",
  "faustian-fakehub",
+ "faustian-hub-client",
  "faustian-hub-life",
  "faustian-link",
  "faustian-proto",
