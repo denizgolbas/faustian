@@ -180,11 +180,13 @@ pub fn at(text: &str, per_mille: u16) -> usize {
 /// that each command made exactly one op (with one range per selection that changed something)
 /// or none. At the end the log is replayed into a new buffer. `Err` names the first difference.
 pub fn check(base: &str, raw: &[(u16, u16)], actions: &[Action]) -> Result<(), String> {
-    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay);
-    let user = buffer.intern_author(Author::User);
-    let agent = buffer.intern_author(Author::Cli {
-        client: "model-agent".into(),
-    });
+    let mut buffer = Buffer::new(BufferId(1), Rope::from_str(base), Author::Replay).unwrap();
+    let user = buffer.intern_author(Author::User).unwrap();
+    let agent = buffer
+        .intern_author(Author::Cli {
+            client: "model-agent".into(),
+        })
+        .unwrap();
     let raw: Vec<(usize, usize)> = raw
         .iter()
         .map(|&(a, b)| (at(base, a), at(base, b)))
@@ -225,7 +227,7 @@ pub fn check(base: &str, raw: &[(u16, u16)], actions: &[Action]) -> Result<(), S
             Action::Remote(a, b, t) => {
                 let (a, b) = (at(&model.text, *a), at(&model.text, *b));
                 model.remote(a, b, t);
-                buffer.edit(agent, [(a..b, t.as_str())]);
+                buffer.edit(agent, [(a..b, t.as_str())]).unwrap();
                 sel.refresh(&buffer);
                 None
             }
@@ -268,11 +270,13 @@ pub fn check(base: &str, raw: &[(u16, u16)], actions: &[Action]) -> Result<(), S
         same(&buffer, &sel, &model, action)?;
     }
 
-    let mut replay = Buffer::new(BufferId(2), Rope::from_str(base), Author::Replay);
-    replay.intern_author(Author::User);
-    replay.intern_author(Author::Cli {
-        client: "model-agent".into(),
-    });
+    let mut replay = Buffer::new(BufferId(2), Rope::from_str(base), Author::Replay).unwrap();
+    replay.intern_author(Author::User).unwrap();
+    replay
+        .intern_author(Author::Cli {
+            client: "model-agent".into(),
+        })
+        .unwrap();
     for op in buffer.operations() {
         replay.apply(op).map_err(|e| format!("replay: {e}"))?;
     }

@@ -46,7 +46,7 @@ impl OrderKey {
 
     pub(crate) fn digits(&self) -> &[u64] {
         match &self.0 {
-            Repr::Inline { len, digits } => &digits[..*len as usize],
+            Repr::Inline { len, digits } => digits.get(..*len as usize).unwrap_or(digits),
             Repr::Heap(digits) => digits,
         }
     }
@@ -82,8 +82,8 @@ impl OrderKey {
     ///
     /// A key never ends in digit 0, which keeps room below every key.
     ///
-    /// # Panics
-    /// If `hi <= lo`.
+    /// Needs `lo < hi`. Should a caller break that, the result is still above `lo` (the bound
+    /// `hi` is dropped from the digit where it stops being above `lo`), and a debug build stops.
     pub(crate) fn between(lo: &OrderKey, hi: Option<&OrderKey>, step: u64, near: Near) -> OrderKey {
         let lo = lo.digits();
         let mut hi = hi.map(OrderKey::digits);
@@ -91,8 +91,8 @@ impl OrderKey {
         let mut spilled: Vec<u64> = Vec::new();
         let mut n = 0;
         let mut push = |digit: u64| {
-            if n < INLINE {
-                inline[n] = digit;
+            if let Some(slot) = inline.get_mut(n) {
+                *slot = digit;
             } else {
                 if n == INLINE {
                     spilled.extend_from_slice(&inline);
@@ -104,13 +104,19 @@ impl OrderKey {
 
         for i in 0.. {
             let low = lo.get(i).copied().unwrap_or(0);
-            let high: u128 = match hi {
-                Some(hi) => *hi.get(i).expect("OrderKey::between needs lo < hi") as u128,
+            // `hi`'s digit here; none left, or one below `lo`'s, means `hi <= lo`.
+            let bound = hi.map(|hi| hi.get(i).map(|&digit| digit as u128));
+            let high: u128 = match bound {
+                Some(Some(digit)) if digit >= low as u128 => digit,
                 None => 1 << 64,
+                Some(_) => {
+                    // `hi` is `Some` here, so a debug build stops.
+                    debug_assert!(hi.is_none(), "OrderKey::between needs lo < hi");
+                    hi = None;
+                    1 << 64
+                }
             };
-            let gap = high
-                .checked_sub(low as u128)
-                .expect("OrderKey::between needs lo < hi");
+            let gap = high - low as u128;
             if gap >= 2 {
                 let step = (step.max(1) as u128).min(gap / 2);
                 push(match near {

@@ -57,10 +57,11 @@ fn buffer_with(id: u64, replica: u16, base: &str) -> Buffer {
         ReplicaId(replica),
         Rope::from_str(base),
         Author::Replay,
-    );
+    )
+    .unwrap();
     let ids: Vec<AuthorId> = test_authors()
         .into_iter()
-        .map(|author| buffer.intern_author(author))
+        .map(|author| buffer.intern_author(author).unwrap())
         .collect();
     assert_eq!(ids, [USER, AGENT_A, AGENT_B, DISK]);
     buffer
@@ -77,6 +78,7 @@ fn replace(buffer: &mut Buffer, author: AuthorId, old: &str, new: &str) -> OpId 
     assert_eq!(text.matches(old).count(), 1, "{old:?} must occur once");
     buffer
         .edit(author, [(at..at + old.len(), new)])
+        .unwrap()
         .expect("a real edit")
         .id
 }
@@ -124,7 +126,11 @@ fn k3_rejecting_a_hunk_keeps_what_the_user_typed_inside_it() {
     ] {
         let (mut buffer, hunk) = agent_hunk();
         let at = buffer.text().find("    second();").unwrap();
-        let typed = buffer.edit(USER, [(at..at, "    // mine\n")]).unwrap().id;
+        let typed = buffer
+            .edit(USER, [(at..at, "    // mine\n")])
+            .unwrap()
+            .unwrap()
+            .id;
         assert_eq!(
             buffer.text(),
             "fn main() {\n    first();\n    // mine\n    second();\n}\n"
@@ -300,6 +306,7 @@ fn text_put_inside_an_agents_text_depends_on_it() {
     let b = buffer
         .edit(AGENT_B, [(at..at, "    between();\n")])
         .unwrap()
+        .unwrap()
         .id;
     assert_eq!(
         buffer.undo_ops(USER, &[a], RejectMode::Refuse),
@@ -315,7 +322,10 @@ fn text_put_inside_an_agents_text_depends_on_it() {
     // Text right after the end of A's text is not inside it.
     let (mut buffer, a) = agent_hunk();
     let at = buffer.text().find('}').unwrap();
-    buffer.edit(AGENT_B, [(at..at, "    after();\n")]).unwrap();
+    buffer
+        .edit(AGENT_B, [(at..at, "    after();\n")])
+        .unwrap()
+        .unwrap();
     buffer.undo_ops(USER, &[a], RejectMode::Refuse).unwrap();
     assert_eq!(buffer.text(), "fn main() {\n    old();\n    after();\n}\n");
 }
@@ -328,7 +338,7 @@ fn cascade_is_transitive_and_skips_the_users_edits() {
     let b = replace(&mut buffer, AGENT_B, "aa\n", "bbbb\n");
     let c = replace(&mut buffer, DISK, "bb\n", "cc\n");
     let at = buffer.text().find("bb").unwrap() + 1;
-    let u = buffer.edit(USER, [(at..at, "U")]).unwrap().id;
+    let u = buffer.edit(USER, [(at..at, "U")]).unwrap().unwrap().id;
     assert_eq!(buffer.text(), "0\naabUbcc\n");
 
     let report = buffer.undo_ops(USER, &[a], RejectMode::Cascade).unwrap();
@@ -347,20 +357,24 @@ fn cascade_is_transitive_and_skips_the_users_edits() {
 fn a_transaction_groups_edits_and_is_named_by_its_first_operation() {
     let mut buffer = buffer("abc");
     assert!(!buffer.in_transaction());
-    let id = buffer.start_transaction(AGENT_A, Cause::AgentToolCall);
+    let id = buffer
+        .start_transaction(AGENT_A, Cause::AgentToolCall)
+        .unwrap();
     assert!(buffer.in_transaction());
     // Nested calls join the transaction.
     assert_eq!(
-        buffer.start_transaction(AGENT_A, Cause::Command("inner")),
+        buffer
+            .start_transaction(AGENT_A, Cause::Command("inner"))
+            .unwrap(),
         id
     );
-    let first = buffer.edit(AGENT_A, [(0..0, "1")]).unwrap().id;
+    let first = buffer.edit(AGENT_A, [(0..0, "1")]).unwrap().unwrap().id;
     assert_eq!(
         buffer.end_transaction(),
         None,
         "the outer level is still open"
     );
-    let second = buffer.edit(AGENT_A, [(4..4, "2")]).unwrap().id;
+    let second = buffer.edit(AGENT_A, [(4..4, "2")]).unwrap().unwrap().id;
     assert_eq!(buffer.transaction(id), None, "not finished yet");
     assert_eq!(buffer.transaction_of(first), Some(id));
     assert_eq!(buffer.end_transaction(), Some(id));
@@ -385,11 +399,11 @@ fn a_transaction_groups_edits_and_is_named_by_its_first_operation() {
     assert_eq!(buffer.text(), "abc");
 
     // A transaction without an edit is dropped, and its id goes to the next operation.
-    let empty = buffer.start_transaction(USER, Cause::Typing);
-    assert_eq!(buffer.edit(USER, [(1..1, "")]), None);
+    let empty = buffer.start_transaction(USER, Cause::Typing).unwrap();
+    assert_eq!(buffer.edit(USER, [(1..1, "")]).unwrap(), None);
     assert_eq!(buffer.end_transaction(), None);
     assert_eq!(buffer.transaction(empty), None);
-    let lone = buffer.edit(USER, [(0..0, "x")]).unwrap().id;
+    let lone = buffer.edit(USER, [(0..0, "x")]).unwrap().unwrap().id;
     assert_eq!(TransactionId(lone), empty);
     // An edit outside a transaction is a transaction of its own.
     assert_eq!(buffer.transaction(empty).unwrap().ops, [lone]);
@@ -412,7 +426,7 @@ fn a_keystroke_with_100_cursors_is_one_undo_step() {
             (at..at, "_")
         })
         .collect();
-    let applied = buffer.edit(USER, cursors).unwrap();
+    let applied = buffer.edit(USER, cursors).unwrap().unwrap();
     assert_eq!(buffer.operations().len(), 1);
     assert_eq!(buffer.text(), "let _x = 1;\n".repeat(100));
 
@@ -463,7 +477,11 @@ fn k14_the_users_undo_never_touches_an_agents_edit() {
 #[test]
 fn k15_the_users_undo_goes_ahead_under_an_agents_edit() {
     let mut buffer = buffer("()");
-    let typed = buffer.edit(USER, [(1..1, "user text")]).unwrap().id;
+    let typed = buffer
+        .edit(USER, [(1..1, "user text")])
+        .unwrap()
+        .unwrap()
+        .id;
     let agent = replace(&mut buffer, AGENT_A, "user text", "user AGENT text");
     assert_eq!(buffer.text(), "(user AGENT text)");
     assert_eq!(buffer.undo().unwrap().0, TransactionId(typed));
@@ -475,18 +493,18 @@ fn k15_the_users_undo_goes_ahead_under_an_agents_edit() {
     assert!(buffer.is_undone(typed) && !buffer.is_undone(agent));
 
     let mut buffer = buffer_with(1, 0, "()");
-    buffer.edit(USER, [(1..1, "user text")]).unwrap();
+    buffer.edit(USER, [(1..1, "user text")]).unwrap().unwrap();
     replace(&mut buffer, AGENT_A, "user text", "user AGENT text");
     // The newest user transaction first: a second user edit, then the first one.
-    let second = buffer.edit(USER, [(0..0, "#")]).unwrap().id;
+    let second = buffer.edit(USER, [(0..0, "#")]).unwrap().unwrap().id;
     assert_eq!(buffer.undo().unwrap().0, TransactionId(second));
     buffer.undo().unwrap();
     assert_eq!(buffer.text(), "(user AGENT text)");
 
     // The agent inserts inside the user's text without replacing it.
     let mut buffer = buffer_with(1, 0, "()");
-    buffer.edit(USER, [(1..1, "user text")]).unwrap();
-    buffer.edit(AGENT_A, [(5..5, " AGENT")]).unwrap();
+    buffer.edit(USER, [(1..1, "user text")]).unwrap().unwrap();
+    buffer.edit(AGENT_A, [(5..5, " AGENT")]).unwrap().unwrap();
     assert_eq!(buffer.text(), "(user AGENT text)");
     buffer.undo().unwrap();
     assert_eq!(buffer.text(), "( AGENT)");
@@ -498,8 +516,8 @@ fn k15_the_users_undo_goes_ahead_under_an_agents_edit() {
 #[test]
 fn an_undo_by_review_and_the_users_own_undo_do_not_fight() {
     let mut buffer = buffer("");
-    let first = buffer.edit(USER, [(0..0, "a")]).unwrap().id;
-    let second = buffer.edit(USER, [(1..1, "b")]).unwrap().id;
+    let first = buffer.edit(USER, [(0..0, "a")]).unwrap().unwrap().id;
+    let second = buffer.edit(USER, [(1..1, "b")]).unwrap().unwrap().id;
     // Something else switches the newest user edit off (a review of the user's own change).
     buffer
         .undo_ops(USER, &[second], RejectMode::Refuse)
@@ -517,7 +535,7 @@ fn an_undo_by_review_and_the_users_own_undo_do_not_fight() {
 #[test]
 fn undo_arguments_are_checked_and_repeats_are_no_ops() {
     let mut buffer = buffer("abc");
-    let op = buffer.edit(AGENT_A, [(1..2, "X")]).unwrap().id;
+    let op = buffer.edit(AGENT_A, [(1..2, "X")]).unwrap().unwrap().id;
     let unknown = OpId {
         lamport: 77,
         replica: ReplicaId(0),
@@ -554,7 +572,9 @@ fn undo_arguments_are_checked_and_repeats_are_no_ops() {
     assert_eq!((buffer.undo_count(op), buffer.is_undone(op)), (2, false));
 
     // While a transaction is open, undo and redo wait.
-    buffer.start_transaction(AGENT_A, Cause::AgentToolCall);
+    buffer
+        .start_transaction(AGENT_A, Cause::AgentToolCall)
+        .unwrap();
     assert_eq!(
         buffer.undo_ops(USER, &[op], RejectMode::Refuse),
         Err(UndoError::TransactionOpen)
@@ -567,11 +587,50 @@ fn undo_arguments_are_checked_and_repeats_are_no_ops() {
 }
 
 #[test]
-#[should_panic(expected = "another author")]
-fn an_edit_by_someone_else_inside_a_transaction_panics() {
+fn an_edit_by_someone_else_inside_a_transaction_is_refused() {
     let mut buffer = buffer("abc");
-    buffer.start_transaction(AGENT_A, Cause::AgentToolCall);
-    buffer.edit(USER, [(0..0, "x")]);
+    let tx = buffer
+        .start_transaction(AGENT_A, Cause::AgentToolCall)
+        .unwrap();
+    let refused = Err(crate::EditError::AnotherAuthorsTransaction {
+        open: AGENT_A,
+        author: USER,
+    });
+    assert_eq!(buffer.edit(USER, [(0..0, "x")]), refused);
+    assert_eq!(
+        buffer.start_transaction(USER, Cause::Typing),
+        refused.map(|_| tx)
+    );
+    // The user's undo and redo wait for the transaction, without a change.
+    assert_eq!(buffer.undo(), None);
+    assert_eq!(buffer.redo(), None);
+    assert_eq!(buffer.text(), "abc");
+    assert!(buffer.operations().is_empty());
+    // The agent's own transaction goes on.
+    assert_eq!(
+        buffer.start_transaction(AGENT_A, Cause::AgentToolCall),
+        Ok(tx)
+    );
+    buffer.edit(AGENT_A, [(0..0, "x")]).unwrap().unwrap();
+    buffer.end_transaction();
+    buffer.end_transaction();
+    assert_eq!(buffer.text(), "xabc");
+}
+
+#[test]
+fn an_undo_by_an_unknown_author_is_refused() {
+    let (mut buffer, hunk) = agent_hunk();
+    let text = buffer.text();
+    let stranger = AuthorId(900);
+    assert_eq!(
+        buffer.undo_ops(stranger, &[hunk], RejectMode::Refuse),
+        Err(UndoError::UnknownAuthor(stranger))
+    );
+    assert_eq!(
+        buffer.redo_ops(stranger, &[hunk]),
+        Err(UndoError::UnknownAuthor(stranger))
+    );
+    assert_eq!(buffer.text(), text);
 }
 
 #[test]
@@ -606,7 +665,11 @@ fn anchors_on_rejected_text_keep_their_place() {
 fn large_text_moves_in_and_out_whole() {
     let big = "0123456789abcdef\n".repeat(400);
     let mut buffer = buffer("<>");
-    let op = buffer.edit(AGENT_A, [(1..1, big.as_str())]).unwrap().id;
+    let op = buffer
+        .edit(AGENT_A, [(1..1, big.as_str())])
+        .unwrap()
+        .unwrap()
+        .id;
     buffer.undo_ops(USER, &[op], RejectMode::Refuse).unwrap();
     assert_eq!(buffer.text(), "<>");
     assert_eq!(buffer.deleted_rope().to_string(), big);
@@ -665,7 +728,7 @@ fn apply_refuses_a_range_inside_a_character() {
         );
     }
     // The same inside deleted text: full offsets count tombstones.
-    buffer.edit(USER, [(1..6, "")]).unwrap();
+    buffer.edit(USER, [(1..6, "")]).unwrap().unwrap();
     assert_eq!((buffer.text().as_str(), buffer.full_len()), ("ab", 7));
     let next = buffer.version().last_op().lamport + 1;
     assert_eq!(
@@ -709,7 +772,15 @@ fn apply_refuses_an_id_that_skips_ahead() {
     }
     // The clock is where it was: local edits go on.
     assert_eq!(buffer.clock().now(), next - 1);
-    assert_eq!(buffer.edit(USER, [(0..0, "x")]).unwrap().id.lamport, next);
+    assert_eq!(
+        buffer
+            .edit(USER, [(0..0, "x")])
+            .unwrap()
+            .unwrap()
+            .id
+            .lamport,
+        next
+    );
     buffer
         .apply(&edit_op(&buffer, next + 1, &[(0, 1)], &["y"]))
         .unwrap();
@@ -721,7 +792,7 @@ fn apply_refuses_an_id_that_skips_ahead() {
 #[test]
 fn apply_refuses_an_edit_that_only_covers_deleted_text() {
     let mut buffer = buffer("abcdef");
-    buffer.edit(USER, [(1..5, "")]).unwrap();
+    buffer.edit(USER, [(1..5, "")]).unwrap().unwrap();
     assert_eq!((buffer.text().as_str(), buffer.full_len()), ("af", 6));
     let (version, next) = (buffer.version(), buffer.version().last_op().lamport + 1);
     for ranges in [
@@ -754,8 +825,8 @@ fn apply_refuses_an_edit_that_only_covers_deleted_text() {
 #[test]
 fn apply_refuses_an_undo_that_does_not_fit() {
     let mut buffer = buffer("abc");
-    let first = buffer.edit(AGENT_A, [(0..1, "X")]).unwrap().id;
-    let second = buffer.edit(AGENT_B, [(2..3, "Y")]).unwrap().id;
+    let first = buffer.edit(AGENT_A, [(0..1, "X")]).unwrap().unwrap().id;
+    let second = buffer.edit(AGENT_B, [(2..3, "Y")]).unwrap().unwrap().id;
     let unknown = OpId {
         lamport: 40,
         replica: ReplicaId(0),
@@ -793,7 +864,7 @@ fn apply_refuses_an_undo_that_does_not_fit() {
         Err(ApplyError::BadUndo { target: applied.id })
     );
     // While a transaction is open the log waits.
-    buffer.start_transaction(USER, Cause::Typing);
+    buffer.start_transaction(USER, Cause::Typing).unwrap();
     assert_eq!(
         buffer.apply(&undo_op(&buffer, &[(first, 2)])),
         Err(ApplyError::TransactionOpen)
@@ -808,19 +879,18 @@ fn apply_refuses_an_undo_that_does_not_fit() {
 #[test]
 fn try_resolve_is_the_safe_way_for_anchors_from_outside() {
     let mut one = buffer("abc");
-    one.edit(USER, [(1..1, "XYZ")]).unwrap();
+    one.edit(USER, [(1..1, "XYZ")]).unwrap().unwrap();
     let inside = one.anchor_before(3);
     let other = buffer("abc");
     // No such insertion in the other buffer.
     assert_eq!(other.try_resolve(&inside), None);
 
-    // Past the end of the base text: `None`, where `resolve` and `resolve_many` panic.
+    // Past the end of the base text: `None`, where `resolve` and `resolve_many` give 0.
     let long = buffer("abcdefgh");
     let far = long.anchor_before(7);
     assert_eq!(other.try_resolve(&far), None);
-    let caught =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| other.resolve_many([&far])));
-    assert!(caught.is_err());
+    assert_eq!(other.resolve(&far), 0);
+    assert_eq!(other.resolve_many([&far]), vec![0]);
 
     // The documented limit: an anchor that fits by accident resolves, to a meaningless place.
     let near = long.anchor_before(2);
@@ -1171,7 +1241,8 @@ impl History {
         let edits = self.ranges(seeds);
         let applied = self
             .buffer
-            .edit(author, edits.iter().map(|(r, t)| (r.clone(), t.as_str())))?;
+            .edit(author, edits.iter().map(|(r, t)| (r.clone(), t.as_str())))
+            .unwrap()?;
         self.model.edit(applied.id, author, &edits);
         Some(applied.id)
     }
@@ -1291,7 +1362,8 @@ impl History {
                 let author = Self::author(*author);
                 let id = self
                     .buffer
-                    .start_transaction(author, Cause::Command("test"));
+                    .start_transaction(author, Cause::Command("test"))
+                    .unwrap();
                 let ops: Vec<OpId> = edits
                     .iter()
                     .filter_map(|seeds| self.edit(author, seeds))

@@ -37,6 +37,7 @@ use crate::buffer::{Buffer, BufferSnapshot};
 use crate::clock::OpId;
 use crate::fragment::{ByFull, FragPos, Fragment};
 use crate::history::{Cause, TransactionId};
+use crate::operation::EditError;
 
 /// What [`Buffer::apply_at`] does with an edit that overlaps a change made since the base.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +70,7 @@ pub struct HeldEdit {
     /// Where the edit's range is in the buffer: from before its first character to after its
     /// last one; for a pure insertion, the point twice.
     pub range: Range<Anchor>,
+    /// The edit's new text.
     pub new_text: Arc<str>,
     /// The operations made since the base that touch the range, sorted: edits by other authors,
     /// and edits whose undo state changed.
@@ -83,9 +85,31 @@ pub enum MergeError {
     ForeignBase,
     /// Edit `index` is reversed, out of order, past the end of the base text or inside a
     /// character of it.
-    BadRange { index: usize },
+    BadRange {
+        /// The edit's place in the list.
+        index: usize,
+    },
     /// A transaction is open; it must end first.
     TransactionOpen,
+    /// The author id is not in the buffer's author table.
+    UnknownAuthor {
+        /// The author id given.
+        author: AuthorId,
+    },
+    /// The new text of edit `index` is 4 GiB or more.
+    TooLarge {
+        /// The edit's place in the list.
+        index: usize,
+    },
+    /// Edit `index` was refused by [`Buffer::edit`] (the clock is used up, or the buffer's
+    /// structures disagree). Unlike every other error this one comes after the start: the edits
+    /// before `index` stay applied, in the transaction, which is ended.
+    Edit {
+        /// The edit's place in the list.
+        index: usize,
+        /// Why it was refused.
+        error: EditError,
+    },
 }
 
 impl fmt::Display for MergeError {
@@ -96,6 +120,13 @@ impl fmt::Display for MergeError {
             }
             MergeError::BadRange { index } => write!(f, "the range of edit {index} is malformed"),
             MergeError::TransactionOpen => f.write_str("a transaction is open"),
+            MergeError::UnknownAuthor { author } => {
+                write!(f, "{author:?} is not an author of this buffer")
+            }
+            MergeError::TooLarge { index } => {
+                write!(f, "the text of edit {index} is 4 GiB or more")
+            }
+            MergeError::Edit { index, error } => write!(f, "edit {index}: {error}"),
         }
     }
 }
@@ -128,8 +159,7 @@ impl Buffer {
     /// If nothing was changed since `base`, nothing can overlap and the buffer's text afterwards
     /// is `base`'s text with all edits applied.
     ///
-    /// # Panics
-    /// If `author` is not from [`Buffer::intern_author`].
+    /// On an error the buffer is unchanged, except for [`MergeError::Edit`].
     pub fn apply_at(
         &mut self,
         base: &BufferSnapshot,
@@ -138,10 +168,9 @@ impl Buffer {
         cause: Cause,
         policy: OverlapPolicy,
     ) -> Result<MergeOutcome, MergeError> {
-        assert!(
-            (author.0 as usize) < self.authors().len(),
-            "{author:?} is not an author of this buffer"
-        );
+        if author.0 as usize >= self.authors().len() {
+            return Err(MergeError::UnknownAuthor { author });
+        }
         if self.in_transaction() {
             return Err(MergeError::TransactionOpen);
         }
@@ -161,6 +190,9 @@ impl Buffer {
                 && rope.is_char_boundary(range.end);
             if !ok {
                 return Err(MergeError::BadRange { index });
+            }
+            if u32::try_from(text.len()).is_err() {
+                return Err(MergeError::TooLarge { index });
             }
             floor = range.end;
             let point = range.is_empty();
@@ -195,7 +227,9 @@ impl Buffer {
             ops: Vec::with_capacity(incoming.len()),
             held: Vec::new(),
         };
-        self.start_transaction(author, cause);
+        // The author is known and no transaction is open, so this cannot be refused.
+        self.start_transaction(author, cause)
+            .map_err(|error| MergeError::Edit { index: 0, error })?;
         for (index, edit) in incoming.into_iter().enumerate() {
             if edit.point && edit.text.is_empty() {
                 outcome.ops.push(None);
@@ -215,8 +249,13 @@ impl Buffer {
                 }
             }
             let range = self.resolve(&edit.inner.start)..self.resolve(&edit.inner.end);
-            let applied = self.edit(author, [(range, edit.text)]);
-            outcome.ops.push(applied.map(|applied| applied.id));
+            match self.edit(author, [(range, edit.text)]) {
+                Ok(applied) => outcome.ops.push(applied.map(|applied| applied.id)),
+                Err(error) => {
+                    self.end_transaction();
+                    return Err(MergeError::Edit { index, error });
+                }
+            }
         }
         outcome.applied = self.end_transaction();
         Ok(outcome)

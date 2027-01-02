@@ -82,6 +82,7 @@ pub struct RedoReport {
     pub id: Option<OpId>,
     /// The edits that are in force again, sorted.
     pub redone: Vec<OpId>,
+    /// The change to the visible text.
     pub patch: Patch,
 }
 
@@ -104,6 +105,13 @@ pub enum UndoError {
     Conflict(UndoConflict),
     /// A transaction is open; it must end first.
     TransactionOpen,
+    /// The author id is not in the buffer's author table.
+    UnknownAuthor(AuthorId),
+    /// The buffer's operation clock, or an edit's undo count, is used up (about 4 billion).
+    Exhausted,
+    /// The buffer's own structures disagree with each other (a bug in this crate). Nothing was
+    /// changed.
+    Inconsistent,
 }
 
 impl fmt::Display for UndoError {
@@ -119,6 +127,11 @@ impl fmt::Display for UndoError {
                 conflict.dependants.len()
             ),
             UndoError::TransactionOpen => f.write_str("a transaction is open"),
+            UndoError::UnknownAuthor(author) => {
+                write!(f, "{author:?} is not an author of this buffer")
+            }
+            UndoError::Exhausted => f.write_str("the operation clock or an undo count is used up"),
+            UndoError::Inconsistent => f.write_str("the buffer's structures disagree"),
         }
     }
 }
@@ -168,7 +181,12 @@ impl Buffer {
 
         // The dependants that need a decision: in force, not the user's, not asked for.
         let user = |buffer: &Buffer, op: OpId| {
-            *buffer.author(buffer.history.edits[&op].author) == Author::User
+            buffer
+                .history
+                .edits
+                .get(&op)
+                .and_then(|record| buffer.author(record.author))
+                == Some(&Author::User)
         };
         let mut flips: BTreeSet<OpId> = BTreeSet::new();
         let mut blocking: BTreeSet<OpId> = BTreeSet::new();
@@ -198,7 +216,7 @@ impl Buffer {
                 return Err(UndoError::Conflict(UndoConflict {
                     dependants: blocking
                         .into_iter()
-                        .map(|op| (op, self.history.edits[&op].author))
+                        .filter_map(|op| Some((op, self.history.edits.get(&op)?.author)))
                         .collect(),
                 }));
             }
@@ -222,7 +240,7 @@ impl Buffer {
 
         if !flips.is_empty() {
             let flips: Vec<OpId> = flips.into_iter().collect();
-            let (id, patch) = self.flip(by, &flips);
+            let (id, patch) = self.flip(by, &flips)?;
             report.id = Some(id);
             report.patch = patch;
         }
@@ -240,7 +258,7 @@ impl Buffer {
             .collect();
         let mut report = RedoReport::default();
         if !redone.is_empty() {
-            let (id, patch) = self.flip(by, &redone);
+            let (id, patch) = self.flip(by, &redone)?;
             report.id = Some(id);
             report.patch = patch;
             report.redone = redone;
@@ -250,10 +268,9 @@ impl Buffer {
 
     /// Checks the arguments of an undo or redo and returns the edits sorted, each once.
     fn known_edits(&self, by: AuthorId, ops: &[OpId]) -> Result<BTreeSet<OpId>, UndoError> {
-        assert!(
-            (by.0 as usize) < self.authors().len(),
-            "{by:?} is not an author of this buffer"
-        );
+        if by.0 as usize >= self.authors().len() {
+            return Err(UndoError::UnknownAuthor(by));
+        }
         if self.in_transaction() {
             return Err(UndoError::TransactionOpen);
         }
@@ -270,15 +287,21 @@ impl Buffer {
 
     /// What stands on edit `op` (see the module docs).
     fn standing(&self, op: OpId) -> Standing {
-        let record = &self.history.edits[&op];
         let mut dependants = BTreeSet::new();
         let mut visible = 0;
         let mut start = 0;
-        for &end in &record.chunk_ends {
-            if end > start {
+        let chunk_ends = self
+            .history
+            .edits
+            .get(&op)
+            .map_or(&[][..], |record| &record.chunk_ends[..]);
+        for &end in chunk_ends {
+            // Every byte of a recorded edit has a fragment.
+            if end > start
+                && let Some(first) = self.key_at(op, start, Bias::Right)
+                && let Some(last) = self.key_at(op, end, Bias::Left)
+            {
                 // Walk from the fragment with the run's first byte to the one with its last.
-                let first = self.key_at(op, start, Bias::Right);
-                let last = self.key_at(op, end, Bias::Left);
                 let mut cursor = self.fragments.cursor::<FragPos>(());
                 cursor.seek(&ByKey(first), Bias::Left);
                 while let Some(fragment) = cursor.item() {
@@ -311,29 +334,31 @@ impl Buffer {
     }
 
     /// Flips the undo state of `ops` (sorted edits of this buffer, each once) as one logged
-    /// operation by `by`.
-    pub(crate) fn flip(&mut self, by: AuthorId, ops: &[OpId]) -> (OpId, Patch) {
+    /// operation by `by`. On an error nothing is changed.
+    pub(crate) fn flip(&mut self, by: AuthorId, ops: &[OpId]) -> Result<(OpId, Patch), UndoError> {
         debug_assert!(!ops.is_empty() && ops.is_sorted());
         let counts: Vec<(OpId, u32)> = ops
             .iter()
             .map(|op| {
-                let count = self.undo_count(*op);
                 // 4 billion undos of one edit; `apply` refuses a log that claims more.
-                (*op, count.checked_add(1).expect("undo count overflow"))
+                let count = self.undo_count(*op).checked_add(1);
+                count.map(|count| (*op, count)).ok_or(UndoError::Exhausted)
             })
-            .collect();
-        let id = self.clock.tick();
+            .collect::<Result<_, _>>()?;
+        let id = self.clock.peek().ok_or(UndoError::Exhausted)?;
         let version = self.snapshot.version;
         let patch = self
             .snapshot
-            .set_undo_counts(id, &counts, &self.history.edits);
+            .set_undo_counts(id, &counts, &self.history.edits)
+            .ok_or(UndoError::Inconsistent)?;
+        self.clock.observe(id);
         self.operations.push(Operation::Undo {
             id,
             author: by,
             version,
             counts,
         });
-        (id, patch)
+        Ok((id, patch))
     }
 
     /// [`Buffer::apply`] for an `Undo` from a log, after the checks every operation gets.
@@ -357,7 +382,8 @@ impl Buffer {
         }
         let patch = self
             .snapshot
-            .set_undo_counts(id, counts, &self.history.edits);
+            .set_undo_counts(id, counts, &self.history.edits)
+            .ok_or(ApplyError::Inconsistent)?;
         self.clock.observe(id);
         self.operations.push(operation.clone());
         Ok(Applied { id, patch })
@@ -388,16 +414,13 @@ impl BufferSnapshot {
 
     /// The key of the fragment that holds a byte of insertion `op` (not the base text): the byte
     /// at `offset` for `Right`, the byte before it for `Left`.
-    fn key_at(&self, op: OpId, offset: u32, bias: Bias) -> &OrderKey {
+    fn key_at(&self, op: OpId, offset: u32, bias: Bias) -> Option<&OrderKey> {
         let anchor = Anchor {
             insertion: op,
             offset,
             bias,
         };
-        &self
-            .piece_for(&anchor)
-            .expect("every byte of a recorded edit has a fragment")
-            .key
+        self.piece_for(&anchor).map(|piece| &piece.key)
     }
 
     /// Adds the keys of the fragments that hold bytes `range` of `insertion`.
@@ -412,7 +435,10 @@ impl BufferSnapshot {
             let mut at = range.start;
             while at < range.end {
                 cursor.seek_forward(&ByBase(at), Bias::Right);
-                let fragment = cursor.item().expect("every base byte has a fragment");
+                // Every base byte has a fragment.
+                let Some(fragment) = cursor.item() else {
+                    break;
+                };
                 debug_assert!(fragment.insertion == OpId::BASE && fragment.start <= at);
                 keys.push(fragment.key.clone());
                 at = fragment.end();
@@ -443,15 +469,18 @@ impl BufferSnapshot {
     /// Only the fragments of those edits are visited: found through the insertion index and the
     /// deleted ranges kept in `records`, then rewritten in one left-to-right pass. The cost is
     /// O(k · log n) for k fragments touched; the rest of the tree is moved in whole subtrees.
+    ///
+    /// `None`, with the snapshot unchanged, if an edit has no record or the trees and ropes turn
+    /// out not to agree.
     pub(crate) fn set_undo_counts(
         &mut self,
         id: OpId,
         counts: &[(OpId, u32)],
         records: &HashMap<OpId, EditRecord>,
-    ) -> Patch {
+    ) -> Option<Patch> {
         let mut keys = Vec::new();
         for (op, _) in counts {
-            let record = &records[op];
+            let record = records.get(op)?;
             self.keys_of(
                 *op,
                 0..record.chunk_ends.last().copied().unwrap_or(0),
@@ -464,20 +493,41 @@ impl BufferSnapshot {
         keys.sort_unstable();
         keys.dedup();
 
+        let before: Vec<(OpId, Option<u32>)> = counts
+            .iter()
+            .map(|(op, _)| (*op, self.undo.get(op).copied()))
+            .collect();
         let undo = Arc::make_mut(&mut self.undo);
         for &(op, count) in counts {
             undo.insert(op, count);
         }
+        let patch = self.show_and_hide(id, &keys);
+        if patch.is_none() {
+            let undo = Arc::make_mut(&mut self.undo);
+            for (op, count) in before {
+                match count {
+                    Some(count) => undo.insert(op, count),
+                    None => undo.remove(&op),
+                };
+            }
+        }
+        patch
+    }
 
+    /// Rewrites the fragments with `keys` (sorted, each once) to the visibility the undo counts
+    /// now give them, moving their text between the ropes, as operation `id`. Works on copies;
+    /// `None` and nothing changed if a key names no fragment or a move fails.
+    fn show_and_hide(&mut self, id: OpId, keys: &[OrderKey]) -> Option<Patch> {
+        let mut visible_text = self.visible.clone();
+        let mut deleted_text = self.deleted.clone();
         let old = self.fragments.clone();
         let mut cursor = old.cursor::<FragPos>(());
         let mut new: SumTree<Fragment> = SumTree::new(());
         let mut edits: Vec<Edit<usize>> = Vec::new();
-        for key in &keys {
+        for key in keys {
             new.append(cursor.slice(&ByKey(key), Bias::Left), ());
-            let fragment = cursor
-                .item()
-                .expect("a key from the trees names a fragment");
+            // A key from the trees names a fragment.
+            let fragment = cursor.item()?;
             debug_assert_eq!(fragment.key, *key);
             let visible = self.should_be_visible(fragment);
             if visible != fragment.visible {
@@ -489,22 +539,22 @@ impl BufferSnapshot {
                 let buried_at = new.summary().deleted;
                 let edit = if visible {
                     move_text(
-                        &mut self.deleted,
+                        &mut deleted_text,
                         buried_at..buried_at + len,
-                        &mut self.visible,
+                        &mut visible_text,
                         new_at,
-                    );
+                    )?;
                     Edit {
                         old: old_at..old_at,
                         new: new_at..new_at + len,
                     }
                 } else {
                     move_text(
-                        &mut self.visible,
+                        &mut visible_text,
                         new_at..new_at + len,
-                        &mut self.deleted,
+                        &mut deleted_text,
                         buried_at,
-                    );
+                    )?;
                     Edit {
                         old: old_at..old_at + len,
                         new: new_at..new_at,
@@ -533,26 +583,35 @@ impl BufferSnapshot {
         new.append(cursor.suffix(), ());
         drop(cursor);
         self.fragments = new;
+        self.visible = visible_text;
+        self.deleted = deleted_text;
         self.version = Version(id);
-        Patch(edits)
+        Some(Patch(edits))
     }
 }
 
 /// Runs up to this size are copied; larger ones move as shared rope slices.
 const COPY_UP_TO: usize = 1024;
 
-/// Moves `range` of `from` into `to` at offset `at`.
-fn move_text(from: &mut Rope, range: std::ops::Range<usize>, to: &mut Rope, at: usize) {
+/// Moves `range` of `from` into `to` at offset `at`. `None` if `range` is not a run of whole chars
+/// of `from` or `at` is not a char boundary of `to`; the ropes may then be half changed, so the
+/// caller works on copies.
+fn move_text(
+    from: &mut Rope,
+    range: std::ops::Range<usize>,
+    to: &mut Rope,
+    at: usize,
+) -> Option<()> {
+    from.check_range(range.clone()).ok()?;
     if range.len() <= COPY_UP_TO {
         let text: String = from.chunks_in_range(range.clone()).collect();
-        to.replace(at..at, &text)
-            .expect("a run moves to a char boundary of the other text");
+        to.replace(at..at, &text).ok()?;
     } else {
+        to.check_range(at..at).ok()?;
         let mut rope = to.slice(0..at);
         rope.append(from.slice(range.clone()));
         rope.append(to.slice(at..to.len()));
         *to = rope;
     }
-    from.replace(range, "")
-        .expect("a run is a whole run of chars of its text");
+    from.replace(range, "").ok()
 }

@@ -350,8 +350,8 @@ pub struct BufferInsert {
 
 impl BufferInsert {
     fn new(bytes: usize, hold_snapshot: bool) -> Self {
-        let mut buffer = Buffer::new(BufferId(1), cached_rope(bytes), Author::Replay);
-        let user = buffer.intern_author(Author::User);
+        let mut buffer = Buffer::new(BufferId(1), cached_rope(bytes), Author::Replay).unwrap();
+        let user = buffer.intern_author(Author::User).unwrap();
         BufferInsert {
             buffer,
             user,
@@ -370,7 +370,8 @@ impl Runner for BufferInsert {
         let held = self.hold_snapshot.then(|| self.buffer.snapshot());
         black_box(
             self.buffer
-                .edit(self.user, [(at..at, INSERTED[i % INSERTED.len()])]),
+                .edit(self.user, [(at..at, INSERTED[i % INSERTED.len()])])
+                .unwrap(),
         );
         drop(black_box(held));
     }
@@ -380,23 +381,25 @@ impl Runner for BufferInsert {
 /// tombstones), and the user's author id.
 fn edited_buffer(bytes: usize, edits: usize) -> (Buffer, AuthorId) {
     let mut rng = Rng(0x5851_F42D_4C95_7F2D ^ bytes as u64);
-    let mut buffer = Buffer::new(BufferId(1), cached_rope(bytes), Author::Replay);
-    let user = buffer.intern_author(Author::User);
-    let agent = buffer.intern_author(Author::Cli {
-        client: "bench-agent".into(),
-    });
+    let mut buffer = Buffer::new(BufferId(1), cached_rope(bytes), Author::Replay).unwrap();
+    let user = buffer.intern_author(Author::User).unwrap();
+    let agent = buffer
+        .intern_author(Author::Cli {
+            client: "bench-agent".into(),
+        })
+        .unwrap();
     for _ in 0..edits {
         let at = buffer
             .rope()
             .clip_offset(rng.below(buffer.len()), Bias::Left);
         if rng.below(2) == 0 {
             let text: String = (0..1 + rng.below(8)).map(|_| some_char(&mut rng)).collect();
-            buffer.edit(agent, [(at..at, text)]);
+            buffer.edit(agent, [(at..at, text)]).unwrap();
         } else {
             let end = buffer
                 .rope()
                 .clip_offset((at + 1 + rng.below(8)).min(buffer.len()), Bias::Right);
-            buffer.edit(agent, [(at..end, "")]);
+            buffer.edit(agent, [(at..end, "")]).unwrap();
         }
     }
     (buffer, user)
@@ -465,8 +468,8 @@ impl Anchors {
         const OPS: usize = 12_000;
         const ANCHORS: usize = 10_000;
         let mut rng = Rng(0xA076_1D64_78BD_642F);
-        let mut buffer = Buffer::new(BufferId(1), cached_rope(4 * MB), Author::Replay);
-        let user = buffer.intern_author(Author::User);
+        let mut buffer = Buffer::new(BufferId(1), cached_rope(4 * MB), Author::Replay).unwrap();
+        let user = buffer.intern_author(Author::User).unwrap();
         let mut anchors = Vec::with_capacity(ANCHORS);
         for op in 1..=OPS {
             let at = buffer
@@ -476,14 +479,14 @@ impl Anchors {
                 let end = buffer
                     .rope()
                     .clip_offset((at + 1 + rng.below(20)).min(buffer.len()), Bias::Right);
-                buffer.edit(user, [(at..end, "")]);
+                buffer.edit(user, [(at..end, "")]).unwrap();
                 at
             } else {
                 let text: String = (0..1 + rng.below(30))
                     .map(|_| some_char(&mut rng))
                     .collect();
                 let last = at + text.len();
-                buffer.edit(user, [(at..at, text)]);
+                buffer.edit(user, [(at..at, text)]).unwrap();
                 last
             };
             while anchors.len() < ANCHORS * op / OPS {
