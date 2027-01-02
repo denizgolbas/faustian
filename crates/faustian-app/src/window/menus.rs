@@ -75,7 +75,8 @@ pub fn bind(cx: &mut App, shortcuts: &[Shortcut]) {
         shortcuts
             .iter()
             .find(|s| s.action == action && s.args.is_none())
-            .and_then(|s| s.chords.first())
+            // A sequence (⌘K ⌘←) is the handover's, never a menu item's.
+            .and_then(|s| s.chords.iter().find(|c| !c.contains(' ')))
             .map(|c| &*Box::leak(c.clone().into_boxed_str()))
     };
     let mut bindings = Vec::new();

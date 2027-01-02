@@ -141,6 +141,25 @@ mod tests {
         }
     }
 
+    /// A menu item names the design's chord, not VS Code's beside it, and never a sequence:
+    /// the reserved chords come first in a shortcut, sequences last.
+    #[test]
+    fn a_shortcut_names_the_designs_chord_first() {
+        let chords = |p: Platform, action: &str| {
+            crate::focus::Focus::with_table(p, load(None, p).table)
+                .shortcuts()
+                .into_iter()
+                .find(|s| s.action == action && s.args.is_none())
+                .unwrap()
+                .chords
+        };
+        assert_eq!(chords(Platform::Win, "pane.close"), ["ctrl-w", "ctrl-f4"]);
+        assert_eq!(
+            chords(Platform::Mac, "pane.focusPrev"),
+            ["alt-cmd-left", "cmd-k cmd-left"]
+        );
+    }
+
     /// The user's bindings and removals go over the defaults; theirs are reserved; one with a
     /// `when` is dropped, with the reason the check gives.
     #[test]

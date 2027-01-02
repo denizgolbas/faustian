@@ -379,7 +379,9 @@ fn ring(accounts: &[String], parts: &[String], chat: bool, term: bool, bands: Ba
 pub struct Shortcut {
     pub action: String,
     pub args: Option<Value>,
-    /// Every chord bound to the action with these arguments, sorted.
+    /// Every chord bound to the action with these arguments: the reserved ones first (the
+    /// design's and the user's, which a menu item names), then the others (VS Code's base),
+    /// then sequences; each group sorted.
     pub chords: Vec<String>,
     /// The app keeps these chords while an island has the keyboard.
     pub reserved: bool,
@@ -463,7 +465,10 @@ impl Focus {
                 .iter_mut()
                 .find(|s| s.action == b.action && s.args == b.args)
             {
-                Some(s) => s.chords.push(chord.to_string()),
+                Some(s) => {
+                    s.chords.push(chord.to_string());
+                    s.reserved |= b.island;
+                }
                 None => all.push(Shortcut {
                     action: b.action.clone(),
                     args: b.args.clone(),
@@ -472,6 +477,13 @@ impl Focus {
                     app: app_action(&b.action, b.args.as_ref()),
                 }),
             }
+        }
+        let table = self.handover.table();
+        for s in &mut all {
+            s.chords.sort_by_key(|c| {
+                let reserved = table.is_reserved(self.platform, c);
+                (c.contains(' '), !reserved, c.clone())
+            });
         }
         all.sort_by(|x, y| {
             let key = |s: &Shortcut| (s.action.clone(), s.args.as_ref().map(Value::to_string));
