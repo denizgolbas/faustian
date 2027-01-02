@@ -682,6 +682,7 @@ async fn serve(token: String, address: String, outside: bool) {
         outside,
     });
     let mut calls = tokio::task::JoinSet::new();
+    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(CALLS_AT_ONCE));
     loop {
         let line = tokio::select! {
             read = team::read_line(&mut stdin, LINE_MAX) => match read {
@@ -715,6 +716,12 @@ async fn serve(token: String, address: String, outside: bool) {
             }
             continue;
         }
+        // At most CALLS_AT_ONCE at a time: past them the next line waits, unread, for one to
+        // end (v2's server never refused a call for this), so no more hub connections are open.
+        let slot = tokio::select! {
+            slot = slots.clone().acquire_owned() => slot.expect("never closed"),
+            _ = &mut writer => return,
+        };
         // Each other message on its own (v2's server handled each as it came): a call that
         // waits, for the user's card or an agent's reply, holds no other one up.
         let (session, out) = (session.clone(), out.clone());
@@ -722,6 +729,7 @@ async fn serve(token: String, address: String, outside: bool) {
             if let Some(answer) = session.answer(&m).await {
                 say(&out, &answer);
             }
+            drop(slot);
         });
     }
     // The client said all it had to say: what it asked is still answered, then the server ends
@@ -737,6 +745,11 @@ fn say(out: &tokio::sync::mpsc::UnboundedSender<String>, answer: &Value) {
     line.push('\n');
     let _ = out.send(line);
 }
+
+/// How many messages a stdio server answers at a time, so how many hub connections it has open
+/// at most (plan/18 `mcp.callsAtOnce`). v2's server had no such bound: one connection, as many
+/// calls on it as came. Past it the next message waits for one to end; none is refused.
+pub const CALLS_AT_ONCE: usize = 32;
 
 /// How many connections to the hub a stdio server keeps open between calls: one is all a client
 /// that asks one thing at a time needs; those opened for calls at the same time beyond it close
