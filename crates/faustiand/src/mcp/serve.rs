@@ -263,16 +263,20 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
             }
         },
     };
-    let mut kept = session.lock().await;
     // Taken out while it is used and put back once its answer is read: a request cut meanwhile
     // (its caller hung up) drops it with the call, so the next one does not read that answer as
-    // its own; it opens another.
-    let mut conn = match kept.0.take() {
+    // its own; it opens another. The session is locked only to take it and put it back, never
+    // across a call: a call that waits (for a reply, or for the user's card) holds none of the
+    // chat's other calls up; each of them meanwhile opens a connection of its own.
+    let (taken, mut protocol) = {
+        let mut kept = session.lock().await;
+        (kept.0.take(), kept.1)
+    };
+    let mut conn = match taken {
         Some(c) => Some(c),
         None => match connect(&token, &state.address).await {
             Ok(c) => Some(c),
             Err(Dial::Refused(_)) => {
-                drop(kept);
                 state.forget(&token);
                 return unauthorized();
             }
@@ -286,17 +290,24 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
     };
     // A tool call is the hub's to check; anything else is checked here first, at every request.
     if m["method"] != "tools/call" && !still_open(&mut conn).await {
-        drop(kept);
         state.forget(&token);
         return unauthorized();
     }
-    let mut protocol = kept.1;
+    let initialize = m["method"] == "initialize";
     let answered = answer(&m, &mut conn, &mut protocol, &token, &state.address, false).await;
-    *kept = (conn, protocol);
+    {
+        let mut kept = session.lock().await;
+        // One connection is kept; another call's, put back first, is let go.
+        if kept.0.is_none() {
+            kept.0 = conn;
+        }
+        if initialize {
+            kept.1 = protocol;
+        }
+    }
     match answered {
         None => empty(StatusCode::ACCEPTED),
         Some((_, true)) => {
-            drop(kept);
             state.forget(&token);
             unauthorized()
         }
