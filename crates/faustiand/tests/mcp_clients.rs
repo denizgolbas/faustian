@@ -502,21 +502,19 @@ async fn the_app_connects_changes_and_removes_an_outside_client() {
         .await
         .unwrap();
 
-    // Not the CLI's, nor any other client's, nor a window's that did not start the hub: the
-    // proven window's only (plan/19-pencere-kaniti-tr.md §3).
+    // Not a window's that did not start the hub: the proven window's (plan/19-pencere-kaniti-tr.md
+    // §3). The user's terminal has its own way ([`the_users_terminal_lists_clients_and_changes_them_on_an_owner_card`]).
     for (op, args) in [
         ("mcpClients.list", json!({})),
         ("mcpClients.add", json!({"name": "Desk"})),
         ("mcpClients.update", json!({"client": "x", "grants": {}})),
         ("mcpClients.remove", json!({"client": "x"})),
     ] {
-        for (who, c) in [("the CLI", &cli), ("a ui with no window key", &unproven)] {
-            match c.call_raw(op, args.clone()).await {
-                Err(faustian_link::LinkError::Hub {
-                    detail: Some(d), ..
-                }) => assert_eq!(d["code"], "proven_window_only", "{op}, {who}"),
-                other => panic!("{op}, {who}: {other:?}"),
-            }
+        match unproven.call_raw(op, args.clone()).await {
+            Err(faustian_link::LinkError::Hub {
+                detail: Some(d), ..
+            }) => assert_eq!(d["code"], "proven_window_only", "{op}"),
+            other => panic!("{op}: {other:?}"),
         }
     }
     unproven.close().await;
@@ -2177,4 +2175,267 @@ async fn an_outside_client_reads_the_mcp_servers_and_changes_one_only_with_its_g
             assert!(!said.contains(s), "{s} in {said}");
         }
     }
+}
+
+/// The next `owner.card` in `state`, with every event that came before it written to `seen`.
+async fn card_seen(
+    events: &mut faustian_link::EventStream,
+    state: &str,
+    seen: &mut String,
+) -> Value {
+    use faustian_link::StreamItem;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let item = events.next().await.expect("the stream goes on");
+            seen.push_str(&format!("{item:?}\n"));
+            if let StreamItem::Event(ev) = item
+                && ev.event == "owner.card"
+                && ev.data["state"] == state
+            {
+                return Value::Object(ev.data);
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("owner.card {state} in time"))
+}
+
+/// A refusal's code.
+async fn refusal_code(c: &HubClient, op: &str, args: Value) -> String {
+    match c.call_raw(op, args).await {
+        Err(faustian_link::LinkError::Hub {
+            detail: Some(d), ..
+        }) => d["code"].as_str().unwrap_or_default().to_string(),
+        other => panic!("{op}: {other:?}"),
+    }
+}
+
+/// The hub's logs as text: `R/remote/hub.log` and `R/run/start.err`, those that are there.
+fn logs(root: &Root) -> String {
+    [root.log_file(), root.path().join("run").join("start.err")]
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// CLI-1.13 (g19yb1), plan/19 §3c: the user's terminal lists the outside MCP clients with no card
+/// (it only reads; never a token, its hash or anything made of it), and adds, changes and removes
+/// one only as the owner allows it on an owner card in the window that started the hub. The card
+/// says it is the terminal's and what would be done (a name and grants; never a token). A
+/// rejected card writes nothing; an allowed add gives its token to the terminal that asked, in
+/// that answer only: not in the hub's logs, not on the event stream.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_users_terminal_lists_clients_and_changes_them_on_an_owner_card() {
+    use faustian_proto::Role;
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let mut first = as_role(&root, Role::Cli);
+    let key = window::key_for(&mut first);
+    let cli = HubClient::connect(first).await.unwrap();
+    let app = HubClient::connect(window::window(as_role(&root, Role::Ui), &key))
+        .await
+        .unwrap();
+    let (_, mut events) = app
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+    let mut seen = String::new();
+    let file = root.path().join("remote").join("clients.json");
+
+    // Listed with no card: none yet.
+    assert_eq!(
+        cli.call_raw("mcpClients.list", json!({})).await.unwrap(),
+        json!({"clients": []})
+    );
+
+    // Rejected: nothing is written.
+    let add = json!({"name": "  Desk  ", "grants": {"start": true}});
+    let window = async {
+        let open = card_seen(&mut events, "open", &mut seen).await;
+        assert_eq!(open["op"], "mcpClients.add");
+        assert_eq!(open["by"], json!({"kind": "terminal"}));
+        assert_eq!(
+            open["what"],
+            json!({"name": "Desk", "grants": {"read": true, "message": true,
+                "autoChats": false, "start": true, "permissions": false, "jobs": false,
+                "jobsAdmin": false, "mcpServers": false}}),
+            "{open}"
+        );
+        app.call_raw(
+            "owner.answer",
+            json!({"card": open["card"], "allow": false}),
+        )
+        .await
+        .unwrap();
+    };
+    let (code, ()) = tokio::join!(refusal_code(&cli, "mcpClients.add", add.clone()), window);
+    assert_eq!(code, "owner_card_rejected");
+    assert!(!file.exists(), "a rejected add writes nothing");
+    assert_eq!(
+        cli.call_raw("mcpClients.list", json!({})).await.unwrap(),
+        json!({"clients": []})
+    );
+
+    // Allowed: the token comes to the terminal that asked, in its answer.
+    let window = async {
+        let open = card_seen(&mut events, "open", &mut seen).await;
+        card_seen(&mut events, "armed", &mut seen).await;
+        app.call_raw("owner.answer", json!({"card": open["card"], "allow": true}))
+            .await
+            .unwrap();
+        card_seen(&mut events, "allowed", &mut seen).await;
+    };
+    let (added, ()) = tokio::join!(cli.call_raw("mcpClients.add", add), window);
+    let added = added.unwrap();
+    let token = added["token"].as_str().unwrap().to_string();
+    let id = added["id"].as_str().unwrap().to_string();
+    assert!(token.starts_with("fmcp_"), "{added}");
+    assert_eq!(added["name"], "Desk");
+    let made = [token.clone(), hash(&token)];
+
+    // Listed: what is not secret, and nothing of the token.
+    let list = cli.call_raw("mcpClients.list", json!({})).await.unwrap();
+    let row = list["clients"][0].as_object().unwrap();
+    let mut fields: Vec<&str> = row.keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        ["created", "grants", "id", "lastSeen", "name", "online"],
+        "{list}"
+    );
+    assert_eq!(row["id"], json!(id));
+    assert_eq!(row["name"], "Desk");
+    assert_eq!(row["grants"]["start"], true, "{list}");
+    assert_eq!(row["grants"]["jobs"], false, "{list}");
+    for m in &made {
+        assert!(!list.to_string().contains(m.as_str()), "{m} in {list}");
+    }
+
+    // Its grants changed, on a card that names it.
+    let window = async {
+        let open = card_seen(&mut events, "open", &mut seen).await;
+        assert_eq!(open["op"], "mcpClients.update");
+        assert_eq!(open["what"]["client"], json!(id));
+        assert_eq!(open["what"]["name"], "Desk");
+        assert_eq!(open["what"]["grants"]["jobs"], true);
+        assert_eq!(open["what"]["grants"]["start"], true);
+        card_seen(&mut events, "armed", &mut seen).await;
+        app.call_raw("owner.answer", json!({"card": open["card"], "allow": true}))
+            .await
+            .unwrap();
+    };
+    let (changed, ()) = tokio::join!(
+        cli.call_raw(
+            "mcpClients.update",
+            json!({"client": id, "grants": {"jobs": true}})
+        ),
+        window
+    );
+    assert_eq!(changed.unwrap()["grants"]["jobs"], true);
+
+    // A client that is not one opens no card: refused at once.
+    let e = refused(&cli, "mcpClients.remove", json!({"client": "nope"})).await;
+    assert!(e.contains("no such client"), "{e}");
+
+    // Removed, on a card that names it; rejected first, so it is still there.
+    let window = async {
+        let open = card_seen(&mut events, "open", &mut seen).await;
+        assert_eq!(open["op"], "mcpClients.remove");
+        assert_eq!(open["what"], json!({"client": id, "name": "Desk"}));
+        app.call_raw(
+            "owner.answer",
+            json!({"card": open["card"], "allow": false}),
+        )
+        .await
+        .unwrap();
+    };
+    let remove = json!({"client": id});
+    let (code, ()) = tokio::join!(
+        refusal_code(&cli, "mcpClients.remove", remove.clone()),
+        window
+    );
+    assert_eq!(code, "owner_card_rejected");
+    assert!(std::fs::read_to_string(&file).unwrap().contains(&id));
+    let window = async {
+        let open = card_seen(&mut events, "open", &mut seen).await;
+        card_seen(&mut events, "armed", &mut seen).await;
+        app.call_raw("owner.answer", json!({"card": open["card"], "allow": true}))
+            .await
+            .unwrap();
+        card_seen(&mut events, "allowed", &mut seen).await;
+    };
+    let (removed, ()) = tokio::join!(cli.call_raw("mcpClients.remove", remove), window);
+    removed.unwrap();
+    assert_eq!(
+        cli.call_raw("mcpClients.list", json!({})).await.unwrap(),
+        json!({"clients": []})
+    );
+
+    // The token and its hash: in no event the window heard, in no log line (read once the hub
+    // is gone, all of it written).
+    seen.push_str(&heard(&mut events, false).await);
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    app.close().await;
+    cli.call_raw("hub.stop", json!({})).await.unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+    let log = logs(&root);
+    for done in [
+        "mcp.client.added",
+        "mcp.client.changed",
+        "mcp.client.removed",
+    ] {
+        assert!(log.contains(done), "{done} in the log: {log}");
+    }
+    for m in &made {
+        assert!(
+            !seen.contains(m.as_str()),
+            "{m} on the event stream: {seen}"
+        );
+        assert!(!log.contains(m.as_str()), "{m} in the log: {log}");
+    }
+}
+
+/// A card for an outside client not answered in time ends `owner_card_expired`, and nothing is
+/// written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_the_owner_did_not_allow_in_time_is_not_added() {
+    use faustian_proto::Role;
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let short = |role| {
+        let mut o = as_role(&root, role);
+        let program = o.starter.program.take().unwrap();
+        o.starter.program = Some(program.env("FAUSTIAN_REACH_ASK_SECONDS", "2"));
+        o
+    };
+    let mut first = short(Role::Cli);
+    let key = window::key_for(&mut first);
+    let cli = HubClient::connect(first).await.unwrap();
+    let app = HubClient::connect(window::window(short(Role::Ui), &key))
+        .await
+        .unwrap();
+    let (_, mut events) = app
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+    let (code, open) = tokio::join!(
+        refusal_code(&cli, "mcpClients.add", json!({"name": "Late"})),
+        card(&mut events, "open")
+    );
+    assert_eq!(open["op"], "mcpClients.add");
+    assert_eq!(code, "owner_card_expired");
+    assert!(!root.path().join("remote").join("clients.json").exists());
+    app.close().await;
+    cli.call_raw("hub.stop", json!({})).await.unwrap();
 }

@@ -29,6 +29,7 @@
 use super::team_ops::Answer;
 use super::{Hub, mcp_key_arg, mcp_own_key_arg, mcp_unchanged, mcp_unfit, refused, servers_home};
 use crate::chats::Notice;
+use crate::mcp::clients::Clients;
 use crate::mcp::servers;
 use faustian_hub_wire::{Conn, HubError};
 use faustian_proto::ErrorCode;
@@ -37,13 +38,18 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-/// The ops an owner card asks for: the MCP servers' changes (98k3ly).
-pub(crate) const CARD_OPS: [&str; 5] = [
+/// The ops an owner card asks for: the MCP servers' changes (98k3ly), and the outside MCP
+/// clients' (g19yb1, plan/19 §3c: their `list` only reads and is open to the user's terminal
+/// with no card).
+pub(crate) const CARD_OPS: [&str; 8] = [
     "mcpServers.add",
     "mcpServers.edit",
     "mcpServers.set",
     "mcpServers.remove",
     "chat.mcpSet",
+    "mcpClients.add",
+    "mcpClients.update",
+    "mcpClients.remove",
 ];
 
 /// Whether `op` is asked for on an owner card when the proven window does not call it.
@@ -347,6 +353,24 @@ impl Hub {
                 let e = Self::chat_of(&mut chats, name)?;
                 Ok(json!({"chat": e.chat.key, "nickname": e.chat.nickname, "key": key, "on": on}))
             }
+            // An outside client's name and grants; never a token (`add` makes it only once
+            // allowed, and gives it to the asker alone).
+            "mcpClients.add" => {
+                let name = args.get("name").and_then(Value::as_str).unwrap_or("");
+                Clients::to_add(name, args.get("grants").and_then(Value::as_object))
+                    .map_err(super::bad)
+            }
+            "mcpClients.update" => {
+                let empty = Map::new();
+                let grants = args
+                    .get("grants")
+                    .and_then(Value::as_object)
+                    .unwrap_or(&empty);
+                self.clients
+                    .to_update(client_arg(args), grants)
+                    .map_err(super::bad)
+            }
+            "mcpClients.remove" => self.clients.to_remove(client_arg(args)).map_err(super::bad),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),
@@ -362,6 +386,8 @@ impl Hub {
     ) -> Result<Value, HubError> {
         if op == "chat.mcpSet" {
             self.chat_mcp_set(args)
+        } else if op.starts_with("mcpClients.") {
+            self.mcp_clients_now(op, args)
         } else {
             self.mcp_servers_now(op, args)
         }
@@ -421,6 +447,11 @@ impl Hub {
             }
         })))
     }
+}
+
+/// An `mcpClients` op's `client` argument (its id).
+fn client_arg(args: &Map<String, Value>) -> &str {
+    args.get("client").and_then(Value::as_str).unwrap_or("")
 }
 
 /// The asker's refusal for a card that ended `end`.
@@ -641,13 +672,67 @@ mod tests {
 
     #[test]
     fn the_cards_ops_are_the_mcp_servers_changes_and_none_is_the_proven_windows_alone() {
-        for op in CARD_OPS {
-            let row = faustian_proto::OPS.iter().find(|o| o.name == op).unwrap();
+        for op in CARD_OPS
+            .iter()
+            .filter(|op| op.starts_with("mcpServers.") || **op == "chat.mcpSet")
+        {
+            let row = faustian_proto::OPS.iter().find(|o| o.name == *op).unwrap();
             assert_eq!(row.grant, "mcpServers", "{op}");
             assert!(!row.agents, "{op}");
             assert!(!crate::tree::window_op(op, &Map::new()), "{op}");
         }
         assert!(card_op("chat.mcpSet"));
         assert!(!card_op("mcpServers.list"));
+    }
+
+    /// The outside MCP clients' changes are cards too (g19yb1, plan/19 §3c): the app's grant
+    /// (`ui`: an outside client never asks for them), never an agent's, not the proven window's
+    /// alone; their list is no card.
+    #[test]
+    fn the_clients_changes_are_cards_and_their_list_is_not() {
+        let clients: Vec<&str> = CARD_OPS
+            .into_iter()
+            .filter(|op| op.starts_with("mcpClients."))
+            .collect();
+        assert_eq!(
+            clients,
+            ["mcpClients.add", "mcpClients.update", "mcpClients.remove"]
+        );
+        for op in clients {
+            let row = faustian_proto::OPS.iter().find(|o| o.name == op).unwrap();
+            assert_eq!(row.grant, "ui", "{op}");
+            assert!(!row.agents, "{op}");
+            assert!(!crate::tree::window_op(op, &Map::new()), "{op}");
+        }
+        assert!(!card_op("mcpClients.list"));
+        assert!(crate::tree::window_op("mcpClients.list", &Map::new()));
+    }
+
+    #[test]
+    fn a_client_card_says_a_name_and_grants_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = hub(dir.path());
+        let args = |v: Value| v.as_object().unwrap().clone();
+        let what = hub
+            .card_what(
+                "mcpClients.add",
+                &args(json!({"name": " Desk ", "grants": {"jobs": true}})),
+            )
+            .unwrap();
+        assert_eq!(what["name"], "Desk");
+        assert_eq!(what["grants"]["jobs"], true);
+        assert_eq!(what["grants"]["read"], true);
+        assert_eq!(what.as_object().unwrap().len(), 2, "{what}");
+        assert!(
+            hub.card_what("mcpClients.add", &args(json!({"name": " "})))
+                .is_err()
+        );
+        for op in ["mcpClients.update", "mcpClients.remove"] {
+            assert!(
+                hub.card_what(op, &args(json!({"client": "x"}))).is_err(),
+                "{op}"
+            );
+        }
+        assert!(!dir.path().join("remote").join("clients.json").exists());
     }
 }

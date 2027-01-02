@@ -1185,7 +1185,11 @@ mod tests {
                     op.agents && op.grant == "read" && crate::mcp::user_only(op.name).is_none();
                 let want = if reads {
                     Gate::Pass
-                } else if op.grant == "ui" || window_op(op.name, &none) {
+                } else if (op.grant == "ui" && !crate::hub::CARD_OPS.contains(&op.name))
+                    || window_op(op.name, &none)
+                {
+                    // An op asked for on an owner card (`mcpClients.add`, grant `ui`, too) is
+                    // refused an agent as any other, and opens no card.
                     Gate::Window
                 } else if op.name == "project.create" && rules == Rules::Agent(Some("w:1")) {
                     Gate::OwnWay("w:1")
