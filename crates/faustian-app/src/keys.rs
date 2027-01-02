@@ -197,6 +197,53 @@ mod tests {
         );
     }
 
+    /// An imported VS Code keybindings.json works in the app's table (UI-1.11): VS Code's
+    /// command ids become our actions, with their arguments; its comments, trailing comma and
+    /// `-command` removal are read; a command we have nothing for is dropped and said.
+    #[test]
+    fn an_imported_vscode_file_works_in_the_apps_table() {
+        let user = r#"// Place your key bindings in this file to override the defaults
+[
+    { "key": "ctrl+alt+s", "command": "workbench.action.splitEditor" },
+    { "key": "ctrl+alt+p", "command": "workbench.action.showCommands" },
+    { "key": "ctrl+alt+d", "command": "workbench.action.togglePanel" },
+    { "key": "ctrl+w", "command": "-workbench.action.closeActiveEditor" },
+    { "key": "ctrl+alt+t", "command": "workbench.action.selectTheme" },
+]"#;
+        for p in [Platform::Win, Platform::Linux] {
+            let loaded = load(Some(user), p);
+            let t = &loaded.table;
+            let b = |chord: &str| {
+                t.binding(p, chord)
+                    .map(|b| (b.action.clone(), b.args.clone()))
+            };
+            assert_eq!(b("ctrl-alt-s"), Some(("pane.split".into(), None)), "{p:?}");
+            assert_eq!(
+                b("ctrl-alt-p"),
+                Some(("palette.open".into(), Some(json!({"prefix": ">"})))),
+                "{p:?}"
+            );
+            assert_eq!(
+                b("ctrl-alt-d"),
+                Some(("drawer.toggle".into(), None)),
+                "{p:?}"
+            );
+            // The user's chords are the app's in a page too.
+            assert!(t.is_reserved(p, "ctrl-alt-s"), "{p:?}");
+            // The removal names VS Code's command, whose action is klavye's on Ctrl+W: it is
+            // taken, and Ctrl+W closes nothing any more.
+            assert_eq!(b("ctrl-w"), None, "{p:?}");
+            assert_eq!(loaded.check.taken, 4, "{p:?}");
+            let report = loaded.report(None);
+            assert_eq!(
+                report["dropped"],
+                json!([{"key": "ctrl+alt+t", "command": "workbench.action.selectTheme",
+                    "reason": "unmapped"}]),
+                "{p:?}"
+            );
+        }
+    }
+
     /// A file that does not read leaves the defaults, and says where.
     #[test]
     fn a_file_that_does_not_read_leaves_the_defaults() {

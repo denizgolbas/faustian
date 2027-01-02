@@ -16,7 +16,8 @@ class Target {
     this.listeners = [];
   }
   addEventListener(type, fn, capture = false) {
-    this.listeners.push({ type, fn, capture: capture === true });
+    // true, or {capture: true}
+    this.listeners.push({ type, fn, capture: capture === true || capture?.capture === true });
   }
   fire(event, capture) {
     for (const l of this.listeners) {
@@ -49,12 +50,28 @@ class Element extends Target {
   hasAttribute(name) {
     return Object.prototype.hasOwnProperty.call(this.attrs, name);
   }
+  removeAttribute(name) {
+    delete this.attrs[name];
+  }
   // The fake page's parts: an element is in the part whose selector its data-part names.
   closest(selector) {
     return this.attrs["data-part"] === selector ? this : null;
   }
   getClientRects() {
-    return this.visible ? [{}] : [];
+    if (!this.visible) return [];
+    if (this.hasAttribute("data-faustian-hint")) {
+      // A badge: where its style puts it, 7 px a letter and its padding wide, 20 px high.
+      const left = parseFloat(this.style.left);
+      const top = parseFloat(this.style.top);
+      const width = 7 * [...this.textContent].length + 12;
+      return [{ left, top, right: left + width, bottom: top + 20, width, height: 20 }];
+    }
+    const r = this.rect || { left: 10, top: 40, width: 50, height: 20 };
+    return [{ ...r, right: r.left + r.width, bottom: r.top + r.height }];
+  }
+  remove() {
+    const all = this.ownerDocument.children;
+    if (all.includes(this)) all.splice(all.indexOf(this), 1);
   }
   focus() {
     this.ownerDocument.moveFocus(this);
@@ -87,7 +104,8 @@ class Document extends Target {
   contains(el) {
     return this.children.includes(el);
   }
-  querySelectorAll() {
+  querySelectorAll(selector) {
+    if (selector === "[aria-keyshortcuts]") return this.children.filter((el) => el.hasAttribute("aria-keyshortcuts"));
     return this.children.filter((el) => el.tabIndex >= 0 || el.hasAttribute("tabindex"));
   }
   // Moves focus as an engine does: focusout on the old element, then focus and focusin on the
@@ -104,7 +122,7 @@ class Document extends Target {
   }
 }
 
-function page(reserved = ["ctrl-k", "f6"], options = undefined) {
+function page(reserved = ["ctrl-k", "f6"], options = undefined, platform = undefined) {
   const sent = [];
   const win = new Target();
   const doc = new Document(win);
@@ -120,6 +138,10 @@ function page(reserved = ["ctrl-k", "f6"], options = undefined) {
     Array,
     JSON,
     Set,
+    Math,
+    String,
+    innerWidth: 1200,
+    innerHeight: 800,
   };
   vm.createContext(ctx);
   vm.runInContext(BRIDGE, ctx, { filename: "bridge.js" });
@@ -134,7 +156,7 @@ function page(reserved = ["ctrl-k", "f6"], options = undefined) {
   doc.body.firstChild = one;
   doc.body.insertBefore = (el) => doc.children.unshift(el);
   doc.body.appendChild = (el) => doc.children.push(el);
-  ctx.faustianFocus.start({ reserved }, options);
+  ctx.faustianFocus.start({ reserved, platform }, options);
   const [before] = doc.children;
   const after = doc.children.at(-1);
   const flush = () => {
@@ -161,10 +183,14 @@ function page(reserved = ["ctrl-k", "f6"], options = undefined) {
     flush();
     return event;
   };
+  const release = (key) => {
+    win.fire({ type: "keyup", key, code: "", stopped: false }, true);
+    flush();
+  };
   const host = (t, b) => ctx.__faustian.receive({ v: 1, t, b });
   const of = (t) => sent.filter((m) => m.t === t).map((m) => m.b);
   flush();
-  return { ctx, doc, win, sent, of, one, field, two, before, after, flush, press, host, pageSaw };
+  return { ctx, doc, win, sent, of, one, field, two, before, after, flush, press, release, host, pageSaw };
 }
 
 const K = { key: "k", code: "KeyK" };
@@ -270,6 +296,109 @@ test("\"*\" in the list: every key goes to the host, a bare modifier and composi
   p.host("key.reserved", { chords: ["ctrl-k"] });
   assert.equal(p.press(K).defaultPrevented, false);
   assert.equal(p.of("key.chord").length, 3);
+});
+
+test("key.mod: the command key down alone, then up or another key; the host times the hold", () => {
+  const p = page();
+  p.press({ key: "Meta", code: "MetaLeft", metaKey: true });
+  p.press({ key: "Meta", code: "MetaLeft", metaKey: true, repeat: true });
+  p.release("Meta");
+  const up = { meta: false, ctrl: false };
+  assert.deepEqual(p.of("key.mod"), [{ meta: true, ctrl: false }, up]);
+  // A chord on its way: Control, then K while it is down.
+  p.press({ key: "Control", code: "ControlLeft", ctrlKey: true });
+  p.press({ ...K, ctrlKey: true });
+  p.release("Control");
+  assert.deepEqual(p.of("key.mod").slice(2), [{ meta: false, ctrl: true }, up]);
+  assert.deepEqual(p.of("key.chord"), [{ chord: "ctrl-k", repeat: false }]);
+  // Not alone: Meta with Shift down, Control with Alt. Nothing is said.
+  p.press({ key: "Meta", code: "MetaLeft", metaKey: true, shiftKey: true });
+  p.press({ key: "Control", code: "ControlLeft", ctrlKey: true, altKey: true });
+  assert.equal(p.of("key.mod").length, 4);
+  // The page loses the keyboard while it is down.
+  p.press({ key: "Meta", code: "MetaLeft", metaKey: true });
+  p.win.fire({ type: "blur" }, false);
+  assert.deepEqual(p.of("key.mod").slice(4), [{ meta: true, ctrl: false }, up]);
+});
+
+test("key.mod: a click or a scroll while the key is down alone or the hints show ends hint mode", () => {
+  const p = page(undefined, undefined, "mac");
+  const up = { meta: false, ctrl: false };
+  // Nothing held, nothing shown: a click says nothing.
+  p.win.fire({ type: "pointerdown" }, true);
+  assert.deepEqual(p.of("key.mod"), []);
+  // ⌘ down alone, then a click (⌘-click): up.
+  p.press({ key: "Meta", code: "MetaLeft", metaKey: true });
+  p.win.fire({ type: "pointerdown" }, true);
+  assert.deepEqual(p.of("key.mod"), [{ meta: true, ctrl: false }, up]);
+  // Released afterwards: said once only.
+  p.release("Meta");
+  assert.equal(p.of("key.mod").length, 2);
+  // The hints show (the key is held in another page): a scroll here ends them.
+  p.host("key.hints", { on: true });
+  p.win.fire({ type: "wheel" }, true);
+  assert.deepEqual(p.of("key.mod").slice(2), [up]);
+  p.host("key.hints", { on: false });
+  p.win.fire({ type: "wheel" }, true);
+  assert.equal(p.of("key.mod").length, 3);
+});
+
+test("key.hints: a badge that does not fit is not drawn; when two touch only the page's own are left", () => {
+  const p = page(undefined, undefined, "mac");
+  const badges = () => p.doc.children.filter((el) => el.hasAttribute("data-faustian-hint")).map((b) => b.textContent);
+  p.one.setAttribute("aria-keyshortcuts", "Meta+1");
+  p.two.setAttribute("aria-keyshortcuts", "Shift+Meta+Enter");
+  p.two.rect = { left: 300, top: 200, width: 80, height: 24 };
+  // At the right edge: its badge would go past the page's width (1200).
+  const edge = p.doc.add(new Element(p.doc, "button", { "aria-keyshortcuts": "Meta+Period" }));
+  edge.rect = { left: 1190, top: 200, width: 10, height: 24 };
+  p.host("key.hints", { on: true });
+  assert.deepEqual(badges(), ["⌘1", "⇧⌘↵"]);
+  // A narrow pane: another target right beside the second one; their badges touch. Only the
+  // page's own badge is left.
+  const near = p.doc.add(new Element(p.doc, "button", { "aria-keyshortcuts": "Meta+N" }));
+  near.rect = { left: 330, top: 205, width: 20, height: 20 };
+  p.one.setAttribute("data-hint-own", "");
+  p.host("key.hints", { on: true });
+  assert.deepEqual(badges(), ["⌘1"]);
+  // None of its own: none at all rather than badges over badges.
+  p.one.removeAttribute("data-hint-own");
+  p.host("key.hints", { on: true });
+  assert.deepEqual(badges(), []);
+});
+
+test("key.hints: a badge over each shown element with aria-keyshortcuts, written per system", () => {
+  const targets = (p) => {
+    p.one.setAttribute("aria-keyshortcuts", "Meta+Alt+J Control+Alt+J");
+    p.two.setAttribute("aria-keyshortcuts", "Shift+Meta+Enter");
+    p.two.rect = { left: 300, top: 200, width: 80, height: 24 };
+    const hidden = p.doc.add(new Element(p.doc, "button", { "aria-keyshortcuts": "Meta+N" }));
+    hidden.visible = false;
+    return () => p.doc.children.filter((el) => el.hasAttribute("data-faustian-hint"));
+  };
+  const p = page(undefined, undefined, "mac");
+  const badges = targets(p);
+  p.host("key.hints", { on: true });
+  assert.deepEqual(badges().map((b) => b.textContent), ["⌥⌘J", "⇧⌘↵"]);
+  const [b] = badges();
+  assert.equal(b.getAttribute("aria-hidden"), "true");
+  assert.equal(b.style.position, "fixed");
+  assert.equal(b.style.pointerEvents, "none");
+  assert.equal(b.style.left, "10px");
+  // On again (the host's table changed): drawn anew, not twice.
+  p.one.setAttribute("aria-keyshortcuts", "Meta+K");
+  p.host("key.hints", { on: true });
+  assert.deepEqual(badges().map((b) => b.textContent), ["⌘K", "⇧⌘↵"]);
+  p.host("key.hints", { on: false });
+  assert.deepEqual(badges(), []);
+  // Elsewhere: the names, joined with "+".
+  const q = page(undefined, undefined, "win");
+  const others = targets(q);
+  q.one.setAttribute("aria-keyshortcuts", "Control+Alt+J");
+  q.host("key.hints", { on: true });
+  assert.deepEqual(others().map((b) => b.textContent), ["Ctrl+Alt+J", "Win+Shift+Enter"]);
+  // Tab still walks the page's elements, not the badges.
+  assert.equal(p.doc.children.includes(p.after), true);
 });
 
 test("focus.enter: first, last, restore, composer", () => {

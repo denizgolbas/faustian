@@ -112,6 +112,31 @@ pub const CHAT: &str = "chat";
 /// The terminal drawer's island (fpbz85).
 pub const TERM: &str = "term";
 
+/// A pane beside the shown chat while the window is split (⌘\\): its island is
+/// `pane:<chat>`, its own region of the ring, so that F6 and ⇧F6 go to each pane in the
+/// layout's order (design/KLAVYE.md "Bölgeler ve F6 sırası"). Given the keyboard, its page
+/// takes it and the shell page shows that chat, as a click in it does: it is the shown
+/// chat ([`CHAT`]) then.
+pub const PANE: &str = "pane:";
+
+/// The island of the pane of `chat` beside the shown one.
+pub fn pane_island(chat: &str) -> String {
+    format!("{PANE}{chat}")
+}
+
+/// The chat of a pane's island ([`pane_island`]).
+pub fn island_pane(island: &str) -> Option<&str> {
+    island.strip_prefix(PANE)
+}
+
+/// A pane of the split window, in the layout's order: the shown chat's ([`CHAT`], with the
+/// shell page's head part before it), or one beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaneStop {
+    Shown(String),
+    Beside(String),
+}
+
 /// The key table's Windows/Linux chords that are the program's while the terminal has the
 /// keyboard: a shell or a program in it reads them (Ctrl+I is Tab, Ctrl+J a new line, Ctrl+W
 /// deletes a word, Ctrl+L clears, Ctrl+\ quits the program, …). There the app's actions are
@@ -322,7 +347,14 @@ struct Bands {
     retry: bool,
 }
 
-fn ring(accounts: &[String], parts: &[String], chat: bool, term: bool, bands: Bands) -> Ring {
+fn ring(
+    accounts: &[String],
+    parts: &[String],
+    chat: bool,
+    panes: &[PaneStop],
+    term: bool,
+    bands: Bands,
+) -> Ring {
     let mut bar = vec![Stop::Native(TITLE.into())];
     bar.extend(accounts.iter().map(|a| Stop::Native(account_stop(a))));
     bar.push(Stop::Native(GEAR.into()));
@@ -353,6 +385,23 @@ fn ring(accounts: &[String], parts: &[String], chat: bool, term: bool, bands: Ba
         }
         if chat && region == "chat" {
             stops.push(Stop::island(CHAT));
+        }
+        if region == "chat" && panes.iter().any(|p| matches!(p, PaneStop::Beside(_))) {
+            // Split: each pane a region, left to right as the layout has them; the shown
+            // chat's with the head part.
+            for pane in panes {
+                match pane {
+                    PaneStop::Shown(_) if !stops.is_empty() => regions.push(Region {
+                        name: region.into(),
+                        stops: std::mem::take(&mut stops),
+                    }),
+                    PaneStop::Shown(_) => {}
+                    PaneStop::Beside(c) => regions.push(Region {
+                        name: pane_island(c),
+                        stops: vec![Stop::island(&pane_island(c))],
+                    }),
+                }
+            }
         }
         if !stops.is_empty() {
             regions.push(Region {
@@ -397,6 +446,8 @@ pub struct Focus {
     parts: Vec<String>,
     /// A chat is shown: its island is a stop.
     chat: bool,
+    /// The split window's panes in the layout's order; empty when it is not split.
+    panes: Vec<PaneStop>,
     /// The terminal drawer is open: its island is a stop.
     term: bool,
     /// A chat page got ready and has not been given the keyboard yet: it was not shown then
@@ -422,13 +473,14 @@ impl Focus {
         Self {
             platform,
             handover: Handover::new(
-                ring(&[], &[], false, false, Bands::default()),
+                ring(&[], &[], false, &[], false, Bands::default()),
                 table,
                 platform,
             ),
             accounts: Vec::new(),
             parts: Vec::new(),
             chat: false,
+            panes: Vec::new(),
             term: false,
             composer_wanted: false,
             failed: None,
@@ -529,6 +581,31 @@ impl Focus {
         effects
     }
 
+    /// The split window's panes in the layout's order (none when it is not split): each one
+    /// beside the shown chat is a region of the ring. The keyboard given to a pane beside (F6)
+    /// went to its page; once the shell page shows that chat it is the chat island's, where it
+    /// already is: nothing to carry out.
+    pub fn set_panes(&mut self, panes: Vec<PaneStop>) -> Vec<Effect> {
+        if panes == self.panes {
+            return vec![];
+        }
+        let shown_now = match self.handover.owner() {
+            Stop::Island { island, .. } => {
+                island_pane(island).is_some_and(|c| panes.contains(&PaneStop::Shown(c.to_string())))
+            }
+            Stop::Native(_) => false,
+        };
+        if shown_now {
+            // The old ring has the chat island (the chat shown before): the owner is it.
+            let _ = self
+                .handover
+                .focus_stop(&Stop::island(CHAT), Entry::Restore);
+        }
+        self.panes = panes;
+        let effects = self.rebuild();
+        if shown_now { vec![] } else { effects }
+    }
+
     /// The terminal drawer opens or closes. Open, its terminal gets the keyboard; closed while
     /// it had it, the chat's composer does (the shell page when no chat is shown).
     pub fn set_term(&mut self, open: bool) -> Vec<Effect> {
@@ -615,6 +692,7 @@ impl Focus {
             &self.accounts,
             &self.parts,
             self.chat,
+            &self.panes,
             self.term,
             Bands {
                 restart: self.unproven,
@@ -927,6 +1005,72 @@ mod tests {
 
     /// The shell with a chat shown: F6 walks the bar, the list, the chat column and the
     /// context panel; Tab also stops at the chat's header.
+    /// The split window (⌘\\): each pane beside the shown chat is a region of its own, in
+    /// the layout's order; F6 there gives its page the keyboard, and once the shell page shows
+    /// that chat the chat island has it, where it already is.
+    #[test]
+    fn f6_and_shift_f6_go_to_each_pane_left_to_right() {
+        let mut f = Focus::new(Platform::Mac);
+        let to = |effects: Vec<Effect>| effects.last().cloned().expect("a move");
+        key(&mut f, "tab");
+        key(&mut f, "tab");
+        shell_parts(&mut f, &["ctx", "head", "inbox"]);
+        f.set_chat(true);
+        f.page_ready(true);
+        f.set_term(true);
+        assert_eq!(f.owner_name(), TERM);
+        // Two panes: the shown chat "a", "b" right of it. Nothing moves.
+        let split = vec![PaneStop::Shown("a".into()), PaneStop::Beside("b".into())];
+        assert_eq!(f.set_panes(split.clone()), vec![]);
+        assert_eq!(f.set_panes(split), vec![], "the same panes: no new ring");
+        assert_eq!(f.owner_name(), TERM);
+        // F6 from the drawer: the bar, the list, the shown chat, the pane beside it.
+        assert!(matches!(to(key(&mut f, "f6")), Effect::FocusNative { .. }));
+        assert_eq!(
+            to(key(&mut f, "f6")),
+            at(SHELL, Some("inbox"), Entry::Restore)
+        );
+        assert_eq!(to(key(&mut f, "f6")), at(CHAT, None, Entry::Restore));
+        assert_eq!(to(key(&mut f, "f6")), at("pane:b", None, Entry::Restore));
+        assert_eq!(f.owner_name(), "pane:b");
+        // The shell page shows "b" (its page took the keyboard): "b" is the chat island now,
+        // "a" beside it; nothing to carry out.
+        let swapped = vec![PaneStop::Beside("a".into()), PaneStop::Shown("b".into())];
+        assert_eq!(f.set_panes(swapped), vec![]);
+        assert_eq!(f.owner_name(), CHAT);
+        // On: the panel, the drawer.
+        assert_eq!(
+            to(key(&mut f, "f6")),
+            at(SHELL, Some("ctx"), Entry::Restore)
+        );
+        assert_eq!(to(key(&mut f, "f6")), at(TERM, None, Entry::Restore));
+        // ⇧F6 back: the panel, the shown chat "b", then "a", left of it, and the list.
+        assert_eq!(
+            to(key(&mut f, "shift-f6")),
+            at(SHELL, Some("ctx"), Entry::Restore)
+        );
+        assert_eq!(to(key(&mut f, "shift-f6")), at(CHAT, None, Entry::Restore));
+        assert_eq!(
+            to(key(&mut f, "shift-f6")),
+            at("pane:a", None, Entry::Restore)
+        );
+        let back = vec![PaneStop::Shown("a".into()), PaneStop::Beside("b".into())];
+        assert_eq!(f.set_panes(back), vec![]);
+        assert_eq!(f.owner_name(), CHAT);
+        assert_eq!(
+            to(key(&mut f, "shift-f6")),
+            at(SHELL, Some("inbox"), Entry::Restore)
+        );
+        // Not split any more (the pane beside closed): the ring as before, the keyboard stays.
+        assert_eq!(f.set_panes(vec![]), vec![]);
+        assert_eq!(f.owner_name(), "shell:inbox");
+        assert_eq!(to(key(&mut f, "f6")), at(CHAT, None, Entry::Restore));
+        assert_eq!(
+            to(key(&mut f, "f6")),
+            at(SHELL, Some("ctx"), Entry::Restore)
+        );
+    }
+
     #[test]
     fn f6_walks_the_list_the_chat_column_and_the_panel() {
         let mut f = Focus::new(Platform::Mac);

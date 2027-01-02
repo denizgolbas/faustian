@@ -162,6 +162,19 @@ fn tab_goes_from_the_top_bar_into_a_page_and_back_out_both_ways() {
     driven(driven::tab_round);
 }
 
+/// F6 and ⇧F6 with the window split: each pane in the layout's order
+/// ([`driven::f6_through_panes`]).
+#[test]
+fn f6_goes_to_each_pane_left_to_right_and_back() {
+    driven(driven::f6_through_panes);
+}
+
+/// Hint mode, timed by the app ([`driven::hint_mode`]).
+#[test]
+fn holding_the_command_key_alone_shows_each_targets_key() {
+    driven(driven::hint_mode);
+}
+
 /// v2's keys with Ctrl, from the key table's layers ([`driven::v2_keys`]).
 #[test]
 fn v2_keys_reach_the_app_as_the_key_tables_actions() {

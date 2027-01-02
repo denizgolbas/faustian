@@ -18,7 +18,7 @@
 //! compared.
 
 use crate::report::RunResult;
-use crate::run::{Hub, Status};
+use crate::run::Hub;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -145,8 +145,10 @@ pub fn measure(
     for file in &lane.set(set) {
         let reach = node_passed(file);
         let entry = match rust.files.iter().find(|f| &f.file == file) {
+            // Green as the report counts it: exit 0 after fewer checks than the Node hub passed
+            // is a false green (crate::report::is_green).
             Some(f) => Entry {
-                green: f.status == Status::Green,
+                green: crate::report::is_green(f, Some(reach)),
                 failed: f.failed,
                 not_run: reach.saturating_sub(f.passed.saturating_add(f.failed)),
             },
@@ -337,7 +339,7 @@ fn short(sha: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::run::{Evidence, FileResult};
+    use crate::run::{Evidence, FileResult, Status};
 
     fn file(name: &str, status: Status, passed: u32, failed: u32) -> FileResult {
         FileResult {
@@ -581,5 +583,30 @@ mod tests {
         assert!(!serde_json::to_string(&plain).unwrap().contains("\"cli\""));
         let c = compare(&plain, &[node(), rust((3, 1), Status::Green)], &set());
         assert!(c.worse.is_empty() && c.cli.is_none(), "{c:?}");
+    }
+
+    /// The baseline's `green` is the report's: a file that ended with exit 0 after fewer checks
+    /// than the Node hub passed is not green, and its checks never reached are counted.
+    #[test]
+    fn a_false_green_is_not_green_in_the_baseline() {
+        let mut r = rust((3, 1), Status::Green);
+        r.files[2].passed = 1;
+        let b = take(&[node(), r], &set(), "linux-x86_64", "test").unwrap();
+        assert_eq!(
+            b.files["c.test.js"],
+            Entry {
+                green: false,
+                failed: 0,
+                not_run: 4
+            }
+        );
+        // Against a baseline where it was green, it is worse.
+        let mut r = rust((3, 1), Status::Green);
+        r.files[2].passed = 1;
+        let c = compare(&base(), &[node(), r], &set());
+        assert_eq!(
+            c.worse,
+            ["c.test.js: was green, is not (0 failed, 4 never reached)"]
+        );
     }
 }
