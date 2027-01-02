@@ -216,6 +216,16 @@
       "why": "its chats are v2's fake window's (v2's window protocol, which v3's hub refuses: bye V3_OWNS), and it reads that window's own settings, questions and notes (agentLink.settings(), the questions it shows), which v3 keeps in the hub; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/mcp_same_work.rs"
     },
     {
+      "path": "test/phone-jobs.test.js",
+      "hub": "rust",
+      "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS), and its first checks call v2's own history module; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_jobs.rs"
+    },
+    {
+      "path": "test/remote-paging.test.js",
+      "hub": "rust",
+      "why": "its chats are a stub window's, which the hub asks for a chat's end and pages (role window), and v3's hub refuses that role (bye V3_OWNS); its first checks call v2's own pages and cache modules; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/remote_paging.rs"
+    },
+    {
       "path": "test/start-options.test.js",
       "hub": "rust",
       "why": "its chats are v2's fake window's (v2's window protocol, which v3's hub refuses: bye V3_OWNS), and much of it calls that window's own code (applyChoices, optionOf, its DeepSeek rules), which v3 has in the hub; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/start_options.rs"
@@ -229,6 +239,11 @@
       "path": "test/workitems-close.test.js",
       "hub": "rust",
       "why": "its fake window keeps the chats and closes a finished item's chat itself (openChat, closeChat, the window's item.chatClosed), which v3's hub does not serve: v3 keeps the chats and closes them itself (crates/faustiand/src/projects/close.rs; no item.chatClosed op), and the app shares no hub connection with a work items part (plan/13); the v3 counterpart of each of its checks: crates/faustiand/tests/workitems_close.rs"
+    },
+    {
+      "path": "test/workitems-hub.test.js",
+      "hub": "rust",
+      "why": "its two fake windows speak v2's window protocol (role window, the projects pushed to each window, a window binding a chat), which v3's hub refuses (bye V3_OWNS); against the Rust hub it waited for its window for good and ended with exit 0 after one check, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/workitems_hub.rs"
     }
   ]
 }
