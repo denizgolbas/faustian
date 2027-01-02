@@ -2006,6 +2006,54 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
 }
 
 #[test]
+fn docker_shell_is_the_apps_alone_and_the_containers_are_typed() {
+    let o = op("docker.shell").expect("docker.shell in the table");
+    assert_eq!((o.area, o.grant, o.since), ("docker", "ui", "v3"));
+    assert!(!o.agents && o.tool.is_none(), "no agent, no MCP tool");
+    let open =
+        serde_json::json!({"container": "shop-db-1", "user": "node:node", "cols": 80, "rows": 24});
+    same::<DockerShellArgs>(&open, "docker.shell args");
+    assert_eq!(check_args("docker.shell", Some(&open)), "");
+    assert_ne!(
+        check_args(
+            "docker.shell",
+            Some(&serde_json::json!({"cols": 80, "rows": 24}))
+        ),
+        "",
+        "a container is named"
+    );
+    assert_ne!(
+        check_args(
+            "docker.shell",
+            Some(&serde_json::json!({"container": "c".repeat(129), "cols": 80, "rows": 24}))
+        ),
+        "",
+        "a name is at most 128"
+    );
+    let shell = serde_json::json!({"term": "t1", "pid": 42});
+    same::<DockerShellData>(&shell, "docker.shell data");
+    assert_eq!(check_data("docker.shell", Some(&shell)), "");
+
+    let list = serde_json::json!({"containers": [
+        {"id": "0123456789ab", "name": "shop-db-1", "image": "postgres:16", "state": "running",
+         "status": "Up 2 hours (healthy)", "health": "healthy", "ports": ["5432→5432/tcp"],
+         "project": "shop", "service": "db"},
+        {"id": "ba9876543210", "name": "old-job", "image": "busybox", "state": "exited",
+         "status": "Exited (137) 3 hours ago", "exitCode": 137, "ports": []}
+    ]});
+    same::<DockerContainersData>(&list, "docker.containers data");
+    assert_eq!(check_data("docker.containers", Some(&list)), "");
+    assert_ne!(
+        check_data(
+            "docker.containers",
+            Some(&serde_json::json!({"containers": [{"id": "x", "name": "y"}]}))
+        ),
+        "",
+        "a row says its image, state, status and ports"
+    );
+}
+
+#[test]
 fn term_ops_are_the_apps_alone_and_typed() {
     for name in [
         "term.open",

@@ -303,6 +303,24 @@ fn on_exit_is_called_when_the_program_ends_and_at_once_after() {
 }
 
 #[test]
+fn on_exit_with_is_given_the_exit_when_the_program_ends_and_at_once_after() {
+    let home = tempfile::tempdir().unwrap();
+    let mut spawn = probe_spawn("hello", home.path());
+    spawn.env.push(("FT_CODE".into(), "3".into()));
+    let t = Terminal::open(spawn).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let first = tx.clone();
+    t.on_exit_with(move |exit| first.send(("first", exit.code, exit.closed)).unwrap());
+    assert_eq!(rx.recv_timeout(WAIT).unwrap(), ("first", 3, false));
+    t.on_exit_with(move |exit| tx.send(("after", exit.code, exit.closed)).unwrap());
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        ("after", 3, false),
+        "an ended terminal calls at once, with its exit"
+    );
+}
+
+#[test]
 fn input_reaches_the_program() {
     let home = tempfile::tempdir().unwrap();
     let t = Terminal::open(probe_spawn("echo", home.path())).unwrap();

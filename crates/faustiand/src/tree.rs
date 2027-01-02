@@ -296,6 +296,7 @@ fn window_named(op: &str, args: &serde_json::Map<String, serde_json::Value>) -> 
                 | "reach.set"
                 | "reach.unlink"
                 | "accounts.signIn"
+                | "docker.shell"
                 | "chat.autoApprove"
                 | "chat.signin"
                 | "editor.claim"

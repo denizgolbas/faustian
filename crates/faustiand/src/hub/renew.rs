@@ -109,6 +109,32 @@ impl Hub {
         }
     }
 
+    /// A sign-in in a terminal of the hub ended well by itself (`accounts.signIn`, code 0;
+    /// xxn13c): the account is read again at once (`accounts.changed`), and a Claude account's
+    /// agent is asked who it is signed in as now: its session is opened as a renewal's, though
+    /// the account was tried in the last [`RETRY`] (the sign-in is new), and what the agent says
+    /// is its word. Its folder may not show the sign-in (an API key, a key the system keeps);
+    /// the agent does. Not while a try of it runs, nor while this computer lacks what an agent
+    /// needs.
+    pub(super) async fn signed_in_in_terminal(self: Arc<Self>, account: String) {
+        self.accounts_looked(true);
+        let tool = crate::accounts::tool_of(&crate::accounts::entries(&self.root), &account);
+        if tool.id != agent::CLAUDE.id || first_need(&agent::setup(&self.root), true).is_some() {
+            return;
+        }
+        {
+            let mut all = self.renewals.lock().unwrap();
+            let r = all.entry(account.clone()).or_default();
+            if r.busy {
+                return;
+            }
+            r.busy = true;
+            r.tried = Some(Instant::now());
+            r.tries += 1;
+        }
+        self.renew(account).await;
+    }
+
     /// One try at renewing `account`'s key. Refused as signed out, it marks the account as
     /// needing its sign-in; one that could not start or open in time is only logged, and tried
     /// again after [`RETRY`] (an offline computer would otherwise show every account signed out).
