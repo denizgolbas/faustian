@@ -5,6 +5,7 @@
 //! user's stop cuts the chain.
 
 mod guard;
+mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -42,6 +43,21 @@ fn opts(root: &Root, hops: Option<&str>) -> HubOpts {
     }
     o.starter.program = Some(p);
     o
+}
+
+/// Every message counted as v3 counts one outside the same work: the same work like any other
+/// (plan/18 `mcp.sameWorkFree` off) and every chat reached without asking (the user's `all`). On
+/// the same work, with it on, only the loop guards count (`agents_on_the_same_work_…`).
+async fn caps_for_all(c: &HubClient) {
+    c.call_raw("reach.set", json!({"reach": "all"}))
+        .await
+        .unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "mcp.sameWorkFree", "choice": "off"}),
+    )
+    .await
+    .unwrap();
 }
 
 async fn stop(c: HubClient, root: &Root) {
@@ -285,7 +301,10 @@ async fn a_chain_of_agents_messages_stops_at_the_most_allowed() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     // One message in a row at most.
-    let c = HubClient::connect(opts(&root, Some("1"))).await.unwrap();
+    let c = HubClient::connect(window::proven(opts(&root, Some("1"))))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
     let a = start(&c, &dir.path().join("a"), "hello a", true).await;
     let b = start(&c, &dir.path().join("b"), "hello b", true).await;
 
@@ -316,5 +335,328 @@ async fn a_chain_of_agents_messages_stops_at_the_most_allowed() {
     let again = said(&c, &a, &send(json!({"chat": b, "text": "again"}))).await;
     assert!(again.contains("\"status\":\"sent\""), "{again}");
     answered(&c, &b, "echo: [A message from Chat 1").await;
+    stop(c, &root).await;
+}
+
+/// Agents on the same work (plan/18 `mcp.sameWorkFree` on, the default) are held by none of the
+/// caps of other messages, as in v2's `sameWorkCharge`: no chain count (`team_hops`), no rate
+/// (`team_rate`), only the loop guard `agents.sameWorkHourly`, whose count the user's next
+/// message forgets. With it off, the same work is like any other chat: the user is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agents_on_the_same_work_pass_the_caps_but_the_hourly_loop_guard() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // One message in a row at most, for other work.
+    let c = HubClient::connect(window::proven(opts(&root, Some("1"))))
+        .await
+        .unwrap();
+    // A low guard, set as the user sets one (tighter than the default).
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.sameWorkHourly", "value": 12}),
+    )
+    .await
+    .unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+
+    // a → b → a: two in a row, past the chain's most, and it goes (both on the team: one work).
+    let onward = send(json!({"chat": a, "text": "back"}));
+    let sent = said(&c, &a, &send(json!({"chat": b, "text": onward}))).await;
+    assert!(sent.contains("\"status\":\"sent\""), "{sent}");
+    let echo = answered(&c, &b, "echo: [A message from Chat 1").await;
+    assert!(echo.contains("[team send_message: "), "{echo}");
+    assert!(!echo.contains("team_hops"), "{echo}");
+
+    // One turn sends past the rate (10 a minute) up to the guard (12 in an hour): the 13th is
+    // refused as a loop.
+    let many = format!(
+        "team-repeat 13 send_message {}",
+        json!({"chat": b, "text": "job"})
+    );
+    let r = said(&c, &a, &many).await;
+    assert_eq!(r.matches("[team send_message: ").count(), 12, "{r}");
+    assert_eq!(
+        r.matches("[team send_message refused: team_same_work_hourly: ")
+            .count(),
+        1,
+        "{r}"
+    );
+    assert!(!r.contains("team_rate"), "{r}");
+
+    // The user writes to a: the guard's count starts again.
+    let r = said(&c, &a, &send(json!({"chat": b, "text": "once more"}))).await;
+    assert!(r.contains("[team send_message: "), "{r}");
+
+    // Nor the waiting answers: six to a chat on the work whose turn never ends all go (the cue
+    // as a JSON escape, so that a's own prompt does not hang a).
+    let h = start(&c, &dir.path().join("h"), "hello h", true).await;
+    let r = said(
+        &c,
+        &a,
+        &format!(r#"team-repeat 6 send_message {{"chat":"{h}","text":"hang\u002dturn"}}"#),
+    )
+    .await;
+    assert_eq!(r.matches("[team send_message: ").count(), 6, "{r}");
+    assert!(!r.contains("team_pending"), "{r}");
+
+    // Off: b is like any other chat, and the user is asked (a card nobody answers here).
+    c.call_raw(
+        "limits.set",
+        json!({"key": "mcp.sameWorkFree", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+    let r = said(&c, &a, &send(json!({"chat": b, "text": "asked"}))).await;
+    assert!(r.contains("[team send_message refused: reach_"), "{r}");
+    stop(c, &root).await;
+}
+
+/// Every file under `dir` whose name ends in `.log`: its path and text.
+fn logs(dir: &Path) -> Vec<(std::path::PathBuf, String)> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(logs(&p));
+        } else if p.extension().is_some_and(|x| x == "log") {
+            out.push((p.clone(), std::fs::read_to_string(&p).unwrap_or_default()));
+        }
+    }
+    out
+}
+
+/// A call that waits for a chat's answer ends as soon as the user closes that chat, saying so
+/// (v2's mcp-agents: "a chat closed while a message waits: the caller is told"); and no log
+/// of the hub has a message's text ("no message text in any log").
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_waited_for_ends_when_its_chat_closes_and_no_log_has_its_text() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root, None)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+
+    // b is busy: a's message waits its turn there, and a waits for its answer.
+    c.call_raw("chat.send", json!({"chat": b, "text": "slow 30s"}))
+        .await
+        .unwrap();
+    page_until(&c, &b, |p| p["meta"]["state"] == "running").await;
+    let secret = "SECRET-TEXT-7731 what is six times seven";
+    let waiting = send(json!({"chat": b, "text": secret, "wait": true, "timeoutSeconds": 60}));
+    c.call_raw("chat.send", json!({"chat": a, "text": waiting}))
+        .await
+        .unwrap();
+    page_until(&c, &b, |p| p["meta"]["queued"] == json!([secret])).await;
+
+    // The user closes b: a's call ends at once, saying why.
+    c.call_raw("chat.close", json!({"chat": b, "stop": true}))
+        .await
+        .unwrap();
+    let cut = answered(&c, &a, &format!("echo: {waiting}")).await;
+    assert!(
+        cut.contains("[team send_message refused: team_closed: "),
+        "{cut}"
+    );
+    stop(c, &root).await;
+
+    let all = logs(root.path());
+    assert!(
+        all.iter().any(|(p, _)| p.ends_with("hub.log")),
+        "the log is read: {all:?}"
+    );
+    for (p, text) in all {
+        assert!(
+            !text.contains("SECRET-TEXT-7731"),
+            "the text in {}",
+            p.display()
+        );
+        assert!(
+            !text.contains("six times seven"),
+            "the text in {}",
+            p.display()
+        );
+    }
+}
+
+/// A chat has a set number of its messages waiting for their answers at most; one more is
+/// refused, saying how many (v2's mcp-agents: "past 4 messages waiting for a reply": v2 then
+/// asked the user; v3 refuses, `team_pending`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_has_at_most_so_many_messages_waiting_for_their_answers() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(window::proven(opts(&root, None)))
+        .await
+        .unwrap();
+    // Counted as another work's messages: on the same work no waiting cap holds (v2's
+    // `sameWorkCharge`, `agents_on_the_same_work_pass_the_caps_but_the_hourly_loop_guard`).
+    caps_for_all(&c).await;
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+    c.call_raw("chat.send", json!({"chat": b, "text": "slow 30s"}))
+        .await
+        .unwrap();
+    page_until(&c, &b, |p| p["meta"]["state"] == "running").await;
+
+    // Each goes and waits its turn in b, busy, until one is refused.
+    let mut sent = 0;
+    let refusal = loop {
+        let r = said(
+            &c,
+            &a,
+            &send(json!({"chat": b, "text": format!("m{sent}")})),
+        )
+        .await;
+        if r.contains(r#""status":"queued""#) {
+            sent += 1;
+            assert!(sent <= 20, "never refused: {r}");
+            continue;
+        }
+        break r;
+    };
+    let max: usize = refusal
+        .split("[team send_message refused: team_pending: ")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{refusal}"));
+    assert!(
+        refusal.contains(&format!(
+            "{max} of your messages wait for their answers already."
+        )),
+        "{refusal}"
+    );
+    assert_eq!(sent, max, "{refusal}");
+    c.call_raw("chat.stop", json!({"chat": b})).await.unwrap();
+    stop(c, &root).await;
+}
+
+/// A call that waits for an answer not given in its time: the message is `waiting`, with its
+/// id, and `wait_reply` brings its answer once it comes (v2's mcp-agents: "a reply not ready in
+/// time: pending with a messageId", "wait_reply brings the reply").
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_not_answered_in_its_time_is_waiting_and_wait_reply_brings_the_answer() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root, None)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+    c.call_raw("chat.send", json!({"chat": b, "text": "slow 3s"}))
+        .await
+        .unwrap();
+    page_until(&c, &b, |p| p["meta"]["state"] == "running").await;
+
+    let r = said(
+        &c,
+        &a,
+        &send(json!({"chat": b, "text": "take your time", "wait": true, "timeoutSeconds": 1})),
+    )
+    .await;
+    assert!(r.contains(r#""status":"waiting""#), "{r}");
+    let id = r
+        .split(r#""messageId":""#)
+        .nth(1)
+        .and_then(|t| t.split('"').next())
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_string();
+    let wait = format!(
+        "team-call wait_reply {}",
+        json!({"messageId": id, "timeoutSeconds": 60})
+    );
+    let got = said(&c, &a, &wait).await;
+    assert!(
+        got.contains(r#""status":"answered""#) && got.contains("take your time"),
+        "{got}"
+    );
+    stop(c, &root).await;
+}
+
+/// A chat's messages waiting for their answers are at most plan/18's `agents.waitingReplies`
+/// (v2's `WAITING`, 4): the next is refused `team_pending`, and a value the user sets applies
+/// at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn messages_waiting_for_their_answers_are_at_most_the_registrys() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(window::proven(opts(&root, None)))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+
+    // b's turn never ends: every message to it waits (the cue written as a JSON escape, so
+    // that a's own prompt does not hang a).
+    let many = format!(r#"team-repeat 5 send_message {{"chat":"{b}","text":"hang\u002dturn"}}"#);
+    let r = said(&c, &a, &many).await;
+    assert_eq!(r.matches("[team send_message: ").count(), 4, "{r}");
+    assert!(
+        r.contains("[team send_message refused: team_pending: 4 of your messages"),
+        "{r}"
+    );
+
+    // Tighter, as the user sets it: none more goes.
+    c.call_raw(
+        "limits.set",
+        json!({"key": "agents.waitingReplies", "value": 2}),
+    )
+    .await
+    .unwrap();
+    let r = said(&c, &a, &send(json!({"chat": b, "text": "one more"}))).await;
+    assert!(
+        r.contains("[team send_message refused: team_pending: 2 of your messages"),
+        "{r}"
+    );
+    stop(c, &root).await;
+}
+
+/// A message that waits for its answer (`wait`) to a chat whose agent cannot be started again
+/// is answered at once, `status: "not_started"` with the start's notice code, not left to wait
+/// its time out (v2 refused it: "closed or could not start"); the message stays in that chat.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_message_to_a_chat_that_cannot_start_is_answered_at_once() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(window::proven(opts(&root, None)))
+        .await
+        .unwrap();
+    caps_for_all(&c).await;
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    // Its agent never opens a session: the chat fails, and fails again when woken.
+    let gone = dir.path().join("no-session-b");
+    std::fs::create_dir_all(&gone).unwrap();
+    let b = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": gone.to_string_lossy(), "team": true}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    page_until(&c, &b, |p| p["meta"]["state"] == "failed").await;
+
+    let asked = std::time::Instant::now();
+    let r = said(
+        &c,
+        &a,
+        &send(json!({"chat": b, "text": "are you there", "wait": true, "timeoutSeconds": 15})),
+    )
+    .await;
+    assert!(r.contains("\"status\":\"not_started\""), "{r}");
+    assert!(r.contains("\"why\":\""), "{r}");
+    assert!(
+        asked.elapsed() < Duration::from_secs(12),
+        "answered before its wait ran out: {:?}",
+        asked.elapsed()
+    );
+    let page = page_until(&c, &b, |p| p["meta"]["state"] == "failed").await;
+    assert_eq!(
+        page["meta"]["queued"].as_array().map(Vec::len),
+        Some(1),
+        "{page}"
+    );
     stop(c, &root).await;
 }

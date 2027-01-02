@@ -6,6 +6,8 @@
 //
 //   FAUSTIAN_ORACLE_HUB=<binary>   the hub to start (Node SEA faustiand, later the Rust hub);
 //                                  unset: nothing is redirected (discovery and the v2 baseline)
+//   FAUSTIAN_ORACLE_CLI=<binary>   the CLI lane (rfmv8x): every `<node> <ext>/cli/faustian.js …`
+//                                  runs this binary (v3's Rust `faustian`) with the same arguments
 //   FAUSTIAN_ORACLE_LOG=<file>     the evidence, one line per event (below)
 //   FAUSTIAN_ORACLE_TEST           set here from the test file the run started; children inherit it
 //
@@ -15,8 +17,13 @@
 //   noanswer <test> <pid>                no ready hub.json within 30 s of that start
 //   (a start with neither line by the end of the run is "unaccounted": red as well)
 //   unredirected <test> <how>            a hub start the oracle could not redirect; the file is red
+//   mcp <test> <pid> <program>           v2's MCP server (mcp-server/server.js) started as
+//                                        `<rust hub> mcp` (a Rust hub's run only, below)
 //   notequivalent <test> <what>          the test asked the hub for something this hub cannot do
 //                                        (a --require for a non-Node hub); the file is not green
+//   cli <test> <pid> <program>           a CLI start redirected to <program> (CLI lane only)
+//   unredirected <test> cli-<how>        a CLI start the oracle could not redirect (a shell line,
+//                                        or v2's cli/faustian.js running anyway): not green
 //
 // Covered: spawn, execFile, fork, exec, spawnSync, execFileSync, execSync (any call whose command
 // or arguments name remote/hub.js). exec/execSync and shell:true take a command line, which is
@@ -32,6 +39,7 @@ if (!process.env.FAUSTIAN_ORACLE_TEST && process.argv[1] && /\.test\.js$/.test(p
   process.env.FAUSTIAN_ORACLE_TEST = path.basename(process.argv[1]);
 }
 const HUB = process.env.FAUSTIAN_ORACLE_HUB;
+const CLI = process.env.FAUSTIAN_ORACLE_CLI;
 const LOG = process.env.FAUSTIAN_ORACLE_LOG;
 // Forward slashes: NODE_OPTIONS reads a backslash inside quotes as an escape (Windows).
 const SELF = __filename.split('\\').join('/');
@@ -43,6 +51,8 @@ function stripOurs(opts) {
 const norm = (a) => String(a).split('\\').join('/');
 const isHubScript = (a) => typeof a === 'string' && norm(a).endsWith('remote/hub.js');
 const namesHub = (s) => typeof s === 'string' && /remote[\\/]+hub\.js/.test(s);
+const isCliScript = (a) => typeof a === 'string' && norm(a).endsWith('cli/faustian.js');
+const namesCli = (s) => typeof s === 'string' && /cli[\\/]+faustian(\.js)?\b/.test(s);
 const testOf = (options) => (options && options.env && options.env.FAUSTIAN_ORACLE_TEST) || process.env.FAUSTIAN_ORACLE_TEST || '-';
 
 function log(line) {
@@ -52,12 +62,24 @@ function log(line) {
 
 // The catch-all: v2's hub running under Node in a run that redirects hubs.
 if (HUB && isHubScript(process.argv[1])) { log(`unredirected ${process.env.FAUSTIAN_ORACLE_TEST || '-'} v2-hub-process ${process.pid}`); }
+// The same for the CLI lane: v2's CLI running under Node (a start made some other way, e.g. v2's
+// `cli/faustian` shell script) means that check did not run the Rust CLI.
+if (CLI && isCliScript(process.argv[1])) { log(`unredirected ${process.env.FAUSTIAN_ORACLE_TEST || '-'} cli-v2-process ${process.pid}`); }
+
+// v3's MCP server is the hub's own (`faustiand mcp`, crates/faustiand/src/mcp.rs): in a Rust hub's
+// run a test's start of v2's mcp-server/server.js runs that instead, so the oracle measures v3's
+// tools and not v2's server talking to v3's hub (2mwct1). The Node run keeps v2's server: it is
+// the baseline. v2's server started some other way (a shell script, such as the stable command
+// ~/.faustian/bin/faustian-mcp that mcp-server.test.js writes) is caught here: red, as a hub.
+const MCP = !!HUB && KIND === 'rust';
+const isMcpServer = (a) => typeof a === 'string' && norm(a).endsWith('mcp-server/server.js');
+if (MCP && isMcpServer(process.argv[1])) { log(`unredirected ${process.env.FAUSTIAN_ORACLE_TEST || '-'} v2-mcp-server-process ${process.pid}`); }
 
 /** The env a child gets: the given one (or ours) with the oracle's variables put back. */
 function withOracle(env) {
   const base = env || process.env;
   const out = { ...base };
-  for (const k of ['FAUSTIAN_ORACLE_HUB', 'FAUSTIAN_ORACLE_LOG', 'FAUSTIAN_ORACLE_TEST']) {
+  for (const k of ['FAUSTIAN_ORACLE_HUB', 'FAUSTIAN_ORACLE_CLI', 'FAUSTIAN_ORACLE_LOG', 'FAUSTIAN_ORACLE_TEST']) {
     if (out[k] === undefined && process.env[k] !== undefined) { out[k] = process.env[k]; }
   }
   out.NODE_OPTIONS = `${stripOurs(out.NODE_OPTIONS)} --require "${SELF}"`.trim();
@@ -149,6 +171,25 @@ function hubArgs(list, env) {
   return args;
 }
 
+/**
+ * The env the Rust CLI gets in place of `node cli/faustian.js`: the test's own, without the
+ * oracle's preload (it is no Node process). v2's CLI finds its hub in `~/.faustian`; v3's reads
+ * FAUSTIAN_HOME (else `~/.faustian-preview`), so it is given `~/.faustian` in the test's home,
+ * which must be a scratch folder (notScratch): a start outside is logged `refused` and throws.
+ */
+function cliEnv(test, given) {
+  const env = { ...(given || process.env) };
+  if (!env.FAUSTIAN_HOME) { env.FAUSTIAN_HOME = path.join(homeOf(env), '.faustian'); }
+  const why = notScratch("the CLI's HOME", homeOf(env)) || notScratch("the CLI's FAUSTIAN_HOME", env.FAUSTIAN_HOME);
+  if (why) {
+    log(`refused ${test} ${why}`);
+    throw new Error(`oracle: refused to start the CLI: ${why}`);
+  }
+  const rest = stripOurs(env.NODE_OPTIONS);
+  if (rest) { env.NODE_OPTIONS = rest; } else { delete env.NODE_OPTIONS; }
+  return env;
+}
+
 /** Watches the HOME a redirected hub was given for hub.json state ready, and logs who it names. */
 function watchAnswer(test, pid, env) {
   const file = path.join(homeOf(env), '.faustian', 'run', 'hub.json');
@@ -175,6 +216,27 @@ function watchAnswer(test, pid, env) {
   });
 }
 
+/**
+ * The env of `<rust hub> mcp` in place of v2's server: v2's chat token (FAUSTIAN_CHAT_TOKEN) is
+ * given as a team chat's (FAUSTIAN_TEAM_TOKEN) with the team socket of the test's data root; an
+ * outside client's token (FAUSTIAN_MCP_TOKEN) has the same name in both; the data root is the
+ * test's home's `.faustian`, as the hub's (hubEnv). The preload stays out (a Rust binary).
+ */
+function mcpEnv(given) {
+  const env = { ...(given || process.env) };
+  delete env.NODE_OPTIONS;
+  if (!env.FAUSTIAN_HOME) { env.FAUSTIAN_HOME = path.join(homeOf(env), '.faustian'); }
+  const chat = env.FAUSTIAN_CHAT_TOKEN;
+  delete env.FAUSTIAN_CHAT_TOKEN;
+  if (chat) {
+    env.FAUSTIAN_TEAM_TOKEN = chat;
+    // On Windows the team's address is a pipe named after the hub's: not known here, so left
+    // out, and the server says the hub is not reachable (the Rust run is Linux's for now).
+    if (process.platform !== 'win32') { env.FAUSTIAN_TEAM_ADDRESS = path.join(env.FAUSTIAN_HOME, 'remote', 'team.sock'); }
+  }
+  return env;
+}
+
 const ORIG = {};
 let depth = 0; // inside one of our own calls: Node's internals (execFile → spawn) pass straight through
 function passThrough(orig, self, argv) { depth++; try { return orig.apply(self, argv); } finally { depth--; } }
@@ -195,9 +257,23 @@ for (const name of ['spawn', 'execFile', 'spawnSync', 'execFileSync']) {
     if (depth) { return orig.call(this, command, args, options, ...more); }
     const [list, opts] = split(args, options);
     const test = testOf(opts);
+    if (MCP && list.length > 0 && isMcpServer(list[0]) && !(opts && opts.shell)) {
+      const child = passThrough(orig, this, [HUB, ['mcp'], { ...(opts || {}), env: mcpEnv(opts && opts.env) }, ...more]);
+      log(`mcp ${test} ${(child && child.pid) || '-'} ${HUB}`);
+      return child;
+    }
     const hubStart = list.length > 0 && isHubScript(list[0]);
     const named = namesHub(String(command)) || list.some(namesHub);
     const childEnv = withOracle(opts && opts.env);
+    // The CLI lane: `<node> cli/faustian.js …` runs the Rust CLI with the same arguments.
+    if (CLI && list.length > 0 && isCliScript(list[0])) {
+      if (opts && opts.shell) { log(`unredirected ${test} cli-${name}-shell`); return passThrough(orig, this, rebuild(command, args, opts, more, childEnv)); }
+      const env = cliEnv(test, opts && opts.env);
+      const child = passThrough(orig, this, [CLI, list.slice(1), { ...(opts || {}), env }, ...more]);
+      log(`cli ${test} ${(child && child.pid) || '-'} ${CLI}`);
+      return child;
+    }
+    if (CLI && !hubStart && (namesCli(String(command)) || list.some(namesCli))) { log(`unredirected ${test} cli-${name}-command-line`); }
     if (!hubStart) {
       // A hub named some other way (a shell line, a flag, a wrapper script): not rewritten.
       if (named) { log(HUB ? `unredirected ${test} ${name}-command-line` : `hub ${test} - ${name}-command-line`); }
@@ -241,6 +317,7 @@ for (const name of ['exec', 'execSync']) {
     if (depth) { return orig.call(this, command, options, ...more); }
     const opts = options && typeof options === 'object' ? options : undefined;
     if (namesHub(String(command))) { log(HUB ? `unredirected ${testOf(opts)} ${name}` : `hub ${testOf(opts)} - ${name}`); }
+    if (CLI && namesCli(String(command))) { log(`unredirected ${testOf(opts)} cli-${name}`); }
     const argv = opts ? [command, { ...opts, env: withOracle(opts.env) }, ...more] : [command, { env: withOracle() }, ...(options === undefined ? more : [options, ...more])];
     return passThrough(orig, this, argv);
   };

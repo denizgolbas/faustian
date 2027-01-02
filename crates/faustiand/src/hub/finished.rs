@@ -186,8 +186,9 @@ impl Hub {
             if bound.contains_key(&chat) {
                 continue;
             }
-            bound.insert(chat.clone(), b);
+            bound.insert(chat.clone(), b.clone());
             drop(bound);
+            self.set_work_project(&chat, &b);
             self.finished
                 .lock()
                 .unwrap()

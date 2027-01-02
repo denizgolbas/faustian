@@ -264,6 +264,21 @@ fn the_op_table_is_complete() {
             o.description
         );
     }
+    // The outside MCP clients are the user's terminal's too (plan/19 §3c, g19yb1): listed with
+    // no card, nothing of a token in it; changed on an owner card, an agent refused.
+    let list = op("mcpClients.list").unwrap().description;
+    assert!(
+        list.contains("the user's terminal") && list.contains("nor anything made of the token"),
+        "{list}"
+    );
+    for name in ["mcpClients.add", "mcpClients.update", "mcpClients.remove"] {
+        let d = op(name).unwrap().description;
+        assert!(
+            d.contains("the user's terminal asks the owner on an owner card")
+                && d.contains("agent_tree"),
+            "{name}: {d}"
+        );
+    }
     // Every op granted `ui` alone is the proven window's too (plan/19 §3; 3d: the terminals and
     // the editor's claims among them), and says so; crates/faustiand/tests/proven_window.rs
     // calls each.
@@ -318,6 +333,35 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
         "closed": [{"id": "c2", "role": "cli", "name": "x", "code": "TOO_SLOW", "connectedMs": 31000}]
     });
     same::<HubMetricsData>(&sample, "hub.metrics");
+}
+
+/// `hub.status` (rfmv8x): v2's `windows` (each the app's connection, v3's proven one marked),
+/// `headless` for a hub with no screen, and `phone` as v3's hub says it: null, no phone access
+/// yet. The same answer read into the type; a word for `headless` is refused.
+#[test]
+fn hub_status_says_v2s_windows_headless_and_a_null_phone() {
+    let sample = serde_json::json!({
+        "protocol": PROTOCOL, "headless": false, "version": "3.0.0", "pid": 42, "state": "ready",
+        "windows": [
+            {"id": "c1", "label": "faustian-app", "chats": 2, "proven": true},
+            {"id": "c4", "label": "second-window", "chats": 0, "proven": false}
+        ]
+    });
+    same::<HubStatusData>(&sample, "hub.status");
+    let data: HubStatusData = serde_json::from_value(sample.clone()).unwrap();
+    assert_eq!(data.headless, Some(false));
+    assert_eq!(data.windows.as_ref().map(Vec::len), Some(2));
+    assert_eq!(check_data("hub.status", Some(&sample)), "");
+    let mut v3 = sample.clone();
+    v3["phone"] = Value::Null;
+    v3["headless"] = serde_json::json!(true);
+    v3["windows"] = serde_json::json!([]);
+    assert_eq!(check_data("hub.status", Some(&v3)), "", "{v3}");
+    let read: HubStatusData = serde_json::from_value(v3).unwrap();
+    assert_eq!((read.phone, read.headless), (None, Some(true)));
+    let mut odd = sample;
+    odd["headless"] = serde_json::json!("yes");
+    assert_ne!(check_data("hub.status", Some(&odd)), "");
 }
 
 /// `limits.list` (0zx3k0): a read op of the app, the CLI, and agents and outside clients
@@ -883,6 +927,23 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         &serde_json::json!({"nickname": "Chat 5", "state": "idle", "team": true,
             "startedBy": {"chat": "hub:4", "name": "Helper"}}),
         "a meta started by an agent",
+    );
+    // One an MCP client outside Faustian started has its name and no chat (CLI-1.13).
+    same::<ChatSummary>(
+        &serde_json::json!({"key": "hub:6", "nickname": "Chat 6", "state": "idle",
+            "startedBy": {"name": "Desk (MCP)"}}),
+        "a row started by an outside client",
+    );
+    assert_ne!(
+        check_data(
+            "chats.list",
+            Some(
+                &serde_json::json!([{"key": "hub:6", "nickname": "Chat 6", "state": "idle",
+                "startedBy": {"chat": "hub:4"}}])
+            )
+        ),
+        "",
+        "a startedBy names who started it"
     );
     // The user turns a chat's team on or off, and stops a team.
     assert_eq!(

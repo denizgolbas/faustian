@@ -472,3 +472,448 @@ pub fn tab_round(d: &Driven) -> Result<(), String> {
     assert_eq!(out, "title", "Tab out of the ring's last stop ({last})");
     Ok(())
 }
+
+/// ⌘ on macOS, Ctrl on Windows and Linux: the chord's spelling, a page keydown's modifier and
+/// the key's name in a keymap.json.
+fn command_key() -> (&'static str, &'static str) {
+    if cfg!(target_os = "macos") {
+        ("cmd", "metaKey: true,")
+    } else {
+        ("ctrl", "ctrlKey: true,")
+    }
+}
+
+/// The next `action` line after `after`: it is `id` with `args`, from `chord`; its seq. One
+/// press is one action, so a step's next line is its own.
+pub fn action(d: &Driven, after: u64, id: &str, args: &Value, chord: &str) -> Result<u64, String> {
+    let e = d.call(
+        "wait_for",
+        json!({"cond": {"event": "action", "after": after}, "timeout_ms": WAIT_MS}),
+    )?;
+    let data = &e["event"]["data"];
+    assert_eq!(data["id"], id, "{chord}: {e}");
+    assert_eq!(&data["args"], args, "{chord}: {e}");
+    assert_eq!(data["chord"], chord, "{e}");
+    e["event"]["seq"]
+        .as_u64()
+        .ok_or(format!("{chord}: an action with no seq"))
+}
+
+/// The next `sequel` line after `after` (a sequence waits for its next key, or not); its seq.
+fn sequel(d: &Driven, after: u64, waiting: bool) -> Result<u64, String> {
+    let e = d.call(
+        "wait_for",
+        json!({"cond": {"event": "sequel", "after": after}, "timeout_ms": WAIT_MS}),
+    )?;
+    assert_eq!(e["event"]["data"]["waiting"], waiting, "{e}");
+    e["event"]["seq"]
+        .as_u64()
+        .ok_or("a sequel with no seq".into())
+}
+
+/// v2's keys reach the app as the key table's actions (00fyzh, with the layers of
+/// plan/03 §3.5): ⌘K the palette at once, then ⌘← the pane before (VS Code's ⌘K ⌘←); ⌘⇧P the
+/// palette with ">"; ⌥⌘J the search; ⌘J and ⌘⇧J a new chat. Ctrl for ⌘ on Windows and Linux,
+/// Ctrl+Alt+J for ⌥⌘J. Pressed in the chat page (while ⌘K waits the page sends every key) and
+/// typed as GPUI dispatches a key; Escape in the page ends the wait with nothing run.
+pub fn v2_keys(d: &Driven) -> Result<(), String> {
+    let (m, in_page) = command_key();
+    let search = if cfg!(target_os = "macos") {
+        "alt-cmd-j"
+    } else {
+        "ctrl-alt-j"
+    };
+    let none = Value::Null;
+    d.start_chat()?;
+    let t = d.last_seq()?;
+    assert_eq!(
+        d.chat(&press("k", "KeyK", in_page))?,
+        true,
+        "{m}-k in the chat"
+    );
+    let t = action(d, t, "palette.open", &none, &format!("{m}-k"))?;
+    let t = sequel(d, t, true)?;
+    assert_eq!(
+        d.chat(&press("ArrowLeft", "ArrowLeft", in_page))?,
+        true,
+        "{m}-left after {m}-k in the chat"
+    );
+    let t = sequel(d, t, false)?;
+    let t = action(d, t, "pane.focusPrev", &none, &format!("{m}-k {m}-left"))?;
+    // ⌘K typed, then Escape in the page: the wait ends, nothing runs, ⌘⇧P is itself again.
+    d.key(&format!("{m}-k"))?;
+    let t = action(d, t, "palette.open", &none, &format!("{m}-k"))?;
+    let t = sequel(d, t, true)?;
+    assert_eq!(d.chat(&press("Escape", "Escape", ""))?, true, "escape");
+    let t = sequel(d, t, false)?;
+    let p = if cfg!(target_os = "macos") {
+        "shift-cmd-p"
+    } else {
+        "ctrl-shift-p"
+    };
+    d.key(p)?;
+    let t = action(d, t, "palette.open", &json!({"prefix": ">"}), p)?;
+    d.key(search)?;
+    let t = action(d, t, "chat.search", &none, search)?;
+    d.key(&format!("{m}-j"))?;
+    let t = action(d, t, "chat.new", &none, &format!("{m}-j"))?;
+    let shift_j = if cfg!(target_os = "macos") {
+        "shift-cmd-j"
+    } else {
+        "ctrl-shift-j"
+    };
+    d.key(shift_j)?;
+    action(d, t, "chat.new", &none, shift_j)?;
+    Ok(())
+}
+
+/// The data root's keymap.json (00fyzh): read when the window opens (its binding with a
+/// `when` dropped and said why), read again when it changes, a file that does not read leaves
+/// the defaults and says where (line and column, `Invalid::notice`'s sentence), and the next
+/// good one is in force again. The window's own tick looks at the file, not a page's timer.
+pub fn keymap_json_is_read_and_read_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let (m, _) = command_key();
+    let file = s.home().join("keymap.json");
+    std::fs::create_dir_all(s.home()).unwrap();
+    std::fs::write(
+        &file,
+        format!(
+            r#"[
+  // the search on another key
+  {{ "key": "{m}+e", "command": "chat.search" }},
+  {{ "key": "{m}+u", "command": "agent.new", "when": "editorTextFocus" }}
+]"#
+        ),
+    )
+    .unwrap();
+    driven_on(&s, &drv, None, "quit", |d| {
+        let keymap = |after: u64| -> Result<(Value, u64), String> {
+            let e = d.call(
+                "wait_for",
+                json!({"cond": {"event": "keymap", "after": after}, "timeout_ms": WAIT_MS}),
+            )?;
+            let seq = e["event"]["seq"].as_u64().ok_or("a keymap with no seq")?;
+            Ok((e["event"]["data"].clone(), seq))
+        };
+        let (read, t) = keymap(0)?;
+        assert_eq!(read["file"], file.display().to_string(), "{read}");
+        assert_eq!(
+            (
+                &read["reload"],
+                &read["taken"],
+                &read["invalid"],
+                &read["notice"]
+            ),
+            (&json!(false), &json!(1), &Value::Null, &Value::Null),
+            "{read}"
+        );
+        assert_eq!(
+            read["dropped"],
+            json!([{"key": format!("{m}+u"), "command": "agent.new",
+                "reason": "when: the app has no context keys yet"}])
+        );
+        d.key(&format!("{m}-e"))?;
+        let t = action(d, t, "chat.search", &Value::Null, &format!("{m}-e"))?;
+
+        std::fs::write(&file, "[\n  {\"key\": \"x\" \"command\": \"chat.new\"}\n]").unwrap();
+        let (bad, t) = keymap(t)?;
+        assert_eq!(bad["reload"], true, "{bad}");
+        assert_eq!(
+            bad["invalid"],
+            json!({"line": 2, "column": 15, "message": "expected `,` or `}`"})
+        );
+        // The test's language is Turkish (`driven_in`).
+        assert_eq!(
+            bad["notice"],
+            "keymap.json okunamadı (satır 2, sütun 15): expected `,` or `}`. \
+             Varsayılan tuşlar geçerli."
+        );
+
+        std::fs::write(
+            &file,
+            format!(r#"[{{ "key": "{m}+y", "command": "chat.search" }}]"#),
+        )
+        .unwrap();
+        let (good, t) = keymap(t)?;
+        assert_eq!(
+            (
+                &good["reload"],
+                &good["taken"],
+                &good["invalid"],
+                &good["notice"]
+            ),
+            (&json!(true), &json!(1), &Value::Null, &Value::Null),
+            "{good}"
+        );
+        d.key(&format!("{m}-y"))?;
+        action(d, t, "chat.search", &Value::Null, &format!("{m}-y"))?;
+        Ok(())
+    });
+}
+
+/// Hint mode (00fyzh, UI-1.11; design screen 04, state "ipucu"): the command key (⌘; Ctrl on
+/// Windows and Linux) held alone in a page for 400 ms, timed by the app (a page's timers
+/// sleep in a hidden window), puts each target's key over it in the pages, the shell's search
+/// box's among them; letting it go takes them away. Held for a chord (⌘K) it shows nothing.
+/// The key is the page's own keydown, so no key of the system.
+pub fn hint_mode(d: &Driven) -> Result<(), String> {
+    let (key, code, held) = if cfg!(target_os = "macos") {
+        ("Meta", "MetaLeft", "metaKey: true,")
+    } else {
+        ("Control", "ControlLeft", "ctrlKey: true,")
+    };
+    // The app's next `name` event after `after` whose data has `field` equal to `want`: its
+    // seq. Order, not time: the hold's timer is the app's, and a slow runner only delays it.
+    let next = |name: &str, after: u64, field: &str, want: Value| -> Result<u64, String> {
+        let e = d.call(
+            "wait_for",
+            json!({"cond": {"event": name, "after": after}, "timeout_ms": WAIT_MS}),
+        )?;
+        let seq = e["event"]["seq"].as_u64().ok_or("an event with no seq")?;
+        let got = &e["event"]["data"][field];
+        if *got != want {
+            return Err(format!(
+                "{name} after {after}: {field} {got}, not {want}: {e}"
+            ));
+        }
+        Ok(seq)
+    };
+    let up = |k: &str, c: &str| {
+        format!(
+            "{{ const e = new KeyboardEvent('keyup', {{ key: '{k}', code: '{c}', bubbles: true }}); \
+             (document.activeElement || document.body).dispatchEvent(e); }}"
+        )
+    };
+    let down = |k: &str, c: &str, mods: &str| {
+        format!(
+            "{{ {} }}",
+            press(k, c, mods).replace("return e.defaultPrevented;", "")
+        )
+    };
+    d.start_chat()?;
+    // The shell page draws its search box with its key (⌥⌘J, Ctrl+Alt+J).
+    d.there("shell", "[aria-keyshortcuts]")?;
+    let t = d.last_seq()?;
+    // Held for a chord: the key goes down, then K while it is down. No hints.
+    d.chat(&format!(
+        "{} {} return true;",
+        down(key, code, held),
+        down("k", "KeyK", held)
+    ))?;
+    let (m, _) = command_key();
+    let t = action(d, t, "palette.open", &Value::Null, &format!("{m}-k"))?;
+    d.chat(&format!("{} return true;", up(key, code)))?;
+    // The key, then Alt while it is down (Windows and Linux: AltGr is Ctrl+Alt): a hold
+    // starts and ends at once; no hints.
+    let with_alt = held.replace(',', ", altKey: true,");
+    let before_alt = t;
+    d.chat(&format!(
+        "{} {} {} {} return true;",
+        down(key, code, held),
+        down("Alt", "AltRight", &with_alt),
+        up("Alt", "AltRight"),
+        up(key, code)
+    ))?;
+    let t = next("key_mod", t, "alone", json!(true))?;
+    let t = next("key_mod", t, "alone", json!(false))?;
+    // Held alone: first the page's key.mod, then the app's hints, shown in the shell page as
+    // well as in the chat.
+    d.chat(&format!("{} return true;", down(key, code, held)))?;
+    let held_at = next("key_mod", t, "alone", json!(true))?;
+    // The first hints since the key went down with Alt: this hold's, none before it.
+    let on = next("hints", before_alt, "on", json!(true))?;
+    assert!(
+        on > held_at,
+        "hints on ({on}) before the key went down alone ({held_at})"
+    );
+    d.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "[data-faustian-hint]", "timeout_ms": WAIT_MS}),
+    )?;
+    let badge = d.call(
+        "island.eval",
+        json!({"island": "shell", "js": "return Array.from(document.querySelectorAll('[data-faustian-hint]')).map((b) => b.textContent);"}),
+    )?;
+    let want = if cfg!(target_os = "macos") {
+        "⌥⌘J"
+    } else {
+        "Ctrl+Alt+J"
+    };
+    assert!(
+        badge
+            .as_array()
+            .is_some_and(|all| all.iter().any(|b| b == want)),
+        "the search box's key {want} among the badges: {badge}"
+    );
+    let none_left = |island: &str| {
+        d.call(
+            "island.wait_for",
+            json!({"island": island, "selector": "body",
+                "until": "return document.querySelectorAll('[data-faustian-hint]').length === 0 || null;",
+                "timeout_ms": WAIT_MS}),
+        )
+    };
+    // Let go: they go, everywhere.
+    d.chat(&format!("{} return true;", up(key, code)))?;
+    let off = next("hints", on, "on", json!(false))?;
+    none_left("shell")?;
+    none_left("chat")?;
+    // Held again, then a click in the page (a ⌘-click): they go as well.
+    d.chat(&format!("{} return true;", down(key, code, held)))?;
+    let on = next("hints", off, "on", json!(true))?;
+    d.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "[data-faustian-hint]", "timeout_ms": WAIT_MS}),
+    )?;
+    d.chat(
+        "{ const e = new PointerEvent('pointerdown', { bubbles: true }); \
+         (document.activeElement || document.body).dispatchEvent(e); } return true;",
+    )?;
+    next("hints", on, "on", json!(false))?;
+    none_left("shell")?;
+    d.chat(&format!("{} return true;", up(key, code)))?;
+    Ok(())
+}
+
+/// F6 and ⇧F6 with the window split (⌘\): each pane is a region of its own, left to right as
+/// the layout has them (its reading order, design/KLAVYE.md "Bölgeler ve F6 sırası"). F6 on
+/// the shown chat goes to the pane beside it: its page takes the keyboard and the shell page
+/// shows that chat (`pane_focus`), the panes staying where they are; the keyboard's owner is
+/// the chat island then. A full round each way from the title: the list, the left pane, the
+/// right one, the title again; back: the right pane, the left one, the list, the bar. F6 in a
+/// page is pressed in it (focus.js sends it to the app).
+pub fn f6_through_panes(d: &Driven) -> Result<(), String> {
+    let (m, _) = command_key();
+    d.start_chat()?;
+    // The second chat: shown once its page is ready. Where the keyboard is then depends on
+    // the moment (the composer's, or the title while the page was hidden), so no owner is
+    // waited for here.
+    let t = d.last_seq()?;
+    let ready = d.call(
+        "wait_for",
+        json!({"cond": {"event": "hub_ready"}, "timeout_ms": WAIT_MS}),
+    )?;
+    let account = ready["event"]["data"]["accounts"][0]
+        .as_str()
+        .unwrap_or("claude")
+        .to_string();
+    d.call("chat.start", json!({"account": account}))?;
+    d.event("chat_ready", t)?;
+    d.there("shell", "#root .inbox .list > .it.on")?;
+    let t = d.last_seq()?;
+    d.key(&format!("{m}-\\"))?;
+    let e = d.call(
+        "wait_for",
+        json!({"cond": {"event": "chat_side", "after": t}, "timeout_ms": WAIT_MS}),
+    )?;
+    let panes: Vec<String> = e["event"]["data"]["panes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str().map(str::to_string))
+        .collect();
+    let [left, right] = panes.as_slice() else {
+        return Err(format!("two panes after ⌘\\: {e}"));
+    };
+    if e["event"]["data"]["chat"] != right.as_str() {
+        return Err(format!(
+            "the chat shown before goes right of the shown one: {e}"
+        ));
+    }
+    // The pane beside is a stop once its page is ready.
+    let ready = d.call(
+        "wait_for",
+        json!({"cond": {"event": "chat_ready", "after": t}, "timeout_ms": WAIT_MS}),
+    )?;
+    if ready["event"]["data"]["side"] != true || ready["event"]["data"]["chat"] != right.as_str() {
+        return Err(format!("the pane beside's page ready: {ready}"));
+    }
+    let t = ready["event"]["seq"]
+        .as_u64()
+        .ok_or("chat_ready with no seq")?;
+    // The keyboard to the title (the composer of the chat shown last may have taken it).
+    let events = d.call("events", json!({}))?;
+    let owner = events
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|e| e["name"] == "focus")
+        .map(|e| e["data"]["owner"].clone());
+    let t = if owner.as_ref().is_some_and(|o| o == "title") {
+        t
+    } else {
+        d.call("click", json!({"test_id": "app.label.title"}))?;
+        d.owner(t, "title")?
+    };
+    // F6 where the keyboard is: at a stop of the top bar as GPUI types it, in a page there.
+    let f6 = |owner: &str, back: bool| -> Result<(), String> {
+        let mods = if back { "shiftKey: true," } else { "" };
+        match owner {
+            "chat" => d.chat(&press("F6", "F6", mods)).map(|_| ()),
+            o if o.starts_with("shell") => d.shell(&press("F6", "F6", mods)).map(|_| ()),
+            _ => d.key(if back { "shift-f6" } else { "f6" }).map(|_| ()),
+        }
+    };
+    // The next owner; a pane beside is the chat island once the shell page shows its chat.
+    let step = |from: &str, t: u64, back: bool, want: &str| -> Result<(String, u64), String> {
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root", "timeout_ms": WAIT_MS}),
+        )?;
+        f6(from, back)?;
+        let before = t;
+        let (owner, t) = next_owner(d, t)?;
+        if owner != want && !(want == "bar" && !on_a_page(&owner) && !owner.starts_with("pane:")) {
+            return Err(format!(
+                "{} from {from}: {owner}, not {want}",
+                if back { "⇧F6" } else { "F6" }
+            ));
+        }
+        let Some(chat) = owner.strip_prefix("pane:") else {
+            return Ok((owner, t));
+        };
+        let p = d.call(
+            "wait_for",
+            json!({"cond": {"event": "pane_focus", "after": before}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(p["event"]["data"]["chat"], chat, "{p}");
+        let t = d.owner(t, "chat")?;
+        Ok(("chat".into(), t))
+    };
+    let shown = |chat: &str| -> Result<(), String> {
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane.fa-focus .pane-head h2",
+                "timeout_ms": WAIT_MS}),
+        )?;
+        let e = d.call("events", json!({}))?;
+        let last = e
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .find(|e| e["name"] == "pane_focus")
+            .cloned();
+        match last {
+            Some(p) if p["data"]["chat"] == chat => Ok(()),
+            other => Err(format!("{chat} shown: the last pane_focus is {other:?}")),
+        }
+    };
+    // Forward from the title: the list, the left pane (shown), the right one, the bar.
+    let (o, t) = step("title", t, false, "shell:inbox")?;
+    let (o, t) = step(&o, t, false, "chat")?;
+    let (o, t) = step(&o, t, false, &format!("pane:{right}"))?;
+    shown(right)?;
+    let (o, t) = step(&o, t, false, "bar")?;
+    // Back from the bar: the right pane (shown now), the left one, the list, the bar.
+    let (o, t) = step(&o, t, true, "chat")?;
+    let (o, t) = step(&o, t, true, &format!("pane:{left}"))?;
+    shown(left)?;
+    let (o, t) = step(&o, t, true, "shell:inbox")?;
+    step(&o, t, true, "bar")?;
+    Ok(())
+}

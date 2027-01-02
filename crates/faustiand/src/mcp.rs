@@ -29,11 +29,10 @@ const AGENT_INSTRUCTIONS: &str = "Reach the other agents open in Faustian: list 
 const OUTSIDE_INSTRUCTIONS: &str =
     "See and steer the agent chats running in Faustian on this computer.";
 
-const NOT_RUNNING: &str = "Faustian's hub is not reachable (it stopped or started again); the team tools work again in the chat's next session.";
-
-/// An outside client's words when the hub is not there, and when its token opens nothing (v2's
-/// mcp-server/server.js).
-pub const OUTSIDE_NOT_RUNNING: &str = "Faustian is not running. Open Faustian and try again.";
+/// Everyone's words when the hub is not there, an agent's and an outside client's alike (v2's
+/// mcp-server/server.js): agents decide what to do from them, as they did with v2. A hub started
+/// again does not take the old chat token; the call after it says so (`team_off`).
+pub const NOT_RUNNING: &str = "Faustian is not running. Open Faustian and try again.";
 /// Everyone's words when the hub took the connection and said nothing in [`HELLO_WAIT`]: it is
 /// running, but not answering (v2's server).
 pub const NOT_ANSWERING: &str =
@@ -179,7 +178,120 @@ pub fn tools() -> Value {
                 ("choice", "A choice's word, of a limit of choices."),
             ],
         ),
+        not_yet("machines.list"),
+        not_yet("jobs.list"),
+        not_yet("jobs.run"),
+        not_yet("jobs.history"),
+        not_yet("runs.get"),
+        not_yet("runs.cancel"),
+        not_yet("browser.open"),
+        not_yet("browser.list"),
+        not_yet("browser.navigate"),
+        not_yet("browser.read"),
+        not_yet("browser.screenshot"),
+        not_yet("browser.click"),
+        not_yet("browser.type"),
+        not_yet("browser.close"),
     ])
+}
+
+/// v2's tools whose hub ops v3 does not have yet, each with its team op and the work item that
+/// brings the op: listed as v2 listed them (its name and arguments, as the op table has them),
+/// so an agent or a client written for v2 finds them, and a call is refused `not_yet` naming
+/// the item ([`not_yet_notice`]), never "Unknown tool". v2's server listed its tools from its
+/// op table whatever the hub had; an unknown tool was one v2 never had. The hub still checks
+/// such a call's grant and arguments first, as it will once the op is there.
+pub const NOT_YET: &[(&str, &str, &str, &str)] = &[
+    (
+        "list_machines",
+        "team.machines",
+        "53q4cd",
+        "other computers",
+    ),
+    ("list_jobs", "team.jobs", "ffpya0", "jobs"),
+    ("run_job", "team.runJob", "ffpya0", "jobs"),
+    ("job_history", "team.jobHistory", "ffpya0", "jobs"),
+    ("get_run", "team.run", "ffpya0", "jobs"),
+    ("cancel_run", "team.cancelRun", "ffpya0", "jobs"),
+    ("create_job", "team.createJob", "ffpya0", "jobs"),
+    ("update_job", "team.updateJob", "ffpya0", "jobs"),
+    (
+        "open_browser_page",
+        "team.browserOpen",
+        "n7aczp",
+        "the agent browser's pages",
+    ),
+    (
+        "list_browser_pages",
+        "team.browserList",
+        "n7aczp",
+        "the agent browser's pages",
+    ),
+    (
+        "navigate_page",
+        "team.browserNavigate",
+        "n7aczp",
+        "the agent browser's pages",
+    ),
+    (
+        "read_page",
+        "team.browserRead",
+        "n7aczp",
+        "the agent browser's pages",
+    ),
+    (
+        "screenshot_page",
+        "team.browserScreenshot",
+        "n7aczp",
+        "the agent browser's pages",
+    ),
+    (
+        "click_element",
+        "team.browserClick",
+        "n7aczp",
+        "the agent browser's pages",
+    ),
+    (
+        "type_in_page",
+        "team.browserType",
+        "n7aczp",
+        "the agent browser's pages",
+    ),
+    (
+        "close_browser_page",
+        "team.browserClose",
+        "n7aczp",
+        "the agent browser's pages",
+    ),
+];
+
+/// The tool of op `name`, one of [`NOT_YET`]'s: the table's, its words saying it is not here yet.
+fn not_yet(name: &str) -> Value {
+    let mut tool = from_ops(name);
+    let (_, _, item, _) = NOT_YET
+        .iter()
+        .find(|t| tool["name"] == t.0)
+        .expect("a tool of NOT_YET");
+    let words = format!(
+        "{} Not in this Faustian yet (work item {item}): a call is refused with not_yet.",
+        tool["description"].as_str().unwrap_or_default()
+    );
+    tool["description"] = json!(words);
+    tool
+}
+
+/// The hub's refusal of team op `op` when it is one of [`NOT_YET`]'s: what the caller is told,
+/// so it does not try again and says so to the user.
+pub fn not_yet_notice(op: &str) -> Option<(&'static str, &'static str, String)> {
+    let (tool, _, item, what) = NOT_YET.iter().find(|t| t.1 == op)?;
+    Some((
+        tool,
+        item,
+        format!(
+            "{tool} is not in this Faustian yet: {what} come with work item {item}. Nothing was \
+             done; trying again will not help until then. Tell the user if the task needs it."
+        ),
+    ))
 }
 
 /// The tools only an outside client lists, as its grants allow: answer_permission (v2's, with the
@@ -194,6 +306,8 @@ fn client_only_tools() -> Value {
         from_ops("mcpServers.set"),
         from_ops("mcpServers.remove"),
         from_ops("chat.mcpSet"),
+        not_yet("jobs.create"),
+        not_yet("jobs.update"),
     ])
 }
 
@@ -235,6 +349,11 @@ fn from_ops(name: &str) -> Value {
             if p["type"] == "string" && p.get("maxLength").is_none() {
                 p["maxLength"] = json!(10_000);
             }
+            // The table's own marks (`x-maxJson`: the most of an object's JSON) are the hub's
+            // to check, not a tool's schema (v2's server gave none).
+            if let Some(o) = p.as_object_mut() {
+                o.retain(|k, _| !k.starts_with("x-"));
+            }
         }
     }
     if let Some(required) = schema["required"].as_array_mut() {
@@ -275,6 +394,22 @@ const TABLE_OPS: &[&str] = &[
     "mcpServers.set",
     "mcpServers.remove",
     "chat.mcpSet",
+    "machines.list",
+    "jobs.list",
+    "jobs.run",
+    "jobs.history",
+    "runs.get",
+    "runs.cancel",
+    "jobs.create",
+    "jobs.update",
+    "browser.open",
+    "browser.list",
+    "browser.navigate",
+    "browser.read",
+    "browser.screenshot",
+    "browser.click",
+    "browser.type",
+    "browser.close",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -517,7 +652,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "set_mcp_server" => Some("team.mcpSet"),
         "remove_mcp_server" => Some("team.mcpRemove"),
         "set_chat_mcp_server" => Some("team.chatMcpSet"),
-        _ => None,
+        _ => NOT_YET.iter().find(|t| t.0 == tool).map(|t| t.1),
     }
 }
 
@@ -529,29 +664,119 @@ pub(crate) struct Conn {
 
 async fn serve(token: String, address: String, outside: bool) {
     let mut stdin = BufReader::new(tokio::io::stdin());
-    let mut stdout = tokio::io::stdout();
-    let mut hub: Option<Conn> = None;
-    let mut protocol = VERSIONS[0];
-    while let Ok(Some(line)) = team::read_line(&mut stdin, LINE_MAX).await {
+    // One writer: each answer is one whole line, whichever call ends first.
+    let (out, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let mut writer = tokio::spawn(async move {
+        let mut stdout = tokio::io::stdout();
+        while let Some(line) = lines.recv().await {
+            if stdout.write_all(line.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
+                return;
+            }
+        }
+    });
+    let session = std::sync::Arc::new(Session {
+        idle: std::sync::Mutex::new(Vec::new()),
+        protocol: std::sync::Mutex::new(VERSIONS[0]),
+        token,
+        address,
+        outside,
+    });
+    let mut calls = tokio::task::JoinSet::new();
+    loop {
+        let line = tokio::select! {
+            read = team::read_line(&mut stdin, LINE_MAX) => match read {
+                Ok(Some(line)) => line,
+                _ => break,
+            },
+            // Its reader is gone: nothing more can be answered.
+            _ = &mut writer => return,
+        };
+        while calls.try_join_next().is_some() {}
         if line.trim().is_empty() {
             continue;
         }
         // A line that is not one JSON-RPC message is answered as v2's server answers it.
-        let answered = match serde_json::from_str::<Value>(&line) {
-            Err(_) => Some(rpc_error(Value::Null, -32700, "Parse error")),
-            Ok(m) if !m.is_object() => Some(rpc_error(Value::Null, -32600, "Invalid request")),
-            Ok(m) => answer(&m, &mut hub, &mut protocol, &token, &address, outside)
-                .await
-                .map(|(a, _)| a),
+        let m = match serde_json::from_str::<Value>(&line) {
+            Err(_) => {
+                say(&out, &rpc_error(Value::Null, -32700, "Parse error"));
+                continue;
+            }
+            Ok(m) if !m.is_object() => {
+                say(&out, &rpc_error(Value::Null, -32600, "Invalid request"));
+                continue;
+            }
+            Ok(m) => m,
         };
-        let Some(answer) = answered else {
+        // `initialize` needs no hub, and what it agrees on is for the messages after it: answered
+        // here, before the next line is read.
+        if m["method"] == "initialize" {
+            if let Some(answer) = session.answer(&m).await {
+                say(&out, &answer);
+            }
             continue;
-        };
-        let mut out = answer.to_string();
-        out.push('\n');
-        if stdout.write_all(out.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
-            break;
         }
+        // Each other message on its own (v2's server handled each as it came): a call that
+        // waits, for the user's card or an agent's reply, holds no other one up.
+        let (session, out) = (session.clone(), out.clone());
+        calls.spawn(async move {
+            if let Some(answer) = session.answer(&m).await {
+                say(&out, &answer);
+            }
+        });
+    }
+    // The client said all it had to say: what it asked is still answered, then the server ends
+    // (v2's ended at once, and an answer on its way was lost).
+    while calls.join_next().await.is_some() {}
+    drop(out);
+    let _ = writer.await;
+}
+
+/// `answer` as one line to the writer.
+fn say(out: &tokio::sync::mpsc::UnboundedSender<String>, answer: &Value) {
+    let mut line = answer.to_string();
+    line.push('\n');
+    let _ = out.send(line);
+}
+
+/// How many connections to the hub a stdio server keeps open between calls: one is all a client
+/// that asks one thing at a time needs; those opened for calls at the same time beyond it close
+/// once their call is answered.
+const IDLE_KEPT: usize = 1;
+
+/// A stdio server's session: its connections to the hub that no call is using, and the version
+/// its `initialize` agreed on.
+struct Session {
+    idle: std::sync::Mutex<Vec<Conn>>,
+    protocol: std::sync::Mutex<&'static str>,
+    token: String,
+    address: String,
+    outside: bool,
+}
+
+impl Session {
+    /// [`answer`] on a connection of its own: one no call is using, else a new one.
+    async fn answer(&self, m: &Value) -> Option<Value> {
+        let mut hub = self.idle.lock().unwrap().pop();
+        let mut protocol = *self.protocol.lock().unwrap();
+        let answered = answer(
+            m,
+            &mut hub,
+            &mut protocol,
+            &self.token,
+            &self.address,
+            self.outside,
+        )
+        .await;
+        if m["method"] == "initialize" {
+            *self.protocol.lock().unwrap() = protocol;
+        }
+        if let Some(conn) = hub {
+            let mut idle = self.idle.lock().unwrap();
+            if idle.len() < IDLE_KEPT {
+                idle.push(conn);
+            }
+        }
+        answered.map(|(a, _)| a)
     }
 }
 
@@ -634,11 +859,6 @@ async fn call(
         Value::Null => json!({}),
         a => a.clone(),
     };
-    let not_running = if outside {
-        OUTSIDE_NOT_RUNNING
-    } else {
-        NOT_RUNNING
-    };
     // What the caller reads of a refusal: an outside client whose token opens nothing is told
     // how to connect, as v2 told it.
     let refused = |e: &Value| {
@@ -655,7 +875,7 @@ async fn call(
         match connect(token, address).await {
             Ok(c) => *hub = Some(c),
             Err(Dial::Refused(e)) => return (failed(&refused(&e)), is_off(&e)),
-            Err(Dial::Down) => return (failed(not_running), false),
+            Err(Dial::Down) => return (failed(NOT_RUNNING), false),
             Err(Dial::Silent) => return (failed(NOT_ANSWERING), false),
         }
     }
@@ -681,9 +901,9 @@ async fn call(
                 Err(Dial::Refused(e)) => (failed(&refused(&e)), is_off(&e)),
                 Ok(c) => {
                     *hub = Some(c);
-                    (failed(not_running), false)
+                    (failed(NOT_RUNNING), false)
                 }
-                Err(Dial::Down) => (failed(not_running), false),
+                Err(Dial::Down) => (failed(NOT_RUNNING), false),
                 Err(Dial::Silent) => (failed(NOT_ANSWERING), false),
             }
         }
@@ -878,8 +1098,8 @@ mod tests {
     /// (`tests/fixtures/v2_mcp_tools.json`): each argument's type and limits, and what is
     /// required; an outside client written for v2 calls them unchanged. The words may be the
     /// team's. Apart: `machine` (another computer's chats), which waits for the machines item
-    /// (2fv6gv); `start_agent`'s nickname, one more the team takes. The tools v2 had and v3
-    /// does not yet are the ones whose ops wait for their items.
+    /// (2fv6gv); `start_agent`'s nickname, one more the team takes. Every tool v2 had is
+    /// listed, the ones whose ops wait for their items ([`NOT_YET`]) too.
     #[test]
     fn the_tools_v2_had_take_v2s_arguments() {
         let v2: Value =
@@ -935,38 +1155,22 @@ mod tests {
             assert_eq!(mine["type"], "object", "{name}");
             assert_eq!(mine["additionalProperties"], false, "{name}");
         }
-        assert_eq!(same, 12, "every tool v2 had that v3 has");
-        // What v2 had and v3 does not yet, each waiting for its item's ops.
-        let waiting = [
-            ("list_jobs", "ffpya0"),
-            ("get_run", "ffpya0"),
-            ("job_history", "ffpya0"),
-            ("cancel_run", "ffpya0"),
-            ("create_job", "ffpya0"),
-            ("update_job", "ffpya0"),
-            ("run_job", "ffpya0"),
-            ("list_machines", "2fv6gv"),
-            ("open_browser_page", "n7aczp"),
-            ("list_browser_pages", "n7aczp"),
-            ("navigate_page", "n7aczp"),
-            ("read_page", "n7aczp"),
-            ("screenshot_page", "n7aczp"),
-            ("click_element", "n7aczp"),
-            ("type_in_page", "n7aczp"),
-            ("close_browser_page", "n7aczp"),
-        ];
-        let mut missing: Vec<&str> = v2
-            .keys()
-            .map(String::as_str)
-            .filter(|n| !ours.iter().any(|t| t["name"] == *n))
-            .collect();
-        missing.sort_unstable();
-        let mut known: Vec<&str> = waiting.iter().map(|(n, _)| *n).collect();
-        known.sort_unstable();
-        assert_eq!(
-            missing, known,
-            "a tool came: compare it with v2's, and take it off here"
-        );
+        // Every tool v2 had is listed (NOT_YET's among them, until their items bring their ops).
+        assert_eq!(same, v2.len(), "every tool v2 had");
+        for (tool, op, item, _) in NOT_YET {
+            assert!(v2.contains_key(*tool), "{tool} is not v2's");
+            assert_eq!(op_of(tool), Some(*op), "{tool}");
+            let listed = ours.iter().find(|t| t["name"] == *tool).unwrap();
+            assert!(
+                listed["description"].as_str().unwrap().ends_with(&format!(
+                    "(work item {item}): a call is refused with not_yet."
+                )),
+                "{listed}"
+            );
+            let (named, said, words) = not_yet_notice(op).unwrap();
+            assert_eq!((named, said), (*tool, *item));
+            assert!(words.starts_with(&format!("{tool} is not in this Faustian yet")));
+        }
     }
 
     /// HUB-32: what a chat's token may do is v2's table, tool by tool. v2 (extension/remote/
@@ -1285,7 +1489,21 @@ mod tests {
                 "create_items",
                 "update_items",
                 "get_limits",
-                "set_limit"
+                "set_limit",
+                "list_machines",
+                "list_jobs",
+                "run_job",
+                "job_history",
+                "get_run",
+                "cancel_run",
+                "open_browser_page",
+                "list_browser_pages",
+                "navigate_page",
+                "read_page",
+                "screenshot_page",
+                "click_element",
+                "type_in_page",
+                "close_browser_page"
             ]
         );
         // A page is v2's, and the hub reads it within the same bounds.

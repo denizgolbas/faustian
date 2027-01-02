@@ -684,3 +684,59 @@ async fn the_mcp_refresh_waits_for_the_running_turn_and_goes_with_its_label() {
     .await;
     stop(c, &root).await;
 }
+
+/// A message that waits for the running turn to end does not cut what the agent is writing
+/// (5w8m3j): its user item comes when it goes, as v2's `send` queues it without touching the
+/// transcript. The turn's words are one agent item, so an item's `ITEM:` line at their end is
+/// read whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_message_does_not_cut_the_agents_words() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let plain = dir.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": plain.to_string_lossy(), "prompt": "slow 100 lines"}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    page_until(&c, &chat, |p| {
+        texts(p).iter().any(|t| t.contains("slow line 2\n"))
+    })
+    .await;
+    let sent = c
+        .call_raw("chat.send", json!({"chat": chat, "text": "waits"}))
+        .await
+        .unwrap();
+    assert_eq!(sent["queued"], true, "sent while the turn runs: {sent}");
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p).iter().any(|t| t.starts_with("echo: waits"))
+    })
+    .await;
+    assert_eq!(users(&page), ["slow 100 lines", "waits"]);
+    let kinds: Vec<&str> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["kind"].as_str())
+        .filter(|k| matches!(*k, "user" | "agent"))
+        .collect();
+    assert_eq!(
+        kinds,
+        ["user", "agent", "user", "agent"],
+        "one agent item for the first turn: {:?}",
+        texts(&page)
+    );
+    let first = &texts(&page)[0];
+    assert!(
+        first.starts_with("slow line 1\n") && first.ends_with("slow line 100\n"),
+        "{first}"
+    );
+    stop(c, &root).await;
+}

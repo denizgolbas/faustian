@@ -33,7 +33,8 @@
 //!   (the user's count 0); past [`limits::hops`] it is refused (`team_hops`) and the chat says
 //!   the chain stopped. A turn's answer goes back to who sent its message, but an answer to an
 //!   answer does not go by itself. Each chat sends at most [`limits::RATE`] in
-//!   [`limits::RATE_SECONDS`] s and has at most [`limits::PENDING`] waiting for an answer.
+//!   [`limits::RATE_SECONDS`] s and has at most `agents.waitingReplies` (plan/18, 4 by default)
+//!   waiting for an answer.
 //!
 //! The team socket's lines (JSON, one per line, at most [`LINE_MAX`] bytes): first `{"token"}`,
 //! answered `{"ok": true}` or `{"error"}` (then closed); then `{"id", "op", "args"}`, answered
@@ -75,8 +76,6 @@ pub mod limits {
     /// The most messages a chat sends in [`RATE_SECONDS`].
     pub const RATE: usize = 10;
     pub const RATE_SECONDS: u64 = 60;
-    /// The most messages of a chat waiting for their answer.
-    pub const PENDING: usize = 5;
     /// How long `send_message` with `wait` waits when not told (s), and at most.
     pub const WAIT_DEFAULT: u64 = 45;
     pub const WAIT_MAX: u64 = 600;

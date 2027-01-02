@@ -35,6 +35,9 @@ use crate::{
 
 pub const REGION_NEXT: &str = "region.next";
 pub const REGION_PREV: &str = "region.prev";
+/// In the pages' reserved chords while a sequence waits for its next key: the page sends
+/// every key (focus.js), whatever it is, so that any key ends the wait as in VS Code.
+pub const ANY_KEY: &str = "*";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
@@ -198,6 +201,10 @@ pub enum Effect {
         chord: String,
         source: Source,
     },
+    /// A chord that starts a sequence was pressed (⌘K of ⌘K ⌘←), `waiting`, or the next key
+    /// ended the wait. Either way the pages' reserved chords changed ([`Handover::reserved`]:
+    /// [`ANY_KEY`] while waiting): post them `key.reserved` again.
+    Sequel { waiting: bool },
 }
 
 /// What the handover refused or ignored.
@@ -233,6 +240,10 @@ pub struct Handover {
     silent: Changed,
     /// Per region, the position (in Tab order) it had last.
     last_in_region: Vec<Option<usize>>,
+    /// The first chord of a sequence, while the next key decides (plan/03 §3.5's ⌘K rule: the
+    /// palette opens at once, a second key that completes a chord runs it). No timeout, as in
+    /// VS Code: the next key ends the wait, whatever it is.
+    pending: Option<String>,
     pub counts: Counts,
 }
 
@@ -252,6 +263,7 @@ impl Handover {
             owner: Owner::Native(first.clone()),
             pages: HashMap::new(),
             silent: Changed::default(),
+            pending: None,
             counts: Counts::default(),
         };
         this.remember(&Stop::Native(first));
@@ -274,6 +286,18 @@ impl Handover {
         &self.table
     }
 
+    /// Puts another key table in force (the user's keymap.json changed). A sequence waiting
+    /// on the old one ends. The host posts the pages the new reserved chords.
+    pub fn set_table(&mut self, table: KeyTable) {
+        self.table = table;
+        self.pending = None;
+    }
+
+    /// The first chord of the sequence the handover waits on, if any.
+    pub fn pending(&self) -> Option<&str> {
+        self.pending.as_deref()
+    }
+
     pub fn ring(&self) -> &Ring {
         &self.ring
     }
@@ -293,6 +317,9 @@ impl Handover {
         if mutate::on(Mutation::ReserveExtra) {
             chords.push(crate::test_run::unbound_chord(self.platform));
         }
+        if self.pending.is_some() {
+            chords.push(ANY_KEY.into());
+        }
         chords
     }
 
@@ -303,11 +330,21 @@ impl Handover {
     /// handover's.
     pub fn native_key(&mut self, chord: &Chord) -> Vec<Effect> {
         let text = chord.to_string();
+        if self.pending.is_some() {
+            let source = if self.owner.on_island().is_some() {
+                Source::Hook
+            } else {
+                Source::Native
+            };
+            return self.sequel(text, source);
+        }
         if self.owner.on_island().is_some() {
             return match self.table.binding(self.platform, &text).cloned() {
                 Some(binding) if binding.island => {
                     self.counts.chords_hooked += 1;
-                    self.run(&binding, text, Source::Hook)
+                    let mut out = self.run(&binding, text.clone(), Source::Hook);
+                    out.extend(self.wait(text));
+                    out
                 }
                 _ => {
                     self.counts.native_keys_while_island += 1;
@@ -318,10 +355,14 @@ impl Handover {
         match text.as_str() {
             "tab" => self.step(1),
             "shift-tab" => self.step(-1),
-            _ => match self.table.binding(self.platform, &text).cloned() {
-                Some(binding) => self.run(&binding, text, Source::Native),
-                None => vec![],
-            },
+            _ => {
+                let mut out = match self.table.binding(self.platform, &text).cloned() {
+                    Some(binding) => self.run(&binding, text.clone(), Source::Native),
+                    None => vec![],
+                };
+                out.extend(self.wait(text));
+                out
+            }
         }
     }
 
@@ -407,10 +448,16 @@ impl Handover {
                     self.counts.chords_unfocused += 1;
                     return vec![];
                 }
+                if self.pending.is_some() {
+                    self.counts.chords += 1;
+                    return self.sequel(chord, Source::Island);
+                }
                 match self.table.binding(self.platform, &chord).cloned() {
                     Some(binding) if binding.island => {
                         self.counts.chords += 1;
-                        self.run(&binding, chord, Source::Island)
+                        let mut out = self.run(&binding, chord.clone(), Source::Island);
+                        out.extend(self.wait(chord));
+                        out
                     }
                     _ => {
                         self.counts.chords_unreserved += 1;
@@ -486,6 +533,36 @@ impl Handover {
         } else {
             vec![]
         }
+    }
+
+    /// After `chord` ran (or not): if it starts a sequence, wait for the next key.
+    fn wait(&mut self, chord: String) -> Vec<Effect> {
+        if !self.table.starts_sequence(self.platform, &chord) {
+            return vec![];
+        }
+        self.pending = Some(chord);
+        vec![Effect::Sequel { waiting: true }]
+    }
+
+    /// The key after the first chord of a sequence: the sequence's binding runs if it has
+    /// one. Else the wait ends and a chord bound alone does what it does then (reserved, from
+    /// a page); another key (Escape, Tab, a letter) only ends the wait. VS Code drops that
+    /// chord too; here a page may have given keys to its own program before it was told of
+    /// the wait, so the wait may still be on when the person has gone on: ⌃` must still close
+    /// the drawer.
+    fn sequel(&mut self, chord: String, source: Source) -> Vec<Effect> {
+        let first = self.pending.take().expect("a sequence is waiting");
+        let keys = format!("{first} {chord}");
+        let mut out = vec![Effect::Sequel { waiting: false }];
+        if let Some(binding) = self.table.binding(self.platform, &keys).cloned() {
+            out.extend(self.run(&binding, keys, source));
+        } else if let Some(binding) = self.table.binding(self.platform, &chord).cloned()
+            && (binding.island || source == Source::Native)
+        {
+            out.extend(self.run(&binding, chord.clone(), source));
+            out.extend(self.wait(chord));
+        }
+        out
     }
 
     fn run(&mut self, binding: &Binding, chord: String, source: Source) -> Vec<Effect> {
@@ -783,6 +860,113 @@ mod tests {
             &key(&mut h, "ctrl-3")[..],
             [Effect::Run { action, args: Some(args), .. }] if action == "agent.goto" && args["index"] == 3
         ));
+    }
+
+    /// ⌘K of ⌘K ⌘← runs at once (the palette opens); the next key, from the native content
+    /// or the island, runs the sequence if it completes one and else only ends the wait. While
+    /// it waits the pages send every key.
+    #[test]
+    fn a_sequence_runs_its_first_chord_and_waits_for_the_next_key() {
+        let b = |action: &str, island| Binding {
+            action: action.into(),
+            args: None,
+            island,
+        };
+        let mut t = KeyTable::empty("layers", "test");
+        t.set(Platform::Linux, "ctrl-k", b("palette.open", true))
+            .unwrap();
+        t.set(Platform::Linux, "ctrl-k left", b("pane.focusPrev", false))
+            .unwrap();
+        t.set(Platform::Linux, "ctrl-j", b("chat.new", true))
+            .unwrap();
+        let mut h = Handover::new(ring(), t, Platform::Linux);
+        let run = |action: &str, chord: &str, source| Effect::Run {
+            action: action.into(),
+            args: None,
+            chord: chord.into(),
+            source,
+        };
+        assert_eq!(h.reserved(), ["ctrl-j", "ctrl-k"]);
+        // From the native content.
+        assert_eq!(
+            key(&mut h, "ctrl-k"),
+            vec![
+                run("palette.open", "ctrl-k", Source::Native),
+                Effect::Sequel { waiting: true }
+            ]
+        );
+        assert_eq!(h.pending(), Some("ctrl-k"));
+        assert_eq!(h.reserved(), ["ctrl-j", "ctrl-k", ANY_KEY]);
+        assert_eq!(
+            key(&mut h, "left"),
+            vec![
+                Effect::Sequel { waiting: false },
+                run("pane.focusPrev", "ctrl-k left", Source::Native)
+            ]
+        );
+        assert_eq!((h.pending(), h.reserved().len()), (None, 2));
+        // A key bound to nothing only ends the wait: Tab does not move. One bound alone runs
+        // as itself; ⌘K again opens the palette again and waits again.
+        let owner = h.owner().clone();
+        key(&mut h, "ctrl-k");
+        assert_eq!(key(&mut h, "tab"), vec![Effect::Sequel { waiting: false }]);
+        assert_eq!(*h.owner(), owner);
+        key(&mut h, "ctrl-k");
+        assert_eq!(
+            key(&mut h, "ctrl-j"),
+            vec![
+                Effect::Sequel { waiting: false },
+                run("chat.new", "ctrl-j", Source::Native)
+            ]
+        );
+        key(&mut h, "ctrl-k");
+        assert_eq!(
+            key(&mut h, "ctrl-k"),
+            vec![
+                Effect::Sequel { waiting: false },
+                run("palette.open", "ctrl-k", Source::Native),
+                Effect::Sequel { waiting: true }
+            ]
+        );
+        key(&mut h, "escape");
+        // From the island: the page sends the next key, whatever it is.
+        key(&mut h, "tab");
+        key(&mut h, "tab");
+        assert_eq!(*h.owner(), island());
+        let chord = |h: &mut Handover, chord: &str| page(h, msg::CHORD, json!({ "chord": chord }));
+        assert_eq!(
+            chord(&mut h, "ctrl-k"),
+            vec![
+                run("palette.open", "ctrl-k", Source::Island),
+                Effect::Sequel { waiting: true }
+            ]
+        );
+        assert_eq!(
+            chord(&mut h, "left"),
+            vec![
+                Effect::Sequel { waiting: false },
+                run("pane.focusPrev", "ctrl-k left", Source::Island)
+            ]
+        );
+        assert_eq!(chord(&mut h, "left"), vec![]);
+        chord(&mut h, "ctrl-k");
+        assert_eq!(
+            chord(&mut h, "escape"),
+            vec![Effect::Sequel { waiting: false }]
+        );
+        // A key the island's web view left to the app (the hook) completes it too.
+        chord(&mut h, "ctrl-k");
+        assert_eq!(
+            key(&mut h, "left"),
+            vec![
+                Effect::Sequel { waiting: false },
+                run("pane.focusPrev", "ctrl-k left", Source::Hook)
+            ]
+        );
+        // A new table ends the wait.
+        chord(&mut h, "ctrl-k");
+        h.set_table(KeyTable::empty("none", "test"));
+        assert_eq!((h.pending(), h.reserved()), (None, vec![]));
     }
 
     /// The table decides, not the code: Ctrl+J and Shift+F6 from the island under each table.

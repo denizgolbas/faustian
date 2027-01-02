@@ -850,12 +850,16 @@ impl AppWindow {
                 .unwrap_or(true)
         });
         // Back in the window (after signing in in a terminal, say): the accounts are read again.
-        cx.observe_window_activation(window, |this, window, _| {
+        cx.observe_window_activation(window, |this, window, cx| {
             faustian_app::wake::wake();
             if window.is_window_active() {
                 this.activated();
                 #[cfg(not(target_os = "macos"))]
                 this.os_focus_owed(window);
+            } else {
+                // The keyboard went to another window: no key will come up here.
+                this.focus_state.hints_end();
+                this.hints_apply(cx);
             }
         })
         .detach();
@@ -1009,6 +1013,11 @@ impl AppWindow {
             self.say_hub_state();
         }
         self.watch_pages(window, cx);
+        self.keys_tick(cx);
+        // The split window's panes, as F6 goes to them.
+        let panes = self.pane_stops();
+        self.focus_state.set_panes(panes);
+        self.hints_apply(cx);
         self.leave_tick(window, cx);
         self.restart_tick(window, cx);
         if std::mem::take(&mut self.split_wanted) {
@@ -1033,6 +1042,8 @@ impl AppWindow {
                     if let Some(shell) = &self.shell {
                         shell.island.post(&reserved.to_page_script());
                     }
+                    // keymap.json did not read when the window opened.
+                    self.say_keys_notice(None);
                     // A new page knows nothing of the hub yet.
                     self.hub_said = None;
                     self.say_hub_state();
@@ -2657,6 +2668,25 @@ impl AppWindow {
         self.hub_said = Some(status);
     }
 
+    /// keymap.json does not read: the line under the top bar says where, and the shell page's
+    /// alert region reads it out. It reads again: the line said before (`before`) goes.
+    fn say_keys_notice(&mut self, before: Option<&str>) {
+        match self.focus_state.keys_notice().map(str::to_string) {
+            Some(text) => {
+                if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
+                    let alert = faustian_app::focus::alert_msg(&text);
+                    shell.island.post(&alert.to_page_script());
+                }
+                self.status = text;
+            }
+            None => {
+                if before.is_some_and(|b| self.status == b) {
+                    self.status.clear();
+                }
+            }
+        }
+    }
+
     /// The line under the top bar, said to a screen reader as it appears: the window's own
     /// elements are in no accessibility tree. The shell page says it in its alert region when
     /// it is there (a chat's page did not open); with no shell page, macOS is asked to announce
@@ -3136,6 +3166,12 @@ impl Render for AppWindow {
         }
         let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
         let gear = self.focus_state.handle(faustian_app::focus::GEAR, cx);
+        // Hint mode: the gear's key over it (the top bar's only stop with one).
+        let gear_hint = self
+            .focus_state
+            .hints_on()
+            .then(|| self.focus_state.hint_label("settings.open"))
+            .flatten();
         // The ring on a stop of the top bar once the keyboard moved focus, not before (the
         // window starts on the title) and not after a click.
         let keyed = self.focus_state.keyed;
@@ -3435,10 +3471,24 @@ impl Render for AppWindow {
                 self.focus_state.in_term(),
             ))
             .on_key_down(cx.listener(Self::focus_key))
+            .on_modifiers_changed(cx.listener(|this, e: &gpui::ModifiersChangedEvent, _, cx| {
+                this.focus_state.modifiers(&e.modifiers);
+                this.hints_apply(cx);
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.focus_state.keyed = false),
             )
+            // A click (⌘-click too) or a scroll ends hint mode, as a key does; in a page
+            // focus.js says so (`key.mod`).
+            .on_any_mouse_down(cx.listener(|this, _, _, cx| {
+                this.focus_state.hints_end();
+                this.hints_apply(cx);
+            }))
+            .on_scroll(cx.listener(|this, _, _, cx| {
+                this.focus_state.hints_end();
+                this.hints_apply(cx);
+            }))
             .child(
                 div()
                     .h(px(TOP_BAR_HEIGHT))
@@ -3515,7 +3565,7 @@ impl Render for AppWindow {
                                     div().text_color(tok(T.tx_2)).child(self.status.clone())
                                 }),
                             )
-                            .child(gear_button(&gear, ring, cx)),
+                            .child(gear_button(&gear, ring, gear_hint, cx)),
                     ),
             )
             .children(failure)
@@ -3546,11 +3596,14 @@ impl Render for AppWindow {
 fn gear_button(
     gear: &gpui::FocusHandle,
     ring: impl Fn(gpui::Rgba) -> gpui::Rgba + 'static,
+    hint: Option<String>,
     cx: &mut Context<AppWindow>,
 ) -> impl IntoElement {
     let name = lang::say("Ayarlar", "Settings");
     drive::tag(div(), "app.button.settings".into(), name)
         .track_focus(gear)
+        .relative()
+        .children(hint.map(hint_badge))
         .size(px(28.0))
         .flex()
         .flex_none()
@@ -3576,6 +3629,25 @@ fn gear_button(
                 this.open_settings(window, cx);
             }),
         )
+}
+
+/// Hint mode's badge over a top-bar stop (design/app/screens/ajanlar.js, state "ipucu": a
+/// `.kbd` in `--focus` with `--bg-0` text, 20 px high, 11 px type), as the pages draw theirs.
+fn hint_badge(text: String) -> impl IntoElement {
+    drive::tag(div(), "app.label.hint".into(), &text)
+        .absolute()
+        .top(px(-4.0))
+        .right(px(-4.0))
+        .h(px(20.0))
+        .px(px(6.0))
+        .flex()
+        .items_center()
+        .rounded(px(5.0))
+        .bg(rgb(FOCUS_RING))
+        .text_color(tok(T.bg_0))
+        .text_size(px(11.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text)
 }
 
 #[cfg(test)]

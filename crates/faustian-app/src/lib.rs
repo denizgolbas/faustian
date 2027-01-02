@@ -31,8 +31,10 @@ macro_rules! errln {
 pub mod chat;
 pub mod crumb;
 pub mod focus;
+pub mod hints;
 pub mod hub;
 pub mod kept;
+pub mod keys;
 pub mod lang;
 pub mod last;
 pub mod leave;

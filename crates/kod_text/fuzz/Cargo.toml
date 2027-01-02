@@ -1,0 +1,28 @@
+# ED-S4-10: cargo-fuzz targets for kod_text. Needs nightly Rust and `cargo install cargo-fuzz`;
+# it is a workspace of its own so that the pinned stable toolchain of the root workspace never builds it.
+#   cargo +nightly fuzz run rope_edits -- -max_total_time=60
+[package]
+name = "kod-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+kod_text = { path = ".." }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "rope_edits"
+path = "fuzz_targets/rope_edits.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

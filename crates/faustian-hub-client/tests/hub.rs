@@ -322,6 +322,10 @@ async fn starts_on_demand_calls_subscribes_and_resumes_after_a_drop() {
         "the call reached the hub that was started"
     );
     assert_eq!(status["protocol"], faustian_proto::PROTOCOL);
+    assert_eq!(
+        status["headless"], false,
+        "the stand-in answers as a hub with a window does (rfmv8x)"
+    );
 
     // A second client finds the running hub: no second start.
     let b = HubClient::connect(scratch.opts(true)).await.unwrap();

@@ -32,7 +32,7 @@ pub const GRANTS: [(&str, bool); 8] = [
 
 /// The team ops an outside client reaches, each as its grant allows (v2's table);
 /// `project.create`'s grant is an agent's alone.
-pub const CLIENT_OPS: [&str; 19] = [
+pub const CLIENT_OPS: [&str; 27] = [
     "team.list",
     "team.read",
     "team.accounts",
@@ -52,6 +52,15 @@ pub const CLIENT_OPS: [&str; 19] = [
     "team.mcpSet",
     "team.mcpRemove",
     "team.chatMcpSet",
+    // v2's, not in v3 yet (crate::mcp::NOT_YET): listed by their grants, refused not_yet.
+    "team.machines",
+    "team.jobs",
+    "team.runJob",
+    "team.jobHistory",
+    "team.run",
+    "team.cancelRun",
+    "team.createJob",
+    "team.updateJob",
 ];
 
 /// How often a client's `lastSeen` is written while it keeps calling (v2: once a minute).
@@ -191,6 +200,32 @@ impl Clients {
         json!({"clients": rows})
     }
 
+    /// What [`Clients::add`] would add, as an owner card shows it (98k3ly): its name and grants,
+    /// nothing written and no token made.
+    pub fn to_add(name: &str, grants: Option<&Map<String, Value>>) -> Result<Value, String> {
+        let name = kept_name(name)?;
+        Ok(json!({"name": name, "grants": clean(&Map::new(), grants)}))
+    }
+
+    /// What [`Clients::update`] would make of client `id`'s grants, as an owner card shows it:
+    /// its name and its grants then, nothing written.
+    pub fn to_update(&self, id: &str, grants: &Map<String, Value>) -> Result<Value, String> {
+        let records = self.records.lock().unwrap();
+        let r = records
+            .iter()
+            .find(|r| r["id"] == id)
+            .ok_or("no such client")?;
+        let empty = Map::new();
+        let now = clean(r["grants"].as_object().unwrap_or(&empty), Some(grants));
+        Ok(json!({"client": id, "name": r["name"], "grants": now}))
+    }
+
+    /// Client `id` as an owner card names it before removing it: its id and name.
+    pub fn to_remove(&self, id: &str) -> Result<Value, String> {
+        let name = self.name_of(id).ok_or("no such client")?;
+        Ok(json!({"client": id, "name": name}))
+    }
+
     /// `mcpClients.add`: a new client named `name` with `grants` (v2's defaults for those not
     /// given), at `now_ms`. Its token is in the answer only; the file has its hash.
     pub fn add(
@@ -199,10 +234,7 @@ impl Clients {
         grants: Option<&Map<String, Value>>,
         now_ms: u64,
     ) -> Result<Value, String> {
-        let name: String = name.trim().chars().take(NAME_MAX).collect();
-        if name.is_empty() {
-            return Err("a name is needed".into());
-        }
+        let name = kept_name(name)?;
         let secret = faustian_link::auth::new_nonce().map_err(|e| e.to_string())?;
         let token = format!("fmcp_{secret}");
         let id = faustian_link::auth::new_nonce().map_err(|e| e.to_string())?[..12].to_string();
@@ -281,6 +313,15 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// A client's name as kept: trimmed, [`NAME_MAX`] characters at most, not empty.
+fn kept_name(name: &str) -> Result<String, String> {
+    let name: String = name.trim().chars().take(NAME_MAX).collect();
+    if name.is_empty() {
+        return Err("a name is needed".into());
+    }
+    Ok(name)
 }
 
 /// Every grant as true or false: `given`'s where it says, else `was`'s, else v2's default.

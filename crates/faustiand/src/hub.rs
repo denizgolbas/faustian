@@ -183,6 +183,17 @@ struct Session {
     turn_msg: Option<u64>,
     /// When it sent its last team messages (for [`crate::team::may_send`]).
     team_sent: VecDeque<Instant>,
+    /// When, in the last hour, it sent messages to chats on its work, and started agents on its
+    /// work (plan/18 `agents.sameWorkHourly`, `agents.sameWorkStarts`); forgotten when the user
+    /// writes to it.
+    same_sent: VecDeque<Instant>,
+    same_starts: VecDeque<Instant>,
+    /// The folder of the work-item project whose item the chat works on (the reach rules'
+    /// `project`: [`crate::reach`]), once it is bound to one.
+    work_project: Option<String>,
+    /// The user let its agent start agents past the deepest chain (plan/18
+    /// `agents.nestedStart`, asked once for the chat, as v2's `mayStartToo`).
+    deeper_ok: bool,
     /// The turn's answer to a team message, to go back once the turn is over.
     reply_out: Option<(u64, String)>,
     /// What the agent's session has cost so far, as it says it (`usage_update`'s `cost`), and
@@ -407,6 +418,10 @@ impl Session {
             handover: None,
             team_token: None,
             turn_hops: 0,
+            same_sent: VecDeque::new(),
+            same_starts: VecDeque::new(),
+            work_project: None,
+            deeper_ok: false,
             turn_msg: None,
             team_sent: VecDeque::new(),
             reply_out: None,
@@ -457,6 +472,9 @@ pub struct Hub {
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
     /// The port of the HTTP MCP endpoint the hub keeps ([`crate::mcp::keep`]), while it has one.
     mcp_port: std::sync::OnceLock<watch::Receiver<Option<u16>>>,
+    /// Started with `--headless` (a server with no screen): no window ever comes, and the CLI
+    /// takes the hub as running without one (`hub.status`'s `headless`).
+    headless: AtomicBool,
     /// The MCP clients outside Faustian and their grants (`remote/clients.json`).
     clients: crate::mcp::clients::Clients,
     /// The team messages waiting for their answers (locked after `chats`, never before).
@@ -491,6 +509,9 @@ pub struct Hub {
     /// The chats working on an item (`item.start`, `item.continue`), by key: where their
     /// session id is written once known ([`crate::projects::start::session_known`]).
     item_chats: Mutex<HashMap<String, crate::projects::start::Bound>>,
+    /// Those of them waiting on a permission when last looked ([`Hub::publish_list`]): their
+    /// items need the user, and `projects.changed` says so when that starts or ends.
+    item_asking: Mutex<std::collections::HashSet<String>>,
     /// Those chats as their items finish: closed on their own ([`finished`]).
     finished: Mutex<finished::Finished>,
     /// The accounts `accounts.changed` last said ([`Hub::accounts_seen`]): the same again is not
@@ -787,6 +808,12 @@ fn at_work_state(e: &Entry) -> bool {
         "permission" => e.session.busy || !e.session.perms.is_empty(),
         _ => false,
     }
+}
+
+/// Whether an open chat waits for the user: a permission question or a card asking them (v2's
+/// `liveState` `permission`, which makes an item's `needsYou`).
+fn waits_on_you(chat: &Chat) -> bool {
+    !chat.closed && chat.state == "permission"
 }
 
 /// Answers the open permission questions "cancelled" (the turn stopped or ended) and marks
@@ -1384,6 +1411,14 @@ fn show_waiting(e: &mut Entry, w: &Waiting) {
             }
         },
     }
+}
+
+/// A steered message, taken into the running turn: its user item now, between the agent's
+/// words, which stay one text ([`Chat::interject`]).
+fn show_joining(e: &mut Entry, w: &Waiting) {
+    let from = e.chat.interject();
+    show_waiting(e, w);
+    e.chat.joined_since(from);
 }
 
 /// How long an agent may take to start (spawn, `initialize`, the session): 120 s, or
@@ -2006,6 +2041,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
             mcp_port: std::sync::OnceLock::new(),
+            headless: AtomicBool::new(false),
             clients: crate::mcp::clients::Clients::load(root),
             team: Mutex::new(team_ops::State::default()),
             reach: Mutex::new(team_ops::ask::ReachNow::new(crate::reach_file::load(root))),
@@ -2047,6 +2083,7 @@ impl Hub {
             sleep_samples: Mutex::new(HashMap::new()),
             signed_in: Mutex::new(signed_in(root)),
             item_chats: Mutex::new(HashMap::new()),
+            item_asking: Mutex::new(std::collections::HashSet::new()),
             finished: Mutex::new(finished::Finished::default()),
             accounts_told: Mutex::new(None),
             rate_told: Mutex::new(RateTold::default()),
@@ -2626,9 +2663,43 @@ impl Hub {
         let _ = self.server.set(server);
     }
 
+    /// Says the hub runs with no screen (`--headless`): before it serves.
+    pub fn set_headless(&self, on: bool) {
+        self.headless.store(on, Ordering::Relaxed);
+    }
+
     /// Clients connected now.
     pub fn clients(&self) -> usize {
         self.server.get().map_or(0, |s| s.conns().len())
+    }
+
+    /// `hub.status`'s `windows` (v2's field, which v2's CLI reads to tell whether Faustian runs):
+    /// one row per app connection (role `ui`) open now, in the order they came. `id` is the
+    /// connection's `welcome.client` (`c<n>`), `label` its `hello.client.name`, `chats` the chats
+    /// it shows: every chat, as v3's chats are the hub's and each window lists them all.
+    /// `proven` marks the proven window (plan/19-pencere-kaniti-tr.md), the one the owner's
+    /// work goes to.
+    pub fn windows(&self) -> Vec<Value> {
+        let Some(server) = self.server.get() else {
+            return Vec::new();
+        };
+        let chats = self.chat_count();
+        let mut ui: Vec<Conn> = server
+            .conns()
+            .into_iter()
+            .filter(|c| c.role() == Role::Ui)
+            .collect();
+        ui.sort_by_key(Conn::id);
+        ui.iter()
+            .map(|c| {
+                json!({
+                    "id": c.label(),
+                    "label": c.name(),
+                    "chats": chats,
+                    "proven": c.proven_ui(),
+                })
+            })
+            .collect()
     }
 
     /// Chats that exist.
@@ -3326,22 +3397,56 @@ impl Hub {
     /// v2's `live` of the items' chat rows in a snapshot (its window's `liveState`, which its
     /// Projects view reads with `closed` to say "sohbet kapandı"): the state of the hub's chat a
     /// row names while that chat is open, else null. The projects' files do not know it.
+    ///
+    /// An item with a chat that has not ended waiting on a permission needs the user, as v2's
+    /// `needsYou` says (its question alone, in the files, [`crate::projects::Project`]): its
+    /// `needsYou` is set, and each item above it counts one more in its progress' `needYou`.
     fn items_live(&self, snap: &mut Value) {
         let chats = self.chats.lock().unwrap();
+        let mut asking = Vec::new();
         let items = snap.get_mut("items").and_then(Value::as_array_mut);
         for it in items.into_iter().flatten() {
             let rows = it
                 .get_mut("runtime")
                 .and_then(|r| r.get_mut("chats"))
                 .and_then(Value::as_array_mut);
+            let mut waits = false;
             for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
-                let live = row
+                let open = row
                     .get("chat")
                     .and_then(Value::as_str)
                     .and_then(|k| chats.get(k))
-                    .filter(|e| !e.chat.closed)
-                    .map_or(Value::Null, |e| json!(e.chat.state.as_str()));
+                    .filter(|e| !e.chat.closed);
+                let ended = row.get("ended").is_some_and(|v| !v.is_null());
+                waits |= !ended && open.is_some_and(|e| waits_on_you(&e.chat));
+                let live = open.map_or(Value::Null, |e| json!(e.chat.state.as_str()));
                 row.insert("live".into(), live);
+            }
+            if waits && it["needsYou"] != true {
+                it["needsYou"] = json!(true);
+                asking.extend(it["id"].as_str().map(String::from));
+            }
+        }
+        drop(chats);
+        let Some(items) = snap.get_mut("items").and_then(Value::as_array_mut) else {
+            return;
+        };
+        let parent: HashMap<String, String> = items
+            .iter()
+            .filter_map(|i| Some((i["id"].as_str()?.into(), i["parent"].as_str()?.into())))
+            .collect();
+        for id in asking {
+            // Its parents, up to the root (at most as many as there are items: no loop).
+            let mut up = parent.get(&id);
+            let mut hops = 0;
+            while let Some(p) = up.filter(|_| hops < items.len()) {
+                if let Some(it) = items.iter_mut().find(|i| i["id"] == p.as_str())
+                    && let Some(n) = it["progress"]["needYou"].as_u64()
+                {
+                    it["progress"]["needYou"] = json!(n + 1);
+                }
+                up = parent.get(p);
+                hops += 1;
             }
         }
     }
@@ -3349,11 +3454,18 @@ impl Hub {
     /// Chat `chat` works on the item `b` keeps: its session id goes in its runtime row once
     /// known, here when the agent opened its session already, else when it does
     /// ([`Hub::session_opened`], which reads this after the chat has its id).
+    /// Chat `chat` works on an item of the project `b` is in: the reach rules' `project`.
+    fn set_work_project(&self, chat: &str, b: &crate::projects::start::Bound) {
+        let folder = b.folder().to_string_lossy().into_owned();
+        self.with_chat(chat, |e| e.session.work_project = Some(folder));
+    }
+
     fn bind_item_chat(&self, chat: &str, b: crate::projects::start::Bound) {
         self.item_chats
             .lock()
             .unwrap()
             .insert(chat.to_string(), b.clone());
+        self.set_work_project(chat, &b);
         self.seen_at_bind(chat, &b);
         let known = self
             .with_chat(chat, |e| e.session.session_id.as_ref().map(|s| s.0.clone()))
@@ -3840,6 +3952,7 @@ impl Hub {
                 e.chat.close_open();
                 e.chat.start_notice(&why);
                 e.chat.fail_start(why.code);
+                me.team_not_started(e, &why);
             });
         };
         // What is missing, one step at a time and each with its own command: the `claude`
@@ -4714,8 +4827,7 @@ impl Hub {
             .with_chat(key, |e| {
                 let (waiting, index) = e.session.steering.remove(&tag)?;
                 if taken {
-                    e.chat.close_open();
-                    show_waiting(e, &waiting);
+                    show_joining(e, &waiting);
                     Some(false)
                 } else {
                     put_back(e, waiting, index);
@@ -4867,6 +4979,11 @@ impl Hub {
             s.plan = None;
             e.chat.close_open();
             s.turn_hops = next.hops;
+            // The user wrote to it: its same-work guards start again (v2's `userWrote`).
+            if next.from.is_none() && next.label.is_none() {
+                s.same_sent.clear();
+                s.same_starts.clear();
+            }
             s.turn_msg = next.from.as_ref().and_then(|f| f.msg);
             let agent = s.agent.clone()?;
             let text = team_ops::prompt_text(&next);
@@ -4953,8 +5070,7 @@ impl Hub {
                     AgentEvent::Steered { tag, injected, .. } => {
                         if let Some((waiting, index)) = e.session.steering.remove(&tag) {
                             if injected {
-                                e.chat.close_open();
-                                show_waiting(e, &waiting);
+                                show_joining(e, &waiting);
                             } else {
                                 put_back(e, waiting, index);
                                 put_back_one.set(true);
@@ -5517,7 +5633,9 @@ impl Hub {
             let e = Self::chat_of(&mut chats, name)?;
             // A message to a closed chat opens it again.
             let back = self.reopen(e);
-            e.chat.close_open();
+            // What its agent is writing is not cut: the message's user item comes when it goes
+            // ([`Hub::next_turn`]) or joins the turn ([`Hub::steer_in`]), each ending it then, as
+            // v2's `send` queues a message without touching the transcript.
             // A chat whose agent did not start says "send your message again", while what was
             // sent still waits (it reached no agent): the same message again is that one, and
             // the start sends it once. (Its new copies of the same files are not kept twice.)
@@ -5634,7 +5752,7 @@ impl Hub {
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
         let mut chats = self.chats.lock().unwrap();
         let e = Self::chat_of(&mut chats, name)?;
-        Ok(team_ops::page(e, args))
+        Ok(team_ops::page(e, args, true))
     }
 
     fn page(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -5938,6 +6056,12 @@ impl Handler for Hub {
                 "epoch": self.epoch,
                 "chats": self.chat_count(),
                 "clients": self.clients(),
+                // v2's: the app's connections. `phone` is null: v3 has no phone access yet
+                // (v2's CLI reads it as off).
+                "windows": self.windows(),
+                "phone": null,
+                // With no window, the CLI takes the hub as running only when this is true.
+                "headless": self.headless.load(Ordering::Relaxed),
                 "working": self.working_count(),
                 // The port of the HTTP MCP endpoint the hub gives agents now (null: none yet,
                 // or it is starting again; an agent that starts meanwhile gets its own stdio).
@@ -6210,16 +6334,37 @@ impl Hub {
         }
     }
 
-    /// `mcpClients.list | add | update | remove`: the MCP clients outside Faustian, the proven
-    /// window's only ([`crate::mcp::clients`], refused `proven_window_only`). The log has a client's id, name and grants,
-    /// never its token.
+    /// `mcpClients.list | add | update | remove`: the MCP clients outside Faustian
+    /// ([`crate::mcp::clients`]). `list` only reads, and never has a token or its hash: the
+    /// proven window's and the user's terminal's (a `cli` connection whose process is the user's,
+    /// or any `cli` with `agents.treeCheck` off), plan/19 §3c. `add`, `update` and `remove` are
+    /// the proven window's, or the owner's on a card the terminal opens ([`owner::CARD_OPS`]);
+    /// anyone else is refused `proven_window_only`.
     fn mcp_clients(
         &self,
         conn: &Conn,
         op: &str,
         args: &Map<String, Value>,
     ) -> Result<Value, HubError> {
-        proven_window(conn, op)?;
+        let terminal = conn.role() == Role::Cli
+            && matches!(
+                self.rules(conn),
+                crate::tree::Rules::User | crate::tree::Rules::Unchecked
+            );
+        if !(op == "mcpClients.list" && terminal) {
+            proven_window(conn, op)?;
+        }
+        self.mcp_clients_now(op, args)
+    }
+
+    /// `mcpClients.*` done as asked: the caller's gate, or the owner allowed it on a card. The
+    /// log has a client's id, name and grants, never its token; the token is in `add`'s answer
+    /// only, to the connection that asked.
+    pub(crate) fn mcp_clients_now(
+        &self,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
         let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
         let c = &self.clients;
         let done = match op {
@@ -7438,10 +7583,27 @@ impl Hub {
             me.deliver_summaries();
         }
         self.close_handed_over();
-        let mut chats = self.chats.lock().unwrap();
         let seen = self.seen();
+        let bound = self.item_chats.lock().unwrap().clone();
+        let mut chats = self.chats.lock().unwrap();
         team_ops::set_peers(&mut chats, &seen, &mut self.team.lock().unwrap().peers_seen);
-        self.events.lock().unwrap().list(Self::summaries(&chats));
+        let asking: std::collections::HashSet<String> = bound
+            .keys()
+            .filter(|k| Self::find(&mut chats, k).is_some_and(|e| waits_on_you(&e.chat)))
+            .cloned()
+            .collect();
+        let mut events = self.events.lock().unwrap();
+        events.list(Self::summaries(&chats));
+        drop(chats);
+        let mut was = self.item_asking.lock().unwrap();
+        // v2's `chatsChanged`: an item whose chat starts or stops waiting on a permission is sent
+        // again (its `needsYou`, [`Hub::items_live`]).
+        for key in was.symmetric_difference(&asking) {
+            if let Some(b) = bound.get(key) {
+                events.projects(b.project(), vec![b.item().to_string()]);
+            }
+        }
+        *was = asking;
     }
 
     /// Chats handed over ([`handover`]): one whose new chat is at work, and which has nothing
@@ -7865,5 +8027,26 @@ mod tests {
         );
         assert_eq!(tool_detail(&json!({"rawInput": {"other": "x"}})), "");
         assert_eq!(tool_detail(&json!({})), "");
+    }
+
+    /// v2's `optionOf`: an effort the tool gives no category is found by its id; a model is
+    /// never taken for one, and a row with neither is no effort.
+    #[test]
+    fn an_effort_is_found_by_its_id_when_the_tool_gives_no_category() {
+        let rows = [
+            json!({"id": "model", "category": "", "current": "opus",
+                "choices": [{"value": "opus"}, {"value": "reasoning-max"}]}),
+            json!({"id": "reasoning_effort", "category": "", "current": "low",
+                "choices": [{"value": "low"}, {"value": "high"}]}),
+        ];
+        assert_eq!(
+            start_setting(&rows, "effort", "high").ok(),
+            Some(Some(("reasoning_effort".to_string(), "high".to_string())))
+        );
+        let none = [json!({"id": "speed", "category": "", "choices": [{"value": "high"}]})];
+        assert_eq!(
+            start_setting(&none, "effort", "high").err().map(|n| n.code),
+            Some("setting_missing")
+        );
     }
 }

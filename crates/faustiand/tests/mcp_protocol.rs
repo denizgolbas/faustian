@@ -63,7 +63,8 @@ async fn answering(address: &faustian_link::discover::Address) {
     });
 }
 
-/// `faustiand mcp` with `env` and `args`, sent `lines` as they are: what it answers, in order.
+/// `faustiand mcp` with `env` and `args`, sent `lines` as they are: what it answers, in the order
+/// of the lines ([`in_sent_order`]).
 fn raw(args: &[&str], env: &[(&str, String)], lines: &[String]) -> Vec<Value> {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_faustiand"));
     cmd.arg("mcp")
@@ -90,7 +91,28 @@ fn raw(args: &[&str], env: &[(&str, String)], lines: &[String]) -> Vec<Value> {
         .map(|l| serde_json::from_str(&l).unwrap())
         .collect();
     child.wait().unwrap();
-    answers
+    in_sent_order(lines, answers)
+}
+
+/// The answers of `faustiand mcp` to the `sent` lines, in the order they were sent: each
+/// request's by its id (the server answers each as it ends, as v2's did), a line that was no
+/// message by the next `id: null` error; a notification has none.
+fn in_sent_order(sent: &[String], mut answers: Vec<Value>) -> Vec<Value> {
+    let mut ordered = Vec::new();
+    for line in sent {
+        let at = match serde_json::from_str::<Value>(line) {
+            Ok(m) if m.is_object() && m.get("id").is_some_and(|id| !id.is_null()) => {
+                answers.iter().position(|a| a["id"] == m["id"])
+            }
+            Ok(m) if m.is_object() => continue,
+            _ => answers.iter().position(|a| a["id"].is_null()),
+        };
+        if let Some(at) = at {
+            ordered.push(answers.remove(at));
+        }
+    }
+    ordered.extend(answers);
+    ordered
 }
 
 fn request(id: u64, method: &str, params: Value) -> String {
@@ -209,7 +231,12 @@ async fn the_server_speaks_mcp_as_v2s_does() {
         assert_eq!(tool["annotations"]["openWorldHint"], false, "{tool}");
         let read = matches!(
             tool["name"].as_str().unwrap(),
-            "list_chats" | "read_chat" | "list_accounts" | "list_projects" | "get_limits"
+            "list_chats"
+                | "read_chat"
+                | "list_accounts"
+                | "list_projects"
+                | "get_limits"
+                | "list_machines"
         );
         assert_eq!(
             tool["annotations"]["readOnlyHint"], read,

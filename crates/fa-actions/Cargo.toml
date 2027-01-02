@@ -1,0 +1,12 @@
+[package]
+name = "fa-actions"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The one action registry (plan/03 §3.4): every user-visible operation with its TR/EN title, surfaces, argument schema and when-expression. No GPUI."
+
+# No GPUI: the CLI (`faustian ui actions`), the hub and the key map read the same table.
+[dependencies]
+fa-ui = { path = "../fa-ui", default-features = false }
+serde_json = "1"

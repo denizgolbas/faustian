@@ -4,6 +4,8 @@
 pub mod announce;
 pub mod identity;
 pub mod leave;
+#[cfg(feature = "automation")]
+pub mod pasteboard;
 
 use std::time::Instant;
 

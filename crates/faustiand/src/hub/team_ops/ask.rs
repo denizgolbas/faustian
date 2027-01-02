@@ -107,6 +107,8 @@ impl ReachNow {
                 .collect(),
             denied: self.denials.keys().cloned().collect(),
             asking: self.asks.values().map(|a| a.pair.clone()).collect(),
+            same: crate::limits::SameWork::default(),
+            caps: crate::limits::Team::default(),
         }
     }
 }
@@ -119,6 +121,12 @@ pub(in crate::hub) struct Seen {
     pub(in crate::hub) open: BTreeSet<Pair>,
     pub(in crate::hub) denied: BTreeSet<Pair>,
     pub(in crate::hub) asking: BTreeSet<Pair>,
+    /// The same work's rules (plan/18 `mcp.sameWorkFree`, `agents.sameWorkHourly`,
+    /// `agents.sameWorkStarts`), as the limit registry has them at the call.
+    pub(in crate::hub) same: crate::limits::SameWork,
+    /// The team's other caps (`agents.waitingReplies`, `agents.nestedStart`,
+    /// `agents.groupRunning`).
+    pub(in crate::hub) caps: crate::limits::Team,
 }
 
 /// Held while the file is written, so two writes come one after the other (each writes what is
@@ -257,7 +265,15 @@ pub(super) async fn settle(called: Result<Answer, Notice>) -> Result<Value, Noti
 impl Hub {
     /// What the reach rules read now.
     pub(in crate::hub) fn seen(&self) -> Seen {
-        self.reach.lock().unwrap().seen()
+        // One lock at a time: the registry's, then the reach rules'.
+        let (same, caps) = {
+            let l = self.limits.lock().unwrap();
+            (crate::limits::same_work(&*l), crate::limits::team(&*l))
+        };
+        let mut seen = self.reach.lock().unwrap().seen();
+        seen.same = same;
+        seen.caps = caps;
+        seen
     }
 
     /// `me` (with `token`) called `op` with `args` on `to`, which the user is to be asked about:

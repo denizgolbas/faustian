@@ -2,7 +2,9 @@
 //! through the hub's proven-window gate (plan/19-pencere-kaniti-tr.md §3): the CLI, an outside
 //! client and a `ui` connection that did not start the hub are refused `proven_window_only`
 //! naming the op, whatever the op, and the proven window, making the same call, is not. An op added to the table with that grant and
-//! no gate fails here by name. An item's decisions (vcr45a) are the owner's too, but their grant
+//! no gate fails here by name. The outside MCP clients' ops (`mcpClients.*`) are the user's
+//! terminal's too (plan/19 §3c: listed with no card, changed on an owner card); the CLI is not
+//! asked for them here. An item's decisions (vcr45a) are the owner's too, but their grant
 //! is `projects`/`items`, so the scan does not find them: they are counted here one by one.
 
 mod guard;
@@ -112,6 +114,11 @@ async fn every_op_of_the_app_alone_is_the_proven_windows_only() {
             ("outside client", &client),
             ("unproven ui", &other),
         ] {
+            // The outside MCP clients are the user's terminal's too (plan/19 §3c): listed with no
+            // card, changed on an owner card (`tests/mcp_clients.rs`).
+            if who == "cli" && op.starts_with("mcpClients.") {
+                continue;
+            }
             let r = c.call_raw(op, json!({})).await;
             assert!(gated(&r, op), "{op} from the {who}: {r:?}");
         }

@@ -201,9 +201,99 @@
   ],
   "not_equivalent": [
     {
+      "path": "test/devices-hub.test.js",
+      "hub": "rust",
+      "why": "it asks the hub for devices through a fake window (role window), which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/devices_hub.rs"
+    },
+    {
+      "path": "test/jobs-hub.test.js",
+      "hub": "rust",
+      "why": "after its first check it opens v2's fake windows (role window, a window's chats and jobs panel), which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/jobs_hub.rs"
+    },
+    {
       "path": "test/link-hub.test.js",
       "hub": "rust",
       "why": "its two fake windows speak v2's window protocol (role window, a chats list, requests answered by the window), which v3's hub does not serve: v3 keeps the chats itself (faustian-hub-wire server.rs, role window gets bye PROTOCOL); the v3 counterpart of each of its checks: crates/faustiand/tests/link_hub.rs"
+    },
+    {
+      "path": "test/machines-agents.test.js",
+      "hub": "rust",
+      "why": "it pairs two computers through v2's real windows (the extension's machines module over v2's window protocol, which v3's hub refuses: bye V3_OWNS), and every check runs across that pair; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/machines_agents.rs"
+    },
+    {
+      "path": "test/machines-ui.test.js",
+      "hub": "rust",
+      "why": "it pairs two computers through v2's real windows and checks v2's own Computers sidebar, menus and words (v2's window protocol, which v3's hub refuses: bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/machines_ui.rs"
+    },
+    {
+      "path": "test/mcp-agents.test.js",
+      "hub": "rust",
+      "why": "its chats are v2's fake window's (v2's window protocol: role window, the chats and their tokens it holds), which v3's hub refuses (bye V3_OWNS), and much of what it checks is that window's own state (the hop counter, Talks With links, the questions it shows, its log), which v3 keeps in the hub; the 2mwct1 trial drove the hub in the window's place and the file still stopped at the first such check; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/mcp_agents.rs"
+    },
+    {
+      "path": "test/mcp-same-work.test.js",
+      "hub": "rust",
+      "why": "its chats are v2's fake window's (v2's window protocol, which v3's hub refuses: bye V3_OWNS), and it reads that window's own settings, questions and notes (agentLink.settings(), the questions it shows), which v3 keeps in the hub; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/mcp_same_work.rs"
+    },
+    {
+      "path": "test/mcp-server.test.js",
+      "hub": "rust",
+      "why": "from its line 60 it builds a fake window (role window) whose chats and settings its agent checks rest on, which v3's hub refuses (bye V3_OWNS); v2's window code does not read the bye, so each settings call waits 120 s and the file reaches the 300 s limit; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/mcp_server.rs"
+    },
+    {
+      "path": "test/pair-method.test.js",
+      "hub": "rust",
+      "why": "a fake window (role window) asks the hub for each pairing code, which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/pair_method.rs"
+    },
+    {
+      "path": "test/phone-ask.test.js",
+      "hub": "rust",
+      "why": "its two fake windows (role window) pair the phone and ask its questions, which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_ask.rs"
+    },
+    {
+      "path": "test/phone-jobs.test.js",
+      "hub": "rust",
+      "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS), and its first checks call v2's own history module; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_jobs.rs"
+    },
+    {
+      "path": "test/phone-language.test.js",
+      "hub": "rust",
+      "why": "its fake window hands the hub its strings and their tables (role window, strings, languages) and pairs the phone, which v3's hub refuses (bye V3_OWNS); its first checks read v2's own string tables; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_language.rs"
+    },
+    {
+      "path": "test/phone-open.test.js",
+      "hub": "rust",
+      "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_open.rs"
+    },
+    {
+      "path": "test/phone-projects.test.js",
+      "hub": "rust",
+      "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_projects.rs"
+    },
+    {
+      "path": "test/phone-resume.test.js",
+      "hub": "rust",
+      "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_resume.rs"
+    },
+    {
+      "path": "test/remote-flows.test.js",
+      "hub": "rust",
+      "why": "a fake window (role window) pairs the phone and answers its approval, and two computers pair through v2's windows, all of which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/remote_flows.rs"
+    },
+    {
+      "path": "test/remote-paging.test.js",
+      "hub": "rust",
+      "why": "its chats are a stub window's, which the hub asks for a chat's end and pages (role window), and v3's hub refuses that role (bye V3_OWNS); its first checks call v2's own pages and cache modules; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/remote_paging.rs"
+    },
+    {
+      "path": "test/remove-phone.test.js",
+      "hub": "rust",
+      "why": "it builds v2's own window code (role window), which v3's hub refuses (bye V3_OWNS); it runs to its end with an empty phone list, and the checks that pass do so because nothing happens; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/remove_phone.rs"
+    },
+    {
+      "path": "test/start-options.test.js",
+      "hub": "rust",
+      "why": "its chats are v2's fake window's (v2's window protocol, which v3's hub refuses: bye V3_OWNS), and much of it calls that window's own code (applyChoices, optionOf, its DeepSeek rules), which v3 has in the hub; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/start_options.rs"
     },
     {
       "path": "test/workitems-agents.test.js",
@@ -214,6 +304,11 @@
       "path": "test/workitems-close.test.js",
       "hub": "rust",
       "why": "its fake window keeps the chats and closes a finished item's chat itself (openChat, closeChat, the window's item.chatClosed), which v3's hub does not serve: v3 keeps the chats and closes them itself (crates/faustiand/src/projects/close.rs; no item.chatClosed op), and the app shares no hub connection with a work items part (plan/13); the v3 counterpart of each of its checks: crates/faustiand/tests/workitems_close.rs"
+    },
+    {
+      "path": "test/workitems-hub.test.js",
+      "hub": "rust",
+      "why": "its two fake windows speak v2's window protocol (role window, the projects pushed to each window, a window binding a chat), which v3's hub refuses (bye V3_OWNS); against the Rust hub it waited for its window for good and ended with exit 0 after one check, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/workitems_hub.rs"
     }
   ]
 }

@@ -1,0 +1,190 @@
+# The commands of this build, a noun alone, the dispatch rule
+
+```console
+$ faustian status
+Faustian is running: 1 window, 1 chat (0 working, 0 waiting for permission).
+Phone access is off.
+  faustian-app  1 chat
+
+```
+
+```console
+$ faustian status --json
+{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"phone":false,"windows":[{"id":"c1","label":"faustian-app","chats":1,"proven":true}],"chats":{"total":1,"working":0,"waiting":0,"idle":1},"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"clients":2,"mcpPort":null,"headless":false,"working":0}
+
+```
+
+```console
+$ faustian --json status
+{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"phone":false,"windows":[{"id":"c1","label":"faustian-app","chats":1,"proven":true}],"chats":{"total":1,"working":0,"waiting":0,"idle":1},"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"clients":2,"mcpPort":null,"headless":false,"working":0}
+
+```
+
+```console
+$ faustian -q status --json
+{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"phone":false,"windows":[{"id":"c1","label":"faustian-app","chats":1,"proven":true}],"chats":{"total":1,"working":0,"waiting":0,"idle":1},"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"clients":2,"mcpPort":null,"headless":false,"working":0}
+
+```
+
+```console
+$ faustian version
+0.0.0 (faustian, protocol 4, schema v1, preview)
+hub not running
+
+```
+
+```console
+$ faustian version --json
+{"v":1,"type":"version","ok":true,"version":"0.0.0","protocol":4,"minProtocol":3,"schema":1,"channel":"preview","hub":{"running":false}}
+
+```
+
+```console
+$ faustian --version
+0.0.0 (faustian, protocol 4, schema v1, preview)
+
+```
+
+```console
+$ faustian -v
+0.0.0 (faustian, protocol 4, schema v1, preview)
+
+```
+
+```console
+$ faustian hub status
+? 3
+Faustian's hub is not running.
+  data      [DATA]
+  log       [DATA]/remote/hub.log
+
+```
+
+```console
+$ faustian schema chat list --json
+{"v":1,"type":"schema","ok":true,"name":"cli-output","schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://faustian.dev/schema/cli-output.v1.json","title":"faustian CLI output, v1","$comment":"Generated from faustian-cli's document types (crates/faustian-cli/src/docs.rs): do not edit. `faustian schema > schema/cli-output.v1.json` writes it. Consumers ignore unknown fields and unknown values of open enums (x-open-enum); v changes only when a field is removed, renamed or retyped (plan/11 §4.2).","$defs":{"envelope":{"type":"object","required":["v","type"],"properties":{"v":{"const":1},"type":{"type":"string"},"ok":{"type":"boolean"}}},"error":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/ErrorDoc"}],"properties":{"type":{"const":"error"},"ok":{"const":false}},"required":["type","ok"]},"event":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/EventDoc"}],"properties":{"type":{"const":"event"}},"required":["type"]},"call":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/CallDoc"}],"properties":{"type":{"const":"call"},"ok":{"const":true}},"required":["type","ok"]},"version":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/VersionDoc"}],"properties":{"type":{"const":"version"},"ok":{"const":true}},"required":["type","ok"]},"help":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/HelpDoc"}],"properties":{"type":{"const":"help"},"ok":{"const":true}},"required":["type","ok"]},"status":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/StatusDoc"}],"properties":{"type":{"const":"status"},"ok":{"const":true}},"required":["type","ok"]},"chat.list":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/ChatListDoc"}],"properties":{"type":{"const":"chat.list"},"ok":{"const":true}},"required":["type","ok"]},"chat.show":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/ChatShowDoc"}],"properties":{"type":{"const":"chat.show"},"ok":{"const":true}},"required":["type","ok"]},"account.list":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/AccountListDoc"}],"properties":{"type":{"const":"account.list"},"ok":{"const":true}},"required":["type","ok"]},"project.list":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/ProjectListDoc"}],"properties":{"type":{"const":"project.list"},"ok":{"const":true}},"required":["type","ok"]},"perm.list":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/PermListDoc"}],"properties":{"type":{"const":"perm.list"},"ok":{"const":true}},"required":["type","ok"]},"completion":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/CompletionDoc"}],"properties":{"type":{"const":"completion"},"ok":{"const":true}},"required":["type","ok"]},"hub.status":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/HubStatusDoc"}],"properties":{"type":{"const":"hub.status"},"ok":{"const":true}},"required":["type","ok"]},"schema":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/SchemaDoc"}],"properties":{"type":{"const":"schema"},"ok":{"const":true}},"required":["type","ok"]},"ui.keymap.check":{"allOf":[{"$ref":"#/$defs/envelope"},{"$ref":"#/$defs/KeymapCheckDoc"}],"properties":{"type":{"const":"ui.keymap.check"},"ok":{"const":true}},"required":["type","ok"]},"ErrorDoc":{"type":"object","properties":{"error":{"$ref":"#/$defs/ErrorBody"}},"required":["error"],"description":"`{/"type/":/"error/"}`: what failed (plan/11 §4.1). Written by [`crate::output::Output::error`]."},"ErrorBody":{"type":"object","properties":{"code":{"type":"string","description":"The word of plan/11 §4.4 (`no-chat`, `ambiguous`, `not-running`, …)."},"message":{"type":"string"},"exit":{"type":"integer","format":"int32","description":"The process's exit code for it."},"detail":{"type":["object","null"],"additionalProperties":true,"description":"What the hub added: `candidates`, `what`, `resetsAt`, `retryAfterMs`, …"}},"required":["code","message","exit"]},"EventDoc":{"type":"object","properties":{"event":{"type":"string","description":"`sent`, `state`, `item`, `permission`, `end`, … (an open set: ignore unknown ones).","x-open-enum":true},"seq":{"type":["integer","null"],"format":"uint64","minimum":0,"description":"The hub's event counter, the same for every client."},"chat":{"type":["string","null"]}},"required":["event"],"additionalProperties":true,"description":"`{/"type/":/"event/"}`: one line of a stream (plan/11 §4.1). The last line of a stream is/n`event: /"end/"` with its `reason`, and its `error` when it failed."},"CallDoc":{"type":"object","properties":{"op":{"type":"string"},"data":true},"required":["op","data"],"description":"`faustian call <op>`: the hub's answer as it is."},"VersionDoc":{"type":"object","properties":{"version":{"type":"string","description":"This CLI's version (v2's field)."},"protocol":{"type":"integer","format":"uint32","minimum":0,"description":"The Link protocol it speaks."},"minProtocol":{"type":"integer","format":"uint32","minimum":0,"description":"The oldest hub protocol it talks to."},"schema":{"type":"integer","format":"uint32","minimum":0,"description":"The `v` of its documents."},"channel":{"type":"string","description":"`stable` or `preview`."},"hub":{"$ref":"#/$defs/VersionHub","description":"The hub as its `hub.json` says, read without connecting."}},"required":["version","protocol","minProtocol","schema","channel","hub"],"description":"`faustian version`."},"VersionHub":{"type":"object","properties":{"running":{"type":"boolean"},"version":{"type":["string","null"]},"protocol":{"type":["integer","null"],"format":"uint32","minimum":0}},"required":["running"]},"HelpDoc":{"type":"object","properties":{"name":{"type":"string"},"version":{"type":"string"},"globals":{"type":"array","items":{"$ref":"#/$defs/ArgSpec"},"description":"The flags every command takes, with their environment variables."},"nouns":{"type":"array","items":{"$ref":"#/$defs/TreeNoun"}},"commands":{"type":"array","items":{"$ref":"#/$defs/TreeCmd"}},"exitCodes":{"type":"object","additionalProperties":{"type":"string"},"description":"Each exit code and what it means (plan/11 §4.4), keyed by the code."}},"required":["name","version","globals","nouns","commands","exitCodes"],"description":"`faustian help --json`: the whole tree with flags and types (plan/11 §3.3)."},"ArgSpec":{"type":"object","properties":{"name":{"type":"string","description":"Its id (a positional's name, a flag's long name)."},"kind":{"type":"string","description":"`positional` or `flag`."},"short":{"type":["string","null"],"minLength":1,"maxLength":1},"required":{"type":"boolean"},"multiple":{"type":"boolean","description":"Several values (a positional's `...`, a flag given several times)."},"value":{"type":["string","null"],"description":"The value's name in the help (`S`, `FILE`); none for a switch."},"values":{"type":"array","items":{"type":"string"},"description":"The only values it takes."},"env":{"type":["string","null"],"description":"The environment variable that gives it (global flags)."},"about":{"type":"string"}},"required":["name","kind","required","multiple"],"description":"One argument of a command, read from its spec. (A field left out when empty has/n`serde(default)`, so the schema does not require it.)"},"TreeNoun":{"type":"object","properties":{"word":{"type":"string"},"about":{"type":"string"},"default":{"type":["string","null"]},"v2":{"type":["string","null"]}},"required":["word","about"],"description":"One noun of the tree."},"TreeCmd":{"type":"object","properties":{"name":{"type":"string","description":"Its words after `faustian` (v2: the command's name)."},"usage":{"type":"string","description":"`faustian chat send <chat> <text> [--stdin] …`"},"about":{"type":"string"},"out":{"type":"string","description":"`json`, `stream`, `json|stream`, `text` or `interactive`."},"args":{"type":"array","items":{"$ref":"#/$defs/ArgSpec"},"description":"Its positionals."},"options":{"type":"array","items":{"$ref":"#/$defs/TreeOption"},"description":"Its own flags (the global ones are the document's `globals`)."},"v2":{"type":"array","items":{"type":"string"},"description":"v2's words for it, kept forever (plan/11 §12)."},"hidden":{"type":"boolean"},"implemented":{"type":"boolean","description":"Whether this build runs it; one that does not says `not-available` (exit 1)."},"ops":{"type":"array","items":{"type":"string"},"description":"The hub ops whose v2 command this is (schema/ops.json `cli.path`)."}},"required":["name","usage","about","out","args","options","implemented"],"description":"The tree as `help --json` gives it (plan/11 §3.3: /"the whole tree with flags and types/")./n`name`, `usage`, `about` and `options` are v2's fields (its `cli/schema.json` `help`)."},"TreeOption":{"type":"object","properties":{"flag":{"type":"string","description":"`--out`"},"type":{"type":"string","description":"`bool`, `string`, `list` or `enum`."},"name":{"type":"string","description":"Its id (a positional's name, a flag's long name)."},"kind":{"type":"string","description":"`positional` or `flag`."},"short":{"type":["string","null"],"minLength":1,"maxLength":1},"required":{"type":"boolean"},"multiple":{"type":"boolean","description":"Several values (a positional's `...`, a flag given several times)."},"value":{"type":["string","null"],"description":"The value's name in the help (`S`, `FILE`); none for a switch."},"values":{"type":"array","items":{"type":"string"},"description":"The only values it takes."},"env":{"type":["string","null"],"description":"The environment variable that gives it (global flags)."},"about":{"type":"string"}},"required":["flag","type","name","kind","required","multiple"],"description":"A flag of a command: v2's `flag`, `type` and `about`, and the rest of its [`ArgSpec`]."},"StatusDoc":{"type":"object","properties":{"running":{"type":"boolean"},"protocol":{"type":["integer","null"],"format":"uint64","minimum":0,"description":"The hub's Link protocol (0: a hub that did not say)."},"phone":{"type":["boolean","null"],"description":"Whether phone access is on (v3: always off; its hub says null)."},"windows":{"type":["array","null"],"items":{"$ref":"#/$defs/StatusWindow"},"description":"The app's windows the hub has, the proven one marked (`proven`, v3's hub only)."},"chats":{"anyOf":[{"$ref":"#/$defs/ChatCounts"},{"type":"null"}],"description":"The chats, by state."}},"required":["running"],"additionalProperties":true,"description":"`faustian status`: whether Faustian runs (exit 3 when not), in v2's fields (`status` and/n`status.running` of v2's `cli/schema.json`), and the rest of the hub's `hub.status`."},"StatusWindow":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"},"chats":{"type":"integer","format":"uint64","minimum":0,"description":"The chats it shows."}},"required":["id","label","chats"],"additionalProperties":true},"ChatCounts":{"type":"object","properties":{"total":{"type":"integer","format":"uint64","minimum":0},"working":{"type":"integer","format":"uint64","minimum":0,"description":"At work (state `running`)."},"waiting":{"type":"integer","format":"uint64","minimum":0,"description":"Waiting for a permission answer (state `permission`)."},"idle":{"type":"integer","format":"uint64","minimum":0}},"required":["total","working","waiting","idle"]},"ChatListDoc":{"type":"object","properties":{"chats":{"type":"array","items":{"$ref":"#/$defs/ChatRow"}}},"required":["chats"],"description":"`faustian chat list` (v2's `chats`): the chats, v2's fields first (`chats` of v2's/n`cli/schema.json`), then what the hub adds."},"ChatRow":{"type":"object","properties":{"key":{"type":"string","description":"`<window>:<chat>`: what the other commands take."},"window":{"type":"string","description":"The window's id (v3: the hub's, empty when it did not say)."},"nickname":{"type":"string"},"tool":{"type":"string","description":"The agent tool's id (`claude`, `codex`, …)."},"toolName":{"type":"string"},"account":{"type":"string","description":"The account's label."},"folder":{"type":"string"},"state":{"type":"string","description":"`starting`, `idle`, `running`, `permission`, `failed`, … (an open set).","x-open-enum":true},"waitingPermission":{"type":"boolean"},"autoApprove":{"type":"boolean"}},"required":["key","window","nickname","tool","toolName","account","folder","state","waitingPermission","autoApprove"],"additionalProperties":true},"ChatShowDoc":{"type":"object","properties":{"chat":{"type":"string"},"nickname":{"type":"string"},"state":{"type":"string"},"total":{"type":"integer","format":"uint64","minimum":0,"description":"The chat's items in all."},"nextBefore":{"type":["integer","null"],"format":"uint64","minimum":0,"description":"Where the page before this one ends (`--before`); null at the chat's start."},"items":{"type":"array","items":true,"description":"The items, oldest first, each with its place (`at`) and `kind` (`schema/chat-items.json`)."},"permission":{"description":"The chat's open permission card, if one is."}},"required":["chat","nickname","state","total","items"],"description":"`faustian chat show` (v2's `show`): a page of a chat, as the hub's `chat.read` gives it."},"AccountListDoc":{"type":"object","properties":{"accounts":{"type":"array","items":{"$ref":"#/$defs/AccountRow"}}},"required":["accounts"],"description":"`faustian account list` (v2's `accounts`)."},"AccountRow":{"type":"object","properties":{"id":{"type":"string"},"toolName":{"type":"string"},"label":{"type":"string"}},"required":["id","toolName","label"],"additionalProperties":true},"ProjectListDoc":{"type":"object","properties":{"projects":{"type":"array","items":{"$ref":"#/$defs/ProjectRow"}}},"required":["projects"],"description":"`faustian project list` (v2's `projects`): the folders Faustian knows."},"ProjectRow":{"type":"object","properties":{"name":{"type":"string"},"path":{"type":"string"}},"required":["name","path"],"additionalProperties":true},"PermListDoc":{"type":"object","properties":{"permissions":{"type":"array","items":{"$ref":"#/$defs/PermCard"}}},"required":["permissions"],"description":"`faustian perm list` (v2's `permissions`): the open permission cards, oldest chat first."},"PermCard":{"type":"object","properties":{"chat":{"type":"string","description":"The chat's key."},"nickname":{"type":"string"},"id":{"type":"string","description":"The card's id (`--card`)."},"title":{"type":"string"},"options":{"type":"array","items":true,"description":"`{id, label, kind}` each."}},"required":["chat","nickname","id","title","options"],"additionalProperties":true},"CompletionDoc":{"type":"object","properties":{"shell":{"type":"string","description":"`zsh`, `bash` or `fish`."},"script":{"type":"string"}},"required":["shell","script"],"description":"`faustian completion <shell>`: the script (its text is the script alone)."},"HubStatusDoc":{"$ref":"#/$defs/HubStatus","description":"`faustian hub status`: the life-cycle files, read without connecting (HUB-12)."},"HubStatus":{"type":"object","properties":{"v":{"type":"integer","format":"uint32","minimum":0},"type":{"type":"string"},"ok":{"type":"boolean"},"running":{"type":"boolean"},"state":{"type":"string","description":"`starting | ready | draining` while running; `stopping` (or `failed`, a start that/nfailed) while that hub is still exiting (`running: false`); `stopped` when its process is/ngone."},"stale":{"type":"boolean","description":"A `hub.json` is there but its process is gone without having written `stopping` or/n`failed`: the last hub crashed (or was killed), also while still starting. Counted in/n`crashes` already."},"pid":{"type":["integer","null"],"format":"uint32","minimum":0},"version":{"type":["string","null"]},"build":{"type":["string","null"]},"protocol":{"type":["integer","null"],"format":"uint32","minimum":0},"socket":{"type":["string","null"]},"httpPort":{"type":["integer","null"],"format":"uint16","minimum":0,"maximum":65535},"mcpPort":{"type":["integer","null"],"format":"uint16","minimum":0,"maximum":65535},"started":{"type":["integer","null"],"format":"uint64","minimum":0},"uptimeMs":{"type":["integer","null"],"format":"uint64","minimum":0},"crashes":{"type":"array","items":{"type":"integer","format":"uint64","minimum":0}},"crashLoop":{"type":"boolean","description":"[`crate::start::CRASH_LOOP`] or more unclean ends within the crash window: what HUB-28's/nsafe mode acts on."},"root":{"type":"string"},"lockFile":{"type":"string"},"hubJson":{"type":"string"},"logFile":{"type":"string"}},"required":["v","type","ok","running","state","stale","crashes","crashLoop","root","lockFile","hubJson","logFile"]},"SchemaDoc":{"type":"object","properties":{"name":{"type":"string","description":"`cli-output`, `ops` or `items`."},"schema":true},"required":["name","schema"],"description":"`faustian schema --json`: a schema in a document."},"KeymapCheckDoc":{"type":"object","properties":{"file":{"type":["string","null"],"description":"The file checked; null when none was given and the data root has no keymap.json."},"os":{"type":"string","description":"Whose keys were checked: `mac`, `win` or `linux` (this computer's)."},"clean":{"type":"boolean","description":"Nothing to fix: the file reads, every entry of it was taken, no layer has duplicates./nShadowing across layers (the Faustian keys over VS Code's) does not count."},"invalid":{"anyOf":[{"$ref":"#/$defs/KeymapInvalid"},{"type":"null"}],"description":"Where the file stops reading as JSON. The app ignores such a file and keeps the/ndefaults; the rest of this document is the defaults' report."},"taken":{"type":"integer","format":"uint","minimum":0,"description":"The file's entries that were taken (bindings and `-command` removals)."},"dropped":{"type":"array","items":{"$ref":"#/$defs/KeymapDropped"},"description":"The file's entries that were not, and why."},"bindings":{"type":"integer","format":"uint","minimum":0,"description":"The bindings of the map in force: VS Code's base, Faustian's keys and the file's."},"duplicates":{"type":"array","items":{"$ref":"#/$defs/KeymapConflict"},"description":"Two bindings of one layer on the same keys and `when`, doing different things: the/nearlier never runs."},"shadowed":{"type":"array","items":{"$ref":"#/$defs/KeymapConflict"},"description":"A binding a higher layer takes over (same keys, no `when` or the same one)."}},"required":["os","clean","taken","dropped","bindings","duplicates","shadowed"],"description":"`faustian ui keymap check`: a keymap.json over the default keys (plan/03 §3.5, 00fyzh/nUI-1.11). Read from files only: the app need not run."},"KeymapInvalid":{"type":"object","properties":{"line":{"type":"integer","format":"uint","minimum":0},"column":{"type":"integer","format":"uint","minimum":0},"message":{"type":"string"}},"required":["line","column","message"]},"KeymapDropped":{"type":"object","properties":{"key":{"type":"string","description":"The entry's `key` as written."},"command":{"type":"string","description":"The entry's `command` as written."},"reason":{"type":"string"}},"required":["key","command","reason"]},"KeymapConflict":{"type":"object","properties":{"keys":{"type":"string","description":"The chord, VS Code's way round with a space between keys (`cmd-k cmd-s`)."},"loser":{"$ref":"#/$defs/KeymapBinding","description":"The binding that never runs."},"winner":{"$ref":"#/$defs/KeymapBinding","description":"The one that runs instead."}},"required":["keys","loser","winner"]},"KeymapBinding":{"type":"object","properties":{"action":{"type":"string"},"args":true,"when":{"type":["string","null"]},"layer":{"type":"string","description":"`base` (VS Code's defaults), `faustian` or `user`."}},"required":["action","layer"]}},"$ref":"#/$defs/chat.list"}}
+
+```
+
+```console
+$ faustian schema machine accept
+? 1
+faustian: `faustian computer accept` has no document schema in this build yet
+
+```
+
+```console
+$ faustian chat --json
+{"v":1,"type":"chat.list","ok":true,"chats":[{"key":"w:c","window":"w","nickname":"Recep","tool":"claude","toolName":"claude","account":"","folder":"","state":"idle","waitingPermission":false,"autoApprove":false}]}
+
+```
+
+```console
+$ faustian chats
+CHAT   AGENT   STATE  PROJECT  TITLE
+Recep  claude  idle
+
+```
+
+```console
+$ faustian browser --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian browser pages` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian plan
+An item's plan
+
+Usage: faustian plan [OPTIONS] [COMMAND]
+
+Commands:
+  start     Start an item's plan
+  accept    Accept a plan
+  discard   Discard a plan
+  versions  A plan's versions
+  save      Save a plan
+  drop      Drop a plan
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default: the app's data root)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian ./src --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian open` is not in this build yet","exit":1}}
+
+```

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "S12 bench harness: `faustian --bench <scenario>` and an outside process probe"
+description = "S12 bench harness: `faustian-bench --bench <scenario>` and an outside process probe"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -12,6 +12,9 @@ serde = { version = "1", features = ["derive"] }
 # off by one ulp, e.g. 15.333549499511719 → 15.33354949951172).
 serde_json = { version = "1", features = ["float_roundtrip"] }
 memchr = "2"
+
+# Used only by the macOS sampler (proc_pidinfo); on Windows it was an unused dependency.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]

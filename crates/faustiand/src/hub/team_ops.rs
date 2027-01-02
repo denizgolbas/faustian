@@ -14,10 +14,16 @@
 //!   (`label`: the sender's nickname, `from`: its key), waiting its turn as the user's would
 //!   (never into a running turn). The turn that takes it answers it: the answer comes back to
 //!   the sender as a message the same way; with `wait`, in this call (`status: "answered"`,
-//!   `answer`) when it comes within `timeoutSeconds`, else as a message (`status: "waiting"`).
+//!   `answer`) when it comes within `timeoutSeconds`, else as a message (`status: "waiting"`);
+//!   when the chat's agent cannot be started (again), at once `status: "not_started"` with `why`
+//!   (the start's notice code), the message still waiting there ([`Hub::team_not_started`]).
 //!   Refused: `team_own_chat {}`, `team_closed {chat}`, `team_empty {}`, `team_too_long {max}`,
 //!   `team_hops {max}` (the chat says the chain stopped), `team_rate {max, seconds}`,
-//!   `team_pending {max}`, `team_circle {chat}` (that chat waits for this one's answer). A chat
+//!   `team_pending {max}`, `team_circle {chat}` (that chat waits for this one's answer). To a
+//!   chat on the caller's work (plan/18 `mcp.sameWorkFree` on, the default): none of
+//!   `team_hops`, `team_rate`, `team_pending` (and the chain's count does not grow), only the
+//!   loop guard `team_same_work_hourly {max}` (`agents.sameWorkHourly` messages to chats on its
+//!   work in an hour, until the user writes to it), as v2's `sameWorkCharge`. A chat
 //!   the user stops, closes or deletes cuts its chain: what it waits for ends at once
 //!   (`team_stopped {chat}`, `team_closed {chat}`), what it sent that has not gone is dropped,
 //!   and no answer comes back to it; a message the user takes back says so (`team_taken_back
@@ -27,7 +33,11 @@
 //!   of a chat, newest last, ending before position `before` (the end when not given; `at` is
 //!   an item's position, `total` how many the chat has): its user and agent texts (a message
 //!   another agent or the hub wrote says `from`) and the titles of its tool calls; never a
-//!   permission question, an attachment or a kept image's place. `limit` positions (20 when
+//!   permission question, an attachment or a kept image's place. The question its agent waits
+//!   on (the latest open one) is the page's `permission {id, title, detail, toolKind?, options:
+//!   [{id, label, kind}]}`, as v2's, for an outside client with the permissions grant (`id` is
+//!   the item it answers with `answer_permission`) and the user's own `chat.read`; never for
+//!   another agent, which answers none (what the question is about stays the user's). `limit` positions (20 when
 //!   not given, at most [`limits::READ_LIMIT`]), each text cut at `maxChars` characters (2000
 //!   when not given) as v2 cuts it, and at most [`limits::READ_CHARS`] in all; `nextBefore` (null
 //!   at the start) is the `before` of the page before it, and `more` says there is one.
@@ -59,7 +69,17 @@
 //!   the caller is closed or deleted), `nickname_taken {nickname}`, `nickname_too_long {max}`,
 //!   `team_start_failed {error}`, `team_no_account {account}`,
 //!   `team_account_group {account, group, yours, may}` (an account of another group: v2's words,
-//!   naming both groups and the accounts it may use).
+//!   naming both groups and the accounts it may use). A start on the caller's work (in its
+//!   folder or one inside it, or in its item's project, with `mcp.sameWorkFree` on) counts in
+//!   no chain and no rate: only the loop guards `team_same_work_starts {max}`
+//!   (`agents.sameWorkStarts` in an hour) and, with a prompt, `team_same_work_hourly {max}`.
+//!   Refused `team_group_running {max}` while `agents.groupRunning` agents (plan/18, 12 by
+//!   default) are at work (starting, in a turn, or asking) on the work it goes into: its item's
+//!   project when the folder is in it, else the folder's tree (v2's `groupHold`).
+//!   A start past the deepest chain ([`limits::DEPTH`]) asks the user first with plan/18's
+//!   `agents.nestedStart` "ask" (its default): a `more_items` card in the caller's chat with
+//!   `what: "nested"` (v2's `mcpMoreNested`, [`more`]); allowed, the start runs again and the
+//!   chat is not asked again; denied or unanswered, and with "no", `team_depth {max}`.
 //!
 //! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`), `team.flag` (`set_chat_flag`),
 //!   `team.accounts` (`list_accounts`), `team.option` (`set_chat_option`) and
@@ -91,7 +111,7 @@ use faustian_hub_wire::{HubError, Listener};
 use faustian_link::discover::Address;
 use faustian_link::transport::BoxIo;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -306,6 +326,54 @@ fn count_sent(e: &mut Entry) -> Result<(), Notice> {
     ))
 }
 
+/// A message to a chat on the sender's work (`sent`: the times of the last hour's), as v2's
+/// `sameWorkCharge`: past `max` in an hour it looks like a loop and is refused until the user
+/// writes to the chat (which forgets them).
+fn count_same(sent: &mut VecDeque<Instant>, max: usize) -> Result<(), Notice> {
+    if held_an_hour(sent, max) {
+        return Err(Notice::new(
+            "team_same_work_hourly",
+            json!({"max": max}),
+            format!(
+                "You have sent {max} messages to agents on your work in the last hour, which looks like a loop; Faustian holds more until the user writes to your chat."
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// An agent started on the starter's work (`started`: the last hour's), as v2's
+/// `SAME_WORK_STARTS`: past `max` in an hour it is refused until the user writes to the chat.
+fn count_same_start(started: &mut VecDeque<Instant>, max: usize) -> Result<(), Notice> {
+    if held_an_hour(started, max) {
+        return Err(Notice::new(
+            "team_same_work_starts",
+            json!({"max": max}),
+            format!(
+                "You have started {max} agents in the last hour, which looks like a loop; Faustian holds more until the user writes to your chat."
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `times` holds `max` in the last hour already (then nothing is counted); else now is.
+fn held_an_hour(times: &mut VecDeque<Instant>, max: usize) -> bool {
+    let now = Instant::now();
+    let hour = std::time::Duration::from_secs(3600);
+    while times
+        .front()
+        .is_some_and(|t| now.saturating_duration_since(*t) >= hour)
+    {
+        times.pop_front();
+    }
+    if times.len() >= max {
+        return true;
+    }
+    times.push_back(now);
+    false
+}
+
 /// The key of the chat that started `e`, if an agent did.
 fn starter(e: &Entry) -> Option<&str> {
     e.chat.started_by.as_ref().and_then(|b| b["chat"].as_str())
@@ -417,6 +485,12 @@ impl Hub {
     }
 }
 
+/// A v2 tool whose op v3 does not have yet ([`crate::mcp::NOT_YET`]): `not_yet {tool, item}`.
+fn not_yet(op: &str) -> Notice {
+    let (tool, item, words) = crate::mcp::not_yet_notice(op).expect("an op of NOT_YET");
+    Notice::new("not_yet", json!({"tool": tool, "item": item}), words)
+}
+
 fn team_off() -> Notice {
     Notice::new(
         "team_off",
@@ -520,7 +594,7 @@ fn target<'a>(
     let views: Vec<reach::Chat> = chats.values().map(view).collect();
     let mine = chats.get(me).map(view).ok_or_else(team_off)?;
     let p = crate::reach_file::pair(me, key);
-    match reach::can_message(seen.setting, &views, &mine, &view(e)) {
+    match reach::can_message(seen.setting, seen.same.free, &views, &mine, &view(e)) {
         Value::Bool(true) => Ok(e),
         _ if seen.open.contains(&p) => Ok(e),
         Value::Bool(false) => Err(Notice::new(
@@ -568,6 +642,7 @@ fn view(e: &Entry) -> reach::Chat<'_> {
         folder: e.session.real_folder.as_deref().unwrap_or(&e.chat.folder),
         team: e.chat.team,
         started_by: starter(e),
+        project: e.session.work_project.as_deref(),
     }
 }
 
@@ -618,14 +693,17 @@ fn list(
                 "starred": c.starred, "important": c.important, "team": c.team});
             if c.team {
                 row["options"] = json!(c.options);
-                if let Some(by) = &c.started_by {
-                    row["startedBy"] = by.clone();
-                }
+            }
+            // Who started it: a team chat's agent, or an MCP client outside Faustian (by name).
+            if let Some(by) = &c.started_by {
+                row["startedBy"] = by.clone();
             }
             if let Some(mine) = &mine {
                 let to = view(e);
                 row["canMessage"] = can_message(seen, &views, mine, &to);
-                if let Some(why) = reach::same_work(&views, mine, &to) {
+                if seen.same.free
+                    && let Some(why) = reach::same_work(&views, mine, &to)
+                {
                     row["sameWork"] = json!(why);
                 }
             }
@@ -646,7 +724,7 @@ fn can_message(
     let open = seen
         .open
         .contains(&crate::reach_file::pair(from.key, to.key));
-    match reach::can_message(seen.setting, views, from, to) {
+    match reach::can_message(seen.setting, seen.same.free, views, from, to) {
         Value::Bool(false) | Value::String(_) if open => json!(true),
         can => can,
     }
@@ -666,10 +744,11 @@ pub(super) fn set_peers(
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     seen.setting.word().hash(&mut h);
+    seen.same.free.hash(&mut h);
     seen.open.hash(&mut h);
     for e in chats.values() {
         let v = view(e);
-        (v.key, v.folder, v.team, v.started_by).hash(&mut h);
+        (v.key, v.folder, v.team, v.started_by, v.project).hash(&mut h);
         (&e.chat.nickname, e.chat.closed).hash(&mut h);
     }
     let now = h.finish();
@@ -730,12 +809,14 @@ fn read(
 ) -> Result<Value, Notice> {
     let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
     let e = target(chats, me, seen, name)?;
-    Ok(page(e, args))
+    Ok(page(e, args, false))
 }
 
 /// A page of `e` as `team.read` and the hub's own `chat.read` give it (v2's `chat.read`
-/// arguments: `before`, `limit`, `maxChars`).
-pub(super) fn page(e: &Entry, args: &Map<String, Value>) -> Value {
+/// arguments: `before`, `limit`, `maxChars`); with `question`, the question its agent waits on
+/// ([`open_question`]): for the user's own clients and an outside client with the permissions
+/// grant, never another agent.
+pub(super) fn page(e: &Entry, args: &Map<String, Value>, question: bool) -> Value {
     let number = |k: &str| {
         args.get(k)
             .and_then(Value::as_u64)
@@ -778,8 +859,32 @@ pub(super) fn page(e: &Entry, args: &Map<String, Value>) -> Value {
     }
     items.reverse();
     let next = (first > 0).then_some(first);
-    json!({"chat": e.chat.key, "nickname": e.chat.nickname, "state": e.chat.state,
-        "items": items, "total": total, "nextBefore": next, "more": next.is_some()})
+    let mut out = json!({"chat": e.chat.key, "nickname": e.chat.nickname, "state": e.chat.state,
+        "items": items, "total": total, "nextBefore": next, "more": next.is_some()});
+    if let Some(p) = open_question(e, max).filter(|_| question) {
+        out["permission"] = p;
+    }
+    out
+}
+
+/// The agent's permission question `e` waits on (its latest open one) as v2's page gives it:
+/// `{id, title, detail, toolKind?, options: [{id, label, kind}]}`, the detail cut at `max`;
+/// `id` is what `answer_permission` takes. A card of the hub's own is the user's, not here.
+fn open_question(e: &Entry, max: usize) -> Option<Value> {
+    let (id, &(_, n)) = e.session.perms.iter().max_by_key(|(_, (_, n))| *n)?;
+    let p = e.chat.items.get(n)?;
+    let options: Vec<Value> = p["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|o| json!({"id": o["id"], "label": o["name"], "kind": o["kind"]}))
+        .collect();
+    let mut q = json!({"id": id, "title": p["title"].as_str().unwrap_or(""),
+        "detail": cut(p["detail"].as_str().unwrap_or(""), max), "options": options});
+    if let Some(k) = p["toolKind"].as_str() {
+        q["toolKind"] = json!(k);
+    }
+    Some(q)
 }
 
 /// `text` cut at `max` characters as v2 cuts a page's text: its start, and how many more.
@@ -1029,8 +1134,11 @@ impl Hub {
         // `agentsIf`): a tool the user has not let agents use is not listed.
         if op == "team.whoami" {
             let may = self.reach.lock().unwrap().saved.may_create_projects;
+            // v2's defaults where v3 has no switch yet: the agent browser on
+            // (faustian.browser.agents, n7aczp), running jobs off (agentsMayRun, ffpya0).
             return Ok(Answer::Now(
-                json!({"role": "chat", "mayCreateProjects": may}),
+                json!({"role": "chat", "mayCreateProjects": may,
+                "mayBrowse": true, "mayRunJobs": false}),
             ));
         }
         // What a chat's token may do: v2's table ([`crate::mcp::agent_may`]), here as there.
@@ -1068,6 +1176,7 @@ impl Hub {
             "team.updateItems" => self.team_items(&me, "items.update", args),
             "team.limits" => self.team_limits(args),
             "team.setLimit" => self.team_set_limit(&me, args),
+            _ if crate::mcp::not_yet_notice(op).is_some() => Err(not_yet(op)),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
@@ -1216,8 +1325,10 @@ impl Hub {
             }
             "team.read" => {
                 let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-                find(&chats, name).map(|e| Answer::Now(page(e, args)))
+                let question = c.grants.contains(&"permissions");
+                find(&chats, name).map(|e| Answer::Now(page(e, args, question)))
             }
+            _ if crate::mcp::not_yet_notice(op).is_some() => Err(not_yet(op)),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
@@ -1285,7 +1396,52 @@ where
     Some(f.await)
 }
 
+/// A start past the deepest chain refused (`asked`: the user said no, or did not answer).
+fn too_deep(asked: bool) -> Notice {
+    let max = limits::DEPTH;
+    let also = if asked {
+        ", and the user did not allow more"
+    } else {
+        ""
+    };
+    Notice::new(
+        "team_depth",
+        json!({"max": max}),
+        format!("A chain of agents starting agents is at most {max} deep{also}."),
+    )
+}
+
 impl Hub {
+    /// `team.start` from `me` past the deepest chain (`depth`): a card in `me` asks the user
+    /// (v2's `mcpMoreNested`); allowed, `me`'s agent may start agents deeper from now on, and
+    /// the start runs again from the start, every check made again.
+    fn ask_deeper(
+        self: &Arc<Self>,
+        me: &str,
+        args: &Map<String, Value>,
+        depth: u32,
+    ) -> Result<Answer, Notice> {
+        let most = u64::from(limits::DEPTH);
+        let Some((rx, id)) = self.open_card(me, "nested", u64::from(depth), most)? else {
+            return Err(too_deep(true));
+        };
+        (self.say)("team.nested_ask", json!({"chat": me, "depth": depth}));
+        let hub = self.clone();
+        let (me, args) = (me.to_string(), args.clone());
+        Ok(Answer::Later(Box::pin(async move {
+            let allow = hub.card_answer(&id, rx).await;
+            (hub.say)(
+                "team.nested",
+                json!({"chat": me, "depth": depth, "allowed": allow}),
+            );
+            if !allow {
+                return Err(too_deep(true));
+            }
+            hub.with_chat(&me, |e| e.session.deeper_ok = true);
+            ask::settle(hub.team_start(&me, &args)).await
+        })))
+    }
+
     /// `team.send` from `me`.
     fn team_send(self: &Arc<Self>, me: &str, args: &Map<String, Value>) -> Result<Answer, Notice> {
         let text = args.get("text").and_then(Value::as_str).unwrap_or("");
@@ -1296,6 +1452,14 @@ impl Hub {
         let mut chats = self.chats.lock().unwrap();
         let target = target(&chats, me, &seen, name)?;
         let to = target.chat.key.clone();
+        // On the caller's work, with the same work free: the loop guard only (v2's
+        // `sameWorkCharge`).
+        let same = seen.same.free && {
+            let views: Vec<reach::Chat> = chats.values().map(view).collect();
+            chats
+                .get(me)
+                .is_some_and(|m| reach::same_work(&views, &view(m), &view(target)).is_some())
+        };
         if to == me {
             return Err(Notice::new(
                 "team_own_chat",
@@ -1322,12 +1486,19 @@ impl Hub {
             return self.deliver(me, &to, text, 0, wait);
         }
         let from = chats.get_mut(me).ok_or_else(team_off)?;
+        if same {
+            count_same(&mut from.session.same_sent, seen.same.hourly)?;
+            let hops = from.session.turn_hops;
+            drop(st);
+            drop(chats);
+            return self.deliver(me, &to, text, hops, wait);
+        }
         let hops = from.session.turn_hops + 1;
         if hops > limits::hops() {
             return Err(chain_stopped(from));
         }
-        if st.pending.values().filter(|p| p.from == me).count() >= limits::PENDING {
-            let max = limits::PENDING;
+        let max = seen.caps.waiting;
+        if st.pending.values().filter(|p| p.from == me).count() >= max {
             return Err(Notice::new(
                 "team_pending",
                 json!({"max": max}),
@@ -1354,8 +1525,10 @@ impl Hub {
         }
         let text = first_message(args)?;
         let asked = args.get("folder").and_then(Value::as_str).unwrap_or("");
-        let (account, base, name, depth, hops, team, known) = {
-            let mut chats = self.chats.lock().unwrap();
+        let rules = self.seen();
+        let same_rules = rules.same;
+        let (account, base, name, depth, hops, team, known, real_base, project, deeper) = {
+            let chats = self.chats.lock().unwrap();
             let e = chats.get(me).ok_or_else(team_off)?;
             if let Some(by) = starter(e)
                 && chats.get(by).is_none_or(|s| s.chat.closed)
@@ -1367,13 +1540,11 @@ impl Hub {
                 ));
             }
             let depth = e.chat.team_depth + 1;
-            if depth > limits::DEPTH {
-                let max = limits::DEPTH;
-                return Err(Notice::new(
-                    "team_depth",
-                    json!({"max": max}),
-                    format!("A chain of agents starting agents is at most {max} deep."),
-                ));
+            // Past the deepest chain: the user is asked (plan/18 `agents.nestedStart` "ask", v2's
+            // question), once for the chat; with "no" it is refused.
+            let deeper = depth > limits::DEPTH && !e.session.deeper_ok;
+            if deeper && !rules.caps.nested_ask {
+                return Err(too_deep(false));
             }
             let started = || {
                 chats
@@ -1396,11 +1567,12 @@ impl Hub {
                     format!("{busy} chats agents started are open already."),
                 ));
             }
-            let e = chats.get_mut(me).expect("found above");
-            let hops = e.session.turn_hops + 1;
-            if hops > limits::hops() {
-                return Err(chain_stopped(e));
-            }
+            let e = chats.get(me).expect("found above");
+            // The chain's count is checked once the folder says whether the start is on the
+            // caller's work (then it is not: v2's same-work start).
+            let hops = e.session.turn_hops;
+            let real_base = e.session.real_folder.clone();
+            let project = e.session.work_project.clone();
             let c = &e.chat;
             let (account, base, name, team) = (
                 c.account.clone(),
@@ -1411,10 +1583,60 @@ impl Hub {
             let known: std::collections::BTreeSet<String> =
                 chats.values().map(|e| e.chat.folder.clone()).collect();
             let known: Vec<String> = known.into_iter().collect();
-            (account, base, name, depth, hops, team, known)
+            (
+                account, base, name, depth, hops, team, known, real_base, project, deeper,
+            )
         };
         let never = Never::new(crate::places::home().as_deref(), &self.root);
         let folder = inside(&base, asked, &known, &never)?;
+        if deeper {
+            return self.ask_deeper(me, args, depth);
+        }
+        // In its own folder (or one inside it) or its item's project: on its work, free but for
+        // the loop guards (v2's `sameWorkFolder` or `workFolders`, with `mcp.sameWorkFree` on).
+        let same = same_rules.free
+            && (reach::same_folder(real_base.as_deref().unwrap_or(&base), &folder)
+                || project
+                    .as_deref()
+                    .is_some_and(|p| Path::new(&folder).starts_with(p)));
+        let hops = {
+            let mut chats = self.chats.lock().unwrap();
+            // The work the start goes into (its item's project when the folder is in it, else
+            // the folder's tree): past `agents.groupRunning` of its agents at work, refused, as
+            // v2's `groupHold`.
+            let in_project = project
+                .as_deref()
+                .filter(|p| Path::new(&folder).starts_with(p));
+            let busy = chats
+                .values()
+                .filter(|c| !c.chat.closed)
+                .filter(|c| matches!(c.chat.state.as_str(), "running" | "permission" | "starting"))
+                .map(view)
+                .filter(|v| {
+                    in_project.is_some_and(|p| v.project == Some(p))
+                        || reach::same_folder(v.folder, &folder)
+                })
+                .count();
+            let most = rules.caps.group_running;
+            if busy >= most {
+                return Err(Notice::new(
+                    "team_group_running",
+                    json!({"max": most}),
+                    format!(
+                        "{most} agents are already busy on this work; start more once some finish."
+                    ),
+                ));
+            }
+            let e = chats.get_mut(me).ok_or_else(team_off)?;
+            if same {
+                count_same_start(&mut e.session.same_starts, same_rules.starts)?;
+                hops
+            } else if hops + 1 > limits::hops() {
+                return Err(chain_stopped(e));
+            } else {
+                hops + 1
+            }
+        };
         let account = match args.get("account").and_then(Value::as_str).map(str::trim) {
             Some(asked) if !asked.is_empty() => self.account_to_start(&account, asked)?,
             _ => account,
@@ -1422,13 +1644,13 @@ impl Hub {
         // Only a start with a first message is a message, as v2 charged one: a start alone is
         // held by the starts' own limits (children, depth), not the rate.
         if text.is_some() {
-            count_sent(
-                self.chats
-                    .lock()
-                    .unwrap()
-                    .get_mut(me)
-                    .ok_or_else(team_off)?,
-            )?;
+            let mut chats = self.chats.lock().unwrap();
+            let e = chats.get_mut(me).ok_or_else(team_off)?;
+            if same {
+                count_same(&mut e.session.same_sent, same_rules.hourly)?;
+            } else {
+                count_sent(e)?;
+            }
         }
         let by = json!({"chat": me, "name": name});
         let given = |k: &str| {
@@ -1589,6 +1811,7 @@ impl Hub {
             .into_iter()
             .filter_map(|k| given(k).map(|v| (k, v.to_string())))
             .collect();
+        let name = format!("{} (MCP)", c.name);
         let (key, nickname, _) = self
             .new_chat(
                 &account,
@@ -1598,10 +1821,11 @@ impl Hub {
                 None,
                 Default::default(),
                 start_with,
-                |_| {},
+                // Its starter by name, with no chat (v2: an outside agent's start has its name
+                // and no key).
+                |chat| chat.started_by = Some(json!({"name": name})),
             )
             .map_err(start_failed)?;
-        let name = format!("{} (MCP)", c.name);
         self.with_chat(&key, |e| {
             e.chat.notice(&Notice::new(
                 "started_by_client",
@@ -1787,6 +2011,30 @@ impl Hub {
         drop(chats);
         self.next_turn(&p.from);
         self.with_chat(&p.from, set_waiting);
+    }
+
+    /// Chat `e`'s agent could not start (`why`): a call waiting for the answer of a team message
+    /// to it hears so at once, `status: "not_started"` with `why` (the start's notice code),
+    /// instead of waiting its time out (v2 refused a message to a chat that could not start:
+    /// "{name} is closed or could not start"). The message stays in the chat and goes once its
+    /// agent starts; its answer then comes as a new message (to an outside client: its
+    /// wait_reply).
+    pub(in crate::hub) fn team_not_started(&self, e: &Entry, why: &Notice) {
+        let mut st = self.team.lock().unwrap();
+        let name = &e.chat.nickname;
+        for (id, p) in st.pending.iter_mut().filter(|(_, p)| p.to == e.chat.key) {
+            let Some(w) = p.waiter.take() else {
+                continue;
+            };
+            let _ = w.send(Ok(json!({
+                "messageId": id.to_string(), "chat": e.chat.key, "nickname": name,
+                "status": "not_started", "why": why.code,
+                "note": format!(
+                    "{name} could not start: {} The message waits and goes once it starts; its answer then comes to your chat as a new message, or call wait_reply with this messageId.",
+                    why.text.trim()
+                ),
+            })));
+        }
     }
 
     /// Team message `msg` will get no answer (the user took it back): its waiting call hears

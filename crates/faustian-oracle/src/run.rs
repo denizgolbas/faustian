@@ -68,6 +68,9 @@ pub struct FileResult {
 pub struct RunOpts {
     pub hub: Hub,
     pub hub_bin: Option<PathBuf>,
+    /// The CLI lane (rfmv8x): v2's `cli/faustian.js` starts run this binary instead
+    /// (testing/oracle/preload.js, FAUSTIAN_ORACLE_CLI). Its failures are in transit, not red.
+    pub cli_bin: Option<PathBuf>,
     /// The `build` the chosen hub writes into hub.json (node: `node-sea`, rust: `rust`).
     pub expect_build: String,
     pub ext: PathBuf,
@@ -146,6 +149,9 @@ pub struct Evidence {
     /// Hub starts the preload refused: the hub's home was not a scratch folder (red in every lane).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
+    /// CLI starts redirected to these programs (the CLI lane).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cli: Vec<String>,
 }
 
 impl Evidence {
@@ -229,6 +235,29 @@ impl Evidence {
 }
 
 impl Evidence {
+    /// Why a CLI-lane file does not count as run against the Rust CLI; None when it does: at
+    /// least one CLI start redirected, and no CLI start (or v2 CLI process) the oracle missed.
+    pub fn cli_verdict(&self) -> Option<String> {
+        let missed: Vec<&String> = self
+            .unredirected
+            .iter()
+            .filter(|u| u.contains("cli-"))
+            .collect();
+        if !missed.is_empty() {
+            return Some(format!(
+                "CLI started without the oracle: {}",
+                missed
+                    .iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        self.cli
+            .is_empty()
+            .then(|| "the test started no CLI (nothing ran the Rust CLI)".into())
+    }
+
     /// Red in every lane: a hub start would have kept its data outside the scratch folders.
     pub fn refused_verdict(&self) -> Option<String> {
         (!self.refused.is_empty())
@@ -278,6 +307,7 @@ pub fn evidence(log: &str) -> Evidence {
                 e.unredirected
                     .push([a, b].into_iter().flatten().collect::<Vec<_>>().join(" "));
             }
+            Some("cli") => e.cli.push(b.unwrap_or("-").to_string()),
             _ => {}
         }
     }
@@ -361,6 +391,10 @@ fn run_one(o: &RunOpts, i: usize, file: &str) -> FileResult {
         &mut cmd,
         &crate::sandbox::launch_command(&o.node, &stub, &log),
     );
+    match &o.cli_bin {
+        Some(bin) => cmd.env("FAUSTIAN_ORACLE_CLI", bin),
+        None => cmd.env_remove("FAUSTIAN_ORACLE_CLI"),
+    };
     match (&o.hub_bin, o.hub) {
         (Some(bin), Hub::Node | Hub::Rust) => {
             cmd.env("FAUSTIAN_ORACLE_HUB", bin)
@@ -402,6 +436,12 @@ fn run_one(o: &RunOpts, i: usize, file: &str) -> FileResult {
     } else {
         ev.verdict(&o.expect_build)
     };
+    // The CLI lane: the file must have run the Rust CLI (and only it).
+    let proof = match (proof, &o.cli_bin) {
+        (Some(p), _) => Some(p),
+        (None, Some(_)) => ev.cli_verdict(),
+        (None, None) => None,
+    };
     let redirected = proof.is_none();
     let launched = !ev.launched.is_empty() || !ev.refused.is_empty();
     if let Some(p) = proof {
@@ -414,6 +454,8 @@ fn run_one(o: &RunOpts, i: usize, file: &str) -> FileResult {
         _ if launched => Status::Red,
         (true, _) => Status::Green,
         (false, Hub::Rust) => Status::Transit,
+        // The CLI lane: what the Rust CLI does not do yet is in transit (rfmv8x), not red.
+        (false, _) if o.cli_bin.is_some() => Status::Transit,
         (false, _) => Status::Red,
     };
     FileResult {

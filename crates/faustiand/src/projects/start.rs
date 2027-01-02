@@ -65,6 +65,7 @@ impl Plan<'_> {
         Bound {
             runtime_file: self.runtime_file.clone(),
             folder: self.p.folder.clone(),
+            project: self.p.id.clone(),
             item: self.now.id.clone(),
         }
     }
@@ -75,6 +76,7 @@ impl Plan<'_> {
 pub struct Bound {
     runtime_file: PathBuf,
     folder: PathBuf,
+    project: String,
     item: String,
 }
 
@@ -84,6 +86,7 @@ impl Bound {
         Bound {
             runtime_file,
             folder: p.folder.clone(),
+            project: p.id.clone(),
             item: item.to_string(),
         }
     }
@@ -91,6 +94,11 @@ impl Bound {
     /// The project's folder.
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// The project's id.
+    pub fn project(&self) -> &str {
+        &self.project
     }
 
     /// The item's id.
@@ -247,6 +255,7 @@ pub fn last_worker(all: &Projects, args: &Map<String, Value>) -> Result<Last, Hu
         bound: Bound {
             runtime_file,
             folder: p.folder.clone(),
+            project: p.id.clone(),
             item: it.id.clone(),
         },
     })

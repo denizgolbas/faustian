@@ -96,6 +96,9 @@ ul, ol { list-style: none; }
 .ibtn.on { background: var(--bg-4); color: var(--tx-1); }
 .ibtn .badge { position: absolute; top: 1px; right: 0; }
 .kbd { display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 18px; min-width: 18px; padding: 0 5px; border-radius: var(--r-xs); border: 1px solid var(--line-2); background: var(--bg-3); color: var(--tx-2); font: var(--w-medium) var(--t-micro)/1 var(--font-ui); white-space: nowrap; flex: none; }
+/* İpucu kipi (ekran 04, durum "ipucu"): ⌘ basılı tutulunca hedefin üstünde görünen tuş. Yalnız gösterir (aria-hidden);
+   yeri çizenin (left/top). Uygulamada focus.js ve üst çubuk aynı rozeti çizer. */
+.kbd.hint { position: absolute; z-index: 30; height: 20px; background: var(--focus); color: var(--bg-0); border-color: transparent; font-size: 11px; pointer-events: none; }
 .badge { display: inline-block; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ember); color: var(--ember-on); font: 700 10px/16px var(--font-ui); text-align: center; flex: none; }
 .badge.quiet { background: var(--bg-4); color: var(--tx-1); }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: var(--r-sm); background: var(--bg-3); border: 1px solid var(--line-1); color: var(--tx-2); font-size: var(--t-meta); white-space: nowrap; flex: none; }

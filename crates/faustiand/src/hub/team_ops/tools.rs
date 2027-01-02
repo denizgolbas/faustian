@@ -326,7 +326,8 @@ impl Hub {
                     .filter(|e| e.chat.key != me && !e.chat.closed)
                     .filter(|e| {
                         let to = super::view(e);
-                        crate::reach::can_message(seen.setting, &views, &mine, &to) == json!(true)
+                        crate::reach::can_message(seen.setting, seen.same.free, &views, &mine, &to)
+                            == json!(true)
                             || seen.open.contains(&crate::reach_file::pair(me, to.key))
                     })
                     .map(|e| e.chat.folder.clone())

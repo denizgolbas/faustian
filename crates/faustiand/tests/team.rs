@@ -212,7 +212,7 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     let tools = said(&c, &mine, Some("team-tools"), "team-tools").await;
     assert!(
         tools.ends_with(
-            " [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_items,update_items,get_limits,set_limit]"
+            " [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_items,update_items,get_limits,set_limit,list_machines,list_jobs,job_history,get_run,open_browser_page,list_browser_pages,navigate_page,read_page,screenshot_page,click_element,type_in_page,close_browser_page]"
         ),
         "{tools}"
     );
@@ -367,12 +367,11 @@ fn private_bytes(pid: u32) -> u64 {
 /// A chat's MCP server (`faustiand mcp`, one for each agent chat) costs at most half of what
 /// Faustian 2's Node server did (17 MB of its own, measured on macOS): at most 8 MB of memory
 /// of its own once it listed its tools and answered a call from the hub (g19yb1, CLI-1.13).
-/// A measurement, run by hand: `cargo test -p faustiand --test team -- --ignored
-/// a_chats_mcp_server_costs_at_most_half_of_v2s`. What the normal run checks is the cause, in
+/// Measured at every run where the system says a process's own memory (macOS, Linux; in CI
+/// the Linux runners' tests jobs). Its cause is checked everywhere, in
 /// `mcp::tests::the_tools_keep_only_their_ops_of_the_table`.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "a memory measurement, run by hand (--ignored)"]
 async fn a_chats_mcp_server_costs_at_most_half_of_v2s() {
     use std::io::{BufRead, BufReader, Write};
     let dir = scratch();
@@ -601,5 +600,165 @@ async fn an_agent_sees_no_permission_question_of_another_chat() {
     )
     .await
     .unwrap();
+    stop(c, &root).await;
+}
+
+/// v2's tools whose ops v3 does not have yet (g19yb1): a chat's agent lists them with v2's names
+/// and arguments, as v2's server listed them to it (the agent browser's on by default, running
+/// and cancelling jobs only once the user lets agents run them), and a call says they are not
+/// here yet and which work item brings them, after its arguments are checked as any call's are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v2s_tools_not_here_yet_are_listed_and_say_which_item_brings_them() {
+    use std::io::{BufRead, BufReader, Write};
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let work = dir.path().join("w");
+    std::fs::create_dir_all(&work).unwrap();
+    start(&c, &work, "hello", true).await;
+    let s = servers(&work)[0].clone();
+    let mut cmd = std::process::Command::new(s["command"].as_str().unwrap());
+    cmd.args(
+        s["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str),
+    );
+    for e in s["env"].as_array().unwrap() {
+        cmd.env(e["name"].as_str().unwrap(), e["value"].as_str().unwrap());
+    }
+    let mut server = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = server.stdin.take().unwrap();
+    let mut from = BufReader::new(server.stdout.take().unwrap());
+    let mut ask = |id: u64, method: &str, params: Value| -> Value {
+        let m = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(to, "{m}").unwrap();
+        let mut line = String::new();
+        from.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap_or_else(|_| panic!("not JSON: {line:.300}"))
+    };
+    ask(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {}}),
+    );
+    let listed = ask(2, "tools/list", json!({}));
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    // v2's mcp-server.test.js: an agent's tools and the browser's (WITH_BROWSER).
+    for tool in [
+        "get_run",
+        "job_history",
+        "list_accounts",
+        "list_chats",
+        "list_jobs",
+        "list_machines",
+        "list_projects",
+        "read_chat",
+        "send_message",
+        "set_chat_option",
+        "start_agent",
+        "stop",
+        "wait_reply",
+        "click_element",
+        "close_browser_page",
+        "list_browser_pages",
+        "navigate_page",
+        "open_browser_page",
+        "read_page",
+        "screenshot_page",
+        "type_in_page",
+    ] {
+        assert!(names.contains(&tool), "{tool} is not listed: {names:?}");
+    }
+    for tool in [
+        "run_job",
+        "cancel_run",
+        "create_job",
+        "update_job",
+        "answer_permission",
+    ] {
+        assert!(!names.contains(&tool), "{tool} is listed: {names:?}");
+    }
+    let text = |v: &Value| {
+        v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    };
+    let run = ask(
+        3,
+        "tools/call",
+        json!({"name": "get_run", "arguments": {"run": "r1"}}),
+    );
+    assert_eq!(run["result"]["isError"], true, "{run}");
+    assert_eq!(
+        text(&run),
+        "not_yet: get_run is not in this Faustian yet: jobs come with work item ffpya0. Nothing \
+         was done; trying again will not help until then. Tell the user if the task needs it."
+    );
+    let page = ask(
+        4,
+        "tools/call",
+        json!({"name": "open_browser_page", "arguments": {"url": "https://example.com"}}),
+    );
+    assert!(
+        text(&page).starts_with("not_yet: open_browser_page is not in this Faustian yet")
+            && text(&page).contains("work item n7aczp"),
+        "{page}"
+    );
+    let machines = ask(
+        5,
+        "tools/call",
+        json!({"name": "list_machines", "arguments": {}}),
+    );
+    assert!(text(&machines).contains("work item 53q4cd"), "{machines}");
+    // Its arguments first, as v2's hub checked them.
+    let bad = ask(
+        6,
+        "tools/call",
+        json!({"name": "get_run", "arguments": {"limit": 1000}}),
+    );
+    assert_eq!(
+        text(&bad),
+        "team_bad_args: runs.get: run is required",
+        "{bad}"
+    );
+    // A browser tool's argument it does not take (v2's agent-browser: refused, as the op table
+    // says, before anything else).
+    let odd = ask(
+        8,
+        "tools/call",
+        json!({"name": "read_page", "arguments": {"page": "p1", "nope": 1}}),
+    );
+    assert_eq!(odd["result"]["isError"], true, "{odd}");
+    assert_eq!(
+        text(&odd),
+        "team_bad_args: browser.read: unknown argument nope",
+        "{odd}"
+    );
+    // A job is the user's to make (v2: agents: false), whatever comes later.
+    let made = ask(
+        7,
+        "tools/call",
+        json!({"name": "create_job", "arguments": {"job": {}}}),
+    );
+    assert_eq!(
+        text(&made),
+        "team_not_allowed: jobs.create: agents cannot do this; only the user can (in the chat \
+         tab or on the phone)",
+        "{made}"
+    );
+    drop(to);
+    server.wait().unwrap();
     stop(c, &root).await;
 }

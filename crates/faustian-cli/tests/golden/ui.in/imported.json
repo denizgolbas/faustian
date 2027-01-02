@@ -1,0 +1,7 @@
+// A user's VS Code keybindings.json, imported as it is
+[
+  { "key": "ctrl+alt+s", "command": "workbench.action.splitEditor" },
+  { "key": "ctrl+alt+n", "command": "agent.new", "args": { "count": 2 } },
+  { "key": "", "command": "-workbench.action.toggleZenMode" },
+  { "key": "ctrl+alt+t", "command": "workbench.action.selectTheme" },
+]

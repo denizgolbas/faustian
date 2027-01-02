@@ -239,15 +239,8 @@
       + F.note(t('Kapatılan ajan terminali, ajanın sonraki komutunda yeni bir sekme olarak boş açılır. Önceki çıktı geri gelmez; sohbetteki araç kartlarında durur.', 'A closed agent terminal opens again, empty, as a new tab with the agent\'s next command. Earlier output does not come back; it stays in the chat\'s tool cards.'), 'left:720px;top:780px;max-width:420px');
   }
 
-  F.screen({
-    id: 'terminal', no: '16', title: ['Terminal', 'Terminal'],
-    states: ['normal', 'bos', 'yukleniyor', 'hata', 'giris-hata', 'cok', 'sag', 'ajan', 'ajan-bitti', 'ajan-yeniden'],
-    extra: { 'giris-hata': ['Giriş tamamlanmadı', 'Sign-in did not finish'], sag: ['Çekmece sağda', 'Drawer on the right'], ajan: ['Ajan komutu sürüyor', 'Agent command running'], 'ajan-bitti': ['Ajan kapandı', 'Agent ended'], 'ajan-yeniden': ['Kapatılıp yeniden açıldı', 'Closed, then opened again'] },
-    css: F.codeView.CSS + `
-      .tup { flex: 1; min-height: 0; display: flex; }
-      .tup .kwrap { flex: 1; padding-bottom: 0; }
-      .tside { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 480px; }
-      .tside .kwrap { padding-right: 0; }
+  // Çekmecenin ve terminal bölmesinin stili; ekran 04'ün "ipucu, yan yana" durumu da çekmeceyi çizer (F.termDrawer).
+  const DRAWER_CSS = `
       .drawer { height: var(--h-drawer, 240px); height: 330px; flex: none; margin: var(--s2); margin-top: var(--s2); background: var(--bg-2); border: 1px solid var(--line-1); border-radius: var(--r-lg); display: flex; flex-direction: column; overflow: hidden; }
       .drawer.max { height: auto; flex: 1; min-height: 0; }
       .drawer.side { height: auto; margin: var(--s2); }
@@ -275,7 +268,19 @@
       .tcur { display: inline-block; width: 8px; height: 15px; background: var(--tx-1); vertical-align: -2px; }
       .drawer .empty { padding: var(--s4); }
       .drawer.side .dr-tab { flex: 0 1 auto; min-width: 0; }
-    `,
+  `;
+  F.termDrawer = { drawer, term, userLines, CSS: DRAWER_CSS };
+
+  F.screen({
+    id: 'terminal', no: '16', title: ['Terminal', 'Terminal'],
+    states: ['normal', 'bos', 'yukleniyor', 'hata', 'giris-hata', 'cok', 'sag', 'ajan', 'ajan-bitti', 'ajan-yeniden'],
+    extra: { 'giris-hata': ['Giriş tamamlanmadı', 'Sign-in did not finish'], sag: ['Çekmece sağda', 'Drawer on the right'], ajan: ['Ajan komutu sürüyor', 'Agent command running'], 'ajan-bitti': ['Ajan kapandı', 'Agent ended'], 'ajan-yeniden': ['Kapatılıp yeniden açıldı', 'Closed, then opened again'] },
+    css: F.codeView.CSS + `
+      .tup { flex: 1; min-height: 0; display: flex; }
+      .tup .kwrap { flex: 1; padding-bottom: 0; }
+      .tside { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 480px; }
+      .tside .kwrap { padding-right: 0; }
+    ` + DRAWER_CSS,
     render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, 'giris-hata': signInFailed, cok: many, sag: side, ajan: agentRun, 'ajan-bitti': agentEnded, 'ajan-yeniden': agentAgain })[s](),
   });
 })();

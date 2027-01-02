@@ -554,8 +554,12 @@ pub struct HubStatusArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HubStatusData {
     pub protocol: u64,
+    /// Whether phone access is on. v3's hub says null (absent): it has no phone access yet (rfmv8x); v2's CLI reads that as off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone: Option<bool>,
+    /// The hub was started with --headless (a server with no screen): no window comes, and the CLI takes the hub as running without one (rfmv8x).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headless: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phones: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -577,6 +581,9 @@ pub struct HubStatusDataWindows {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chats: Option<u64>,
+    /// The proven window (plan/19-pencere-kaniti-tr.md), the one the owner's work goes to. v3's hub only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proven: Option<bool>,
 }
 
 /// `hub.metrics` arguments.
@@ -5262,7 +5269,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given, nor anything made of the token. It only reads: the window that started the hub (its proven window, plan/19) calls it, and so does the user's terminal (plan/19 §3c: a cli connection whose process is the user's, or any cli with agents.treeCheck off). Any other connection is refused proven_window_only.",
         args: &[],
         has_data: true,
     },
@@ -5281,7 +5288,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. Done at once when the window that started the hub (its proven window, plan/19) calls it; the user's terminal asks the owner on an owner card (name and grants; the token is made once allowed and given to that connection alone). Any other connection is refused proven_window_only; an agent's process agent_tree.",
         args: &[
             ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "What the user calls it (60 characters at most are kept)." },
             ArgInfo { name: "grants", kind: "object", required: false, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
@@ -5303,7 +5310,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. Done at once when the window that started the hub (its proven window, plan/19) calls it; the user's terminal asks the owner on an owner card. Any other connection is refused proven_window_only; an agent's process agent_tree.",
         args: &[
             ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
             ArgInfo { name: "grants", kind: "object", required: true, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
@@ -5325,7 +5332,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
+        description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. Done at once when the window that started the hub (its proven window, plan/19) calls it; the user's terminal asks the owner on an owner card. Any other connection is refused proven_window_only; an agent's process agent_tree.",
         args: &[
             ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
         ],

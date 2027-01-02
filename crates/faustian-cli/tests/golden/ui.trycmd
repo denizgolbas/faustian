@@ -1,0 +1,71 @@
+# `ui keymap check` (00fyzh, UI-1.11): a keymap.json over the default keys, from files only. The
+# counts and the OS differ by the computer that runs the case, so they are `[..]`.
+
+With no keymap.json in the data root: the default keys alone.
+
+```console
+$ faustian ui keymap check
+No keymap.json: the default keys, clean
+  0 entries taken, 0 not; [..] bindings in force ([..])
+  [..] default bindings give way to Faustian's keys (--json lists them)
+
+```
+
+```console
+$ faustian ui keymap check --json
+{"v":1,"type":"ui.keymap.check","ok":true,"file":null,[..]}
+
+```
+
+An imported VS Code file: what it cannot take is listed, with why; exit 1 until it is clean.
+
+```console
+$ faustian ui keymap check imported.json
+? 1
+imported.json: not clean
+  3 entries taken, 1 not; [..] bindings in force ([..])
+  not taken: ctrl+alt+t workbench.action.selectTheme: unmapped
+  [..] default bindings give way to Faustian's keys (--json lists them)
+
+```
+
+```console
+$ faustian ui keymap check clean.json
+clean.json: clean
+  1 entries taken, 0 not; [..] bindings in force ([..])
+  [..] default bindings give way to Faustian's keys (--json lists them)
+
+```
+
+Two bindings of the file on one key: the first never runs.
+
+```console
+$ faustian ui keymap check dup.json
+? 1
+dup.json: not clean
+  2 entries taken, 0 not; [..] bindings in force ([..])
+  duplicate: ctrl-alt-p: pane.split (user) never runs, pane.close does
+  [..] default bindings give way to Faustian's keys (--json lists them)
+
+```
+
+A file that does not read: where it stops; the app keeps the defaults.
+
+```console
+$ faustian ui keymap check bad.json
+? 1
+bad.json: not clean
+  keymap.json does not read (line 2, column 16): expected `,` or `}`. The default keys stay.
+  0 entries taken, 0 not; [..] bindings in force ([..])
+  [..] default bindings give way to Faustian's keys (--json lists them)
+
+```
+
+A file given that is not there.
+
+```console
+$ faustian ui keymap check nope.json --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"not-found","message":"no file nope.json","exit":4}}
+
+```

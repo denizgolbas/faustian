@@ -289,6 +289,13 @@ impl FocusView {
                         island.took_keyboard(window, cx);
                     }
                 }
+                Effect::Sequel { waiting } => {
+                    emit("effect", json!({ "sequel": waiting }));
+                    if let Some(island) = &self.island {
+                        let chords = json!({ "chords": self.handover.reserved() });
+                        island.post(Envelope::event(msg::RESERVED, Some(chords)).to_page_script());
+                    }
+                }
                 Effect::Run {
                     action,
                     args,

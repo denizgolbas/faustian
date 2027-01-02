@@ -168,6 +168,10 @@ Ayrıntı: plan/15 §12.
 | LNK-07 | machines.* ayarları: denyFiles, privateNetworks, discovery, outboxHours, agentReach | 2fv6gv | eksik → yeni madde | faustian limit set machines.* … |
 | LNK-08 | Kabuk eşleme ve Bilgisayarlar sayfası artıkları; kaldırılan telefon listeden hemen düşer | 2fv6gv | eksik → yeni madde | faustian phone list/revoke; faustian machine unpair |
 
+**HUB-03, g19yb1'in kararı.** v2'nin her MCP aracı `faustiand mcp`'de v2'nin adı ve şemasıyla listelenir. İşlemi v3'te henüz olmayanlar da listelenir: işler (`list_jobs`, `get_run`, `job_history`, `run_job`, `cancel_run`, `create_job`, `update_job`) ffpya0'da, `list_machines` 53q4cd'de, 8 tarayıcı aracı n7aczp'de. Bunlar çağrılınca "Unknown tool" demez. `not_yet {tool, item}` hatası verir ve hatada aracı getirecek madde yazar. Bu yol v2'ye daha yakındır, çünkü v2'nin sunucusu araçlarını op tablosundan listeliyordu ve "Unknown tool" yalnız v2'de hiç olmamış bir araç içindi. v2 için yazılmış bir ajan ya da istemci aracı bulur, açık bir cevap alır ve yeniden denemez. Hub yine önce yetkiyi ve argümanları denetler. Faustian kapalıyken her araç, ajana da dış istemciye de v2'nin metnini verir: "Faustian is not running. Open Faustian and try again." Hub yeniden başladıysa eski sohbet jetonu açılmaz; bunu sonraki çağrıdaki `team_off` söyler.
+
+**Bilerek farklı:** v3 bir ajana v2'nin araçlarına ek olarak kendi araçlarını da listeler: `set_chat_flag`, `create_items`, `update_items`, `get_limits`, `set_limit`. Bu yüzden kâhinin mcp-server dosyasındaki "an agent is shown its tools without the hub" kontrolü, listenin v2'ninkiyle birebir aynı olmasını istediği için kırmızı kalır. Bunun v3 karşılığı `crates/faustiand/tests/mcp_pipe.rs` `with_faustian_closed_an_agent_lists_v2s_tools_and_each_says_it_is_not_running`. Bu test v2'nin 13 aracının tamamının ve yalnız bu 5 ekin listelendiğini sınar.
+
 ### CLI (11 özellik: 10 var, 1 kısmi, 0 eksik)
 
 | Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |

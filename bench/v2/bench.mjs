@@ -1,5 +1,5 @@
 // The plan/09 §4 scenarios against Faustian v2, over the Chrome DevTools Protocol, writing the same
-// result files as `faustian --bench` (schema faustian-bench/1, bench/README.md).
+// result files as `faustian-bench --bench` (schema faustian-bench/1, bench/README.md).
 //
 //   node bench/v2/bench.mjs <scenario|all> [--out DIR] [--runs N] [--quick]
 //   scenarios: start-cold first-launch type-200 scroll-100k open-1gb chats-5 idle-cpu scroll-chat-5000
@@ -452,7 +452,7 @@ S['scroll-chat-5000'] = async () => {
 };
 
 async function openOnce(shot) {
-  if (!fs.existsSync(BIG_LOG)) { throw new Error(`no ${BIG_LOG}: run faustian --bench open-1gb --data-dir /tmp/s12/data first`); }
+  if (!fs.existsSync(BIG_LOG)) { throw new Error(`no ${BIG_LOG}: run faustian-bench --bench open-1gb --data-dir /tmp/s12/data first`); }
   // A fresh profile: a restored session would reopen the log from the run before.
   const L = await launch({ shell: false, home: 'home-editor', ud: path.join(ROOT, 'ud-open'), fresh: true });
   await sleep(QUICK ? 3000 : 8000);

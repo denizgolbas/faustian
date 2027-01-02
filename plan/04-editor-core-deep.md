@@ -218,16 +218,16 @@ pub struct Buffer { /* fragments: SumTree<Fragment>, insertions, undo map, histo
 #[derive(Clone)] pub struct BufferSnapshot { /* Arc'd trees + version */ }
 
 impl Buffer {
-    pub fn new(id: BufferId, base: Rope, base_author: Author) -> Self;
+    pub fn new(id: BufferId, base: Rope, base_author: Author) -> Result<Self, EditError>; // base >= 4 GiB
     pub fn id(&self) -> BufferId;
     pub fn snapshot(&self) -> BufferSnapshot;                // O(1)
     pub fn version(&self) -> &Version;
 
     // ---- editing (main thread)
-    pub fn start_transaction(&mut self, author: Author, cause: Cause) -> TransactionId;
+    pub fn start_transaction(&mut self, author: Author, cause: Cause) -> Result<TransactionId, EditError>;
     /// Returns None if the transaction made no edits (it is then dropped).
     pub fn end_transaction(&mut self) -> Option<TransactionId>;
-    pub fn edit<I, S, T>(&mut self, edits: I) -> Patch
+    pub fn edit<I, S, T>(&mut self, edits: I) -> Result<Patch, EditError>
         where I: IntoIterator<Item = (std::ops::Range<S>, T)>, S: ToOffset, T: Into<Arc<str>>;
     /// Edits expressed against an OLDER snapshot (disk reload, agent write, replay).
     /// Ranges are converted to anchors in `base`, then applied now. See §3.3.
@@ -272,7 +272,7 @@ impl BufferSnapshot {
     pub fn deleted_text_between(&self, a: Anchor, b: Anchor, by: &[OpId]) -> String;
     pub fn edits_since(&self, v: &Version) -> impl Iterator<Item = Edit<usize>> + '_;
     pub fn ops_in_range(&self, r: std::ops::Range<Anchor>) -> impl Iterator<Item = (OpId, AuthorId)> + '_;
-    pub fn author(&self, id: AuthorId) -> &Author;
+    pub fn author(&self, id: AuthorId) -> Option<&Author>;
     pub fn has_edits_since(&self, v: &Version) -> bool;
 }
 
@@ -299,6 +299,13 @@ pub enum RejectMode {
 #[derive(Debug)] pub struct UndoReport { pub undone: Vec<OpId>, pub cascaded: Vec<OpId>, pub patch: Patch }
 #[derive(Debug)] pub struct UndoConflict { pub dependants: Vec<(OpId, AuthorId)> }
 ```
+
+No `kod_text` call panics on its input (5kg8u5), in the same way as `kod_rope`:
+- **Edits refuse.** `edit` checks every range before it changes anything. A range that is reversed, goes past the end, has a bound inside a char or starts before the previous one ends, a `Point` past its row or the text, a `PointUtf16` inside a surrogate pair, an anchor of another buffer, an unknown author or another author's open transaction is an `EditError`. The buffer, its log and its clock stay as they were. Nothing is clipped, so a wrong range from an agent or a language server never lands elsewhere in the text. `start_transaction`, `intern_author` (65,536 authors at most) and `new` (base under 4 GiB) refuse the same way. `undo_ops` and `apply_at` return their own errors, and `undo`/`redo` give `None` while a transaction is open.
+- **Reads clip.** `resolve`, `resolve_many`, `full_offset` and `cmp_anchors` read an anchor the buffer has no text for as offset 0. `try_resolve` says `None` for it.
+- **Inner checks do not panic either.** If the trees and ropes ever disagree (a bug), the operation is dropped and the error is `Inconsistent`. The work is done on copies, so nothing changes.
+
+Outside its tests and the fuzz harness, the crate denies `unwrap`, `expect`, `panic!`, `unreachable!` and indexing that may panic (clippy), and `missing_docs`. `check_invariants` is for tests and panics on purpose.
 
 How it works (design, written from Zed's public blog posts on ropes and CRDTs, not from its code):
 - The buffer is a `SumTree<Fragment>`. Each fragment is a piece of one insertion: `{insertion: OpId, offset range, author, deletions: SmallVec<OpId>, visible: bool}`. Deleted text stays as a hidden fragment (a tombstone).
@@ -1152,7 +1159,43 @@ The debug watchdog (09 B17) fails tests when the main thread blocks for over 16 
 | > 1 GB or binary | **BigFile viewer**, read-only | Off | No | Accept-only |
 
 **B12 (50 MB, memory ≤ 2× file):**
-- Rope memory depends on chunk size: Zed's 64-byte chunks gave about 2.9× for a 138 MB file (PR #10321). With `CHUNK_MAX = 256`, our estimate is ≈ 1.3–1.5× (ArrayString about 75% full + summaries), but this is **unmeasured**. ED-S4-03 measures it.
+- Rope memory depends on chunk size: Zed's 64-byte chunks gave about 2.9× for a 138 MB file (PR #10321). ED-S4-03 measured ours: at `CHUNK_MAX = 256` the rope alone is 1.82× the file, and 1.45× at 1024 without the 4-byte-char bitmap (plan/p0/s4-editor-cekirdegi.md §3).
+- **The default stays `CHUNK_MAX = 256` with the 4-byte-char bitmap (z10zfo).** The S4 report proposed 1024 without the bitmap for memory (§5.2 there). z10zfo measured both layouts one after the other on the same machine, with s4-measure's `layouts_only` input. The B4a, B5 and B12 probes (`kod_bench::budgets`, the core's share, no window) ran on Linux ubuntu-24.04 (run 53283054266) and Windows windows-2025 (53283056920), 5 runs each, and on macOS macos-15 arm64 (53283059769), 4 runs because GitHub found no machine for run 3. Each cell is the median of the runs, with the worst run in brackets:
+
+  | probe | Linux 256 | Linux 1024 | Windows 256 | Windows 1024 | macOS 256 | macOS 1024 |
+  |---|---:|---:|---:|---:|---:|---:|
+  | B4a, 1,000 lines, p95 of 200 keys (ms; budget 2) | 0.017 [0.018] | 0.036 [0.038] | 0.021 [0.030] | 0.079 [0.116] | 0.014 [0.029] | 0.048 [0.082] |
+  | B5, 100,000 lines, p95 of 200 keys (ms; budget 2) | 0.024 [0.031] | 0.039 [0.044] | 0.028 [0.032] | 0.042 [0.052] | 0.036 [0.056] | 0.054 [0.067] |
+  | B12, 50 MB: open + first screen's window parse (ms; budget 300) | 115.8 [121.7] | 117.1 [119.0] | 75.0 [78.8] | 68.3 [73.0] | 81.9 [82.8] | 87.4 [154.1] |
+  | B12 memory added, × file (budget 2) | 1.964 [2.000] | 1.726 [1.884] | 1.948 [1.955] | 1.559 [1.562] | 1.925 [1.955] | 1.492 [1.492] |
+
+  The memory metric is PSS on Linux, private bytes on Windows and `phys_footprint` on macOS. The macOS columns have 4 runs, so they do not meet the 5-run rule.
+
+  These probes alone would allow the change:
+  - B4a and B5 cost 1.5–4 times more per key, but the worst run is 0.116 ms, 6 % of the 2 ms budget.
+  - B12's open time stays within noise. macOS's 154 ms comes from one run out of four; the other three are 83–88 ms.
+  - B12's memory falls. At 256 the worst Linux run was right at the 2× limit (1.9995×); at 1024 it is 1.88×.
+
+  **The multi-cursor budget is why the default stays.** plan/04 §5.1 gives 100 cursors ≤ 2.99 ms. We ran ED-S4-07's bench (`kod_select`, 200 keys per case) at both layouts: Linux run 53296318097 and Windows run 53296321301, 5 runs each. Each cell is the p95 median over the eight cases (small/large file, fresh/edited, type/backspace), and how many of the eight are over 2.99 ms:
+
+  | 100 cursors, p95 (ms) | Linux 256 | Linux 1024 | Windows 256 | Windows 1024 |
+  |---|---:|---:|---:|---:|
+  | lowest case | 1.66 | 2.65 | 1.24 | 1.73 |
+  | highest case (large, edited, backspace) | 3.17 | 4.98 | 3.59 | 4.27 |
+  | cases over 2.99 ms | 1 of 8 | 6 of 8 | 1 of 8 | 2 of 8 |
+
+  The instruction-count kit on the pull request (perf-t1-kit and s4-bench, Linux) found the same cost:
+  - 100 cursors per key: ×4.3 (12.2 M → 52.6 M instructions);
+  - a rope insert: ×7.4;
+  - a buffer insert: ×3.9;
+  - open: ×1.7.
+
+  Each edit copies the 1024-byte chunk and recomputes its bitmaps. At 256, multi-cursor already had no margin (S4 report §3). At 1024 it breaks the budget in most cases.
+
+  Ways to keep the memory margin without this cost, none of them measured yet:
+  - shrink the sum-tree inner nodes (zw4cd2 §4);
+  - update a chunk's bitmaps only from the edit onward, instead of rebuilding them;
+  - try 512, which gave 1.66× for the rope alone in ED-S4-03.
 - A tree-sitter tree for 50 MB of code is not counted here, because 50 MB is in the windowed-parse tier above.
 
 ### 5.3 Large diffs

@@ -1,0 +1,415 @@
+# Every v2 command, with every argument v2 took (plan/11 §12)
+
+```console
+$ faustian status --json
+{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"phone":false,"windows":[{"id":"c1","label":"faustian-app","chats":1,"proven":true}],"chats":{"total":1,"working":0,"waiting":0,"idle":1},"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"clients":2,"mcpPort":null,"headless":false,"working":0}
+
+```
+
+```console
+$ faustian chats --waiting --tool x --folder x --window x --all-machines --json
+{"v":1,"type":"chat.list","ok":true,"chats":[]}
+
+```
+
+```console
+$ faustian show x --last x --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"--last must be a whole number, not x","exit":2}}
+
+```
+
+```console
+$ faustian follow x --last x --until x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat follow` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian permissions x --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"no-chat","message":"no chat named x","exit":4}}
+
+```
+
+```console
+$ faustian accounts --json
+{"v":1,"type":"account.list","ok":true,"accounts":[{"id":"claude","toolName":"claude","label":"Claude","tool":"claude","signedIn":true}]}
+
+```
+
+```console
+$ faustian usage --account x --days 1 --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian usage` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian projects --json
+{"v":1,"type":"project.list","ok":true,"projects":[{"name":"app","path":"/work/app","id":"p1","title":"app","folder":"/work/app","personal":false,"items":3,"progress":"1/3","complete":false}]}
+
+```
+
+```console
+$ faustian send x x x --stdin --attach x --queue --wait --on-permission fail --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat send` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian stop x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat stop` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian start --account x --folder x --prompt x --model x --effort x --mode x --continue x --wait --on-permission fail --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat start` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian close x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat close` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian reveal x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat reveal` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian allow x --card x --always --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian perm allow` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian reject x --card x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian perm reject` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian decide x --card x --option x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian perm decide` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian mode x x x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat mode` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian model x x x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat model` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian effort x x x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat effort` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian auto-approve x on --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat auto-approve` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian project list --json
+{"v":1,"type":"project.list","ok":true,"projects":[{"name":"app","path":"/work/app","id":"p1","title":"app","folder":"/work/app","personal":false,"items":3,"progress":"1/3","complete":false}]}
+
+```
+
+```console
+$ faustian project new --title x --folder x --goal x --base x --personal --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian project create` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian project show x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian project show` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian items x --status x --item x --depth x --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item list` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian item show x --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item show` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian item add x --parent x --description x --criteria x --size S --draft --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item create` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian item start x --account x --main --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item start` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian item continue x --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item continue` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian item accept x --comment x --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item accept` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian item reopen x --comment x --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item reopen` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian item answer x x --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item answer` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian item drop x --comment x --project x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian item drop` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian devices --platform ios --booted --memory --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian device list` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian device boot x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian device boot` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian device shutdown x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian device shutdown` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian device apps x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian device apps` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian device screenshot x --output x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian device screenshot` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian device open-url x x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian device open-url` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian machines --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian computer list` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian machine accept --name x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian computer accept` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian machine add x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian computer add` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian machine grants x --none --see --steer --start --any-folder --agents on --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian computer grants` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian machine revoke x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian computer revoke` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian machine rename x x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian computer rename` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian machine access on --hours x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian computer access` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian jobs --paused --needs-you --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian job list` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian job show x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian job show` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian job run x --input x --wait --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian job run` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian job pause x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian job pause` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian job resume x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian job resume` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian job new --name x --account x --folder x --prompt x --cron x --at x --tz x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian job new` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian job edit x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian job edit` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian job rm x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian job rm` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian runs x --outcome x --limit x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian run list` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian run show x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian run show` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian run cancel x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian run cancel` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian run wait x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian run wait` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian open x --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian open` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian completion zsh --json
+{"v":1,"type":"completion","ok":true,"shell":"zsh","script":"#compdef faustian/n# Faustian: eval /"$(faustian completion zsh)/" in ~/.zshrc, after compinit./n_faustian() {/n  local -a names/n  if (( CURRENT == 2 )); then/n    compadd -- status chats show follow permissions accounts usage projects send stop start close reveal allow reject decide mode model effort auto-approve project items item devices device machines machine jobs job runs run open completion help whoami doctor events call schema version bench chat perm agent account plan review changes browser preview docker computer phone mcp settings update daemon hub ui/n    _files/n    return/n  fi/n  case /"${words[CURRENT-1]}/" in/n    --account) names=(/"${(@f)$(faustian __complete accounts 2>/dev/null)}/"); compadd -- ${names}; return ;;/n    --folder|--attach) _files; return ;;/n  esac/n  case /"${words[2]}/" in/n    show|follow|permissions|send|stop|close|reveal|allow|reject|decide|mode|model|effort|auto-approve)/n      if (( CURRENT == 3 )); then/n        names=(/"${(@f)$(faustian __complete chats 2>/dev/null)}/")/n        compadd -- ${names}/n      fi ;;/n    completion) compadd zsh bash fish ;;/n    open) _files -/ ;;/n  esac/n}/ncompdef _faustian faustian/n"}
+
+```
+
+```console
+$ faustian help x --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"no command `faustian x`; `faustian help --all` lists them","exit":2}}
+
+```
