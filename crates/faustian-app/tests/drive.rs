@@ -12274,13 +12274,17 @@ fn the_auto_approval_is_turned_on_after_asking_and_each_answer_stays_in_the_chat
 /// The chat's head as design/ draws it: the agent's mark and name (not the first message),
 /// "tool · account", its state as a badge; while the agent works, "Durdur" (with ⌘. or Ctrl+.
 /// beside it: its title and aria-keyshortcuts, the chip not read as its name) in it, which ends
-/// the turn (`chat.stop`) as the composer's stop button does.
+/// the turn (`chat.stop`) as the composer's stop button does. The head is looked at once the
+/// shell page is ready and draws it, though its `ready` comes long after the chat page's
+/// (`FAUSTIAN_TEST_SHELL_READY_MS`).
 #[test]
 fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
     not_on_the_desk!();
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    let r = Run::start(&s, &drv);
+    // The shell page ready 12 s after the chat's, as on a loaded machine (6zvy9c): the head is
+    // looked at once it is there.
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_SHELL_READY_MS", "12000")]);
     let head = |r: &Run| -> Result<Value, String> {
         let v = r.call(
             "island.eval",
@@ -12298,6 +12302,14 @@ fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
     };
     let steps = (|| {
         open_chat(&r)?;
+        // The shell page draws the chat's head once it is ready and has the list: on a loaded
+        // machine its first paint comes long after the chat's page is ready (Linux CI, 6zvy9c:
+        // 13 s), and the "Durdur" wait ran out before it, the page empty or busy drawing.
+        r.event("ready", 0)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead h1", "timeout_ms": 20000}),
+        )?;
         send(&r, "slow please")?;
         drawn(&r, "slow line 3")?;
         r.call(

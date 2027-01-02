@@ -193,6 +193,35 @@ fn page_failure_text(kind: &str) -> &'static str {
     }
 }
 
+/// TEST ONLY: `FAUSTIAN_TEST_SHELL_READY_MS=<ms>` holds the shell page's `ready` until that long
+/// after a chat's page was first ready, as a loaded machine's shell page paints late (Linux CI,
+/// 6zvy9c: its first paint took 13 s, its `ready` came long after the chat's page was ready, or
+/// not before the test gave up): the shell pane gives the page no state before it.
+#[cfg(feature = "automation")]
+fn shell_ready_late_for_test(
+    chat_ready_at: Option<Instant>,
+    said: &mut Vec<Inbound>,
+    held: &mut Vec<Inbound>,
+) {
+    let Some(ms) = std::env::var("FAUSTIAN_TEST_SHELL_READY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    else {
+        return;
+    };
+    if chat_ready_at.is_none_or(|at| at.elapsed() < Duration::from_millis(ms)) {
+        let (ready, rest): (Vec<_>, Vec<_>) = std::mem::take(said)
+            .into_iter()
+            .partition(|i| matches!(i, Inbound::Ready(_)));
+        held.extend(ready);
+        *said = rest;
+    } else if !held.is_empty() {
+        let mut now = std::mem::take(held);
+        now.append(said);
+        *said = now;
+    }
+}
+
 /// TEST ONLY: `FAUSTIAN_TEST_ISLAND_NEVER=shell|chat` makes the first two islands of that
 /// kind ones whose page never starts: the one the window opens and the one it makes in its
 /// place when the host gave that up, so the window says the page did not open; the next one,
@@ -549,6 +578,12 @@ pub struct AppWindow {
     close_wanted: bool,
     /// ⌘\ pressed (or its menu item): the split, with the next tick ([`AppWindow::split`]).
     split_wanted: bool,
+    /// TEST ONLY: the shell page's `ready`, held until [`shell_ready_late_for_test`] lets it
+    /// through, and when a chat's page was first ready.
+    #[cfg(feature = "automation")]
+    held_ready: Vec<Inbound>,
+    #[cfg(feature = "automation")]
+    chat_ready_at: Option<Instant>,
     /// The terminal drawer, once it was first opened.
     term: Option<TermIsland>,
     /// ⌃` pressed (or its menu item, or the drawer's close button): the drawer opens or
@@ -947,6 +982,10 @@ impl AppWindow {
             leave_stops: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             close_wanted: false,
             split_wanted: false,
+            #[cfg(feature = "automation")]
+            held_ready: Vec::new(),
+            #[cfg(feature = "automation")]
+            chat_ready_at: None,
             term: None,
             drawer_wanted: false,
             stop_all: false,
@@ -1026,7 +1065,10 @@ impl AppWindow {
         if std::mem::take(&mut self.drawer_wanted) {
             self.toggle_drawer(window, cx);
         }
-        let said = self.shell.as_mut().map(Page::take).unwrap_or_default();
+        #[allow(unused_mut)]
+        let mut said = self.shell.as_mut().map(Page::take).unwrap_or_default();
+        #[cfg(feature = "automation")]
+        shell_ready_late_for_test(self.chat_ready_at, &mut said, &mut self.held_ready);
         for inbound in said {
             match inbound {
                 Inbound::Ready(r) => {
@@ -1129,6 +1171,8 @@ impl AppWindow {
                         "chat_ready",
                         json!({"ms": ms(self.started), "chat": c.chat, "side": side}),
                     );
+                    #[cfg(feature = "automation")]
+                    self.chat_ready_at.get_or_insert_with(Instant::now);
                     let _ = c.to_pane.send(PageIn::Ready);
                     // The app's chords, and the keyboard: a chat opens with its composer
                     // focused. The chat beside it gets the chords only: the keyboard stays
