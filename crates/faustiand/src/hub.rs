@@ -191,6 +191,9 @@ struct Session {
     /// The folder of the work-item project whose item the chat works on (the reach rules'
     /// `project`: [`crate::reach`]), once it is bound to one.
     work_project: Option<String>,
+    /// The user let its agent start agents past the deepest chain (plan/18
+    /// `agents.nestedStart`, asked once for the chat, as v2's `mayStartToo`).
+    deeper_ok: bool,
     /// The turn's answer to a team message, to go back once the turn is over.
     reply_out: Option<(u64, String)>,
     /// What the agent's session has cost so far, as it says it (`usage_update`'s `cost`), and
@@ -418,6 +421,7 @@ impl Session {
             same_sent: VecDeque::new(),
             same_starts: VecDeque::new(),
             work_project: None,
+            deeper_ok: false,
             turn_msg: None,
             team_sent: VecDeque::new(),
             reply_out: None,

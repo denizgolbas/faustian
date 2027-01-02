@@ -67,6 +67,10 @@
 //!   folder or one inside it, or in its item's project, with `mcp.sameWorkFree` on) counts in
 //!   no chain and no rate: only the loop guards `team_same_work_starts {max}`
 //!   (`agents.sameWorkStarts` in an hour) and, with a prompt, `team_same_work_hourly {max}`.
+//!   A start past the deepest chain ([`limits::DEPTH`]) asks the user first with plan/18's
+//!   `agents.nestedStart` "ask" (its default): a `more_items` card in the caller's chat with
+//!   `what: "nested"` (v2's `mcpMoreNested`, [`more`]); allowed, the start runs again and the
+//!   chat is not asked again; denied or unanswered, and with "no", `team_depth {max}`.
 //!
 //! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`), `team.flag` (`set_chat_flag`),
 //!   `team.accounts` (`list_accounts`), `team.option` (`set_chat_option`) and
@@ -1344,7 +1348,52 @@ where
     Some(f.await)
 }
 
+/// A start past the deepest chain refused (`asked`: the user said no, or did not answer).
+fn too_deep(asked: bool) -> Notice {
+    let max = limits::DEPTH;
+    let also = if asked {
+        ", and the user did not allow more"
+    } else {
+        ""
+    };
+    Notice::new(
+        "team_depth",
+        json!({"max": max}),
+        format!("A chain of agents starting agents is at most {max} deep{also}."),
+    )
+}
+
 impl Hub {
+    /// `team.start` from `me` past the deepest chain (`depth`): a card in `me` asks the user
+    /// (v2's `mcpMoreNested`); allowed, `me`'s agent may start agents deeper from now on, and
+    /// the start runs again from the start, every check made again.
+    fn ask_deeper(
+        self: &Arc<Self>,
+        me: &str,
+        args: &Map<String, Value>,
+        depth: u32,
+    ) -> Result<Answer, Notice> {
+        let most = u64::from(limits::DEPTH);
+        let Some((rx, id)) = self.open_card(me, "nested", u64::from(depth), most)? else {
+            return Err(too_deep(true));
+        };
+        (self.say)("team.nested_ask", json!({"chat": me, "depth": depth}));
+        let hub = self.clone();
+        let (me, args) = (me.to_string(), args.clone());
+        Ok(Answer::Later(Box::pin(async move {
+            let allow = hub.card_answer(&id, rx).await;
+            (hub.say)(
+                "team.nested",
+                json!({"chat": me, "depth": depth, "allowed": allow}),
+            );
+            if !allow {
+                return Err(too_deep(true));
+            }
+            hub.with_chat(&me, |e| e.session.deeper_ok = true);
+            ask::settle(hub.team_start(&me, &args)).await
+        })))
+    }
+
     /// `team.send` from `me`.
     fn team_send(self: &Arc<Self>, me: &str, args: &Map<String, Value>) -> Result<Answer, Notice> {
         let text = args.get("text").and_then(Value::as_str).unwrap_or("");
@@ -1428,8 +1477,9 @@ impl Hub {
         }
         let text = first_message(args)?;
         let asked = args.get("folder").and_then(Value::as_str).unwrap_or("");
-        let same_rules = self.seen().same;
-        let (account, base, name, depth, hops, team, known, real_base, project) = {
+        let rules = self.seen();
+        let same_rules = rules.same;
+        let (account, base, name, depth, hops, team, known, real_base, project, deeper) = {
             let chats = self.chats.lock().unwrap();
             let e = chats.get(me).ok_or_else(team_off)?;
             if let Some(by) = starter(e)
@@ -1442,13 +1492,11 @@ impl Hub {
                 ));
             }
             let depth = e.chat.team_depth + 1;
-            if depth > limits::DEPTH {
-                let max = limits::DEPTH;
-                return Err(Notice::new(
-                    "team_depth",
-                    json!({"max": max}),
-                    format!("A chain of agents starting agents is at most {max} deep."),
-                ));
+            // Past the deepest chain: the user is asked (plan/18 `agents.nestedStart` "ask", v2's
+            // question), once for the chat; with "no" it is refused.
+            let deeper = depth > limits::DEPTH && !e.session.deeper_ok;
+            if deeper && !rules.caps.nested_ask {
+                return Err(too_deep(false));
             }
             let started = || {
                 chats
@@ -1488,11 +1536,14 @@ impl Hub {
                 chats.values().map(|e| e.chat.folder.clone()).collect();
             let known: Vec<String> = known.into_iter().collect();
             (
-                account, base, name, depth, hops, team, known, real_base, project,
+                account, base, name, depth, hops, team, known, real_base, project, deeper,
             )
         };
         let never = Never::new(crate::places::home().as_deref(), &self.root);
         let folder = inside(&base, asked, &known, &never)?;
+        if deeper {
+            return self.ask_deeper(me, args, depth);
+        }
         // In its own folder (or one inside it) or its item's project: on its work, free but for
         // the loop guards (v2's `sameWorkFolder` or `workFolders`, with `mcp.sameWorkFree` on).
         let same = same_rules.free

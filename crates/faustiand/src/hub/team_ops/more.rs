@@ -68,10 +68,12 @@ fn notice(e: HubError) -> Notice {
     Notice::new(code, args, e.message)
 }
 
-/// The card's English title, v2's (`mcpMoreItemsCall`, `mcpMoreItemsChat`).
+/// The card's English title, v2's (`mcpMoreItemsCall`, `mcpMoreItemsChat`, `mcpMoreNested`).
 fn title(what: &str, name: &str, count: u64) -> String {
     if what == "call" {
         format!("{name} wants to change {count} work items in one go. Allow?")
+    } else if what == "nested" {
+        format!("{name} was started by another agent and wants to start an agent itself. Allow?")
     } else {
         format!(
             "{name} is about to reach {count} work items created in this chat. Let it create more?"
@@ -154,42 +156,8 @@ impl Hub {
     ) -> Result<Answer, Notice> {
         let count = refusal.args["count"].as_u64().unwrap_or(0);
         let most = refusal.args["most"].as_u64().unwrap_or(0);
-        let (rx, id) = {
-            let mut chats = self.chats.lock().unwrap();
-            let e = chats.get_mut(me).ok_or_else(super::team_off)?;
-            if e.chat.closed {
-                return Err(refusal);
-            }
-            let name = e.chat.nickname.clone();
-            let mut item = Map::new();
-            item.insert("kind".into(), json!("permission"));
-            item.insert("code".into(), json!(CODE));
-            item.insert(
-                "args".into(),
-                json!({"what": what, "count": count, "most": most, "fromName": name}),
-            );
-            item.insert("title".into(), json!(title(what, &name, count)));
-            item.insert(
-                "options".into(),
-                json!([
-                    {"id": "allow", "name": "Allow", "kind": "allow_once"},
-                    {"id": "reject", "name": "Deny", "kind": "reject_once"},
-                ]),
-            );
-            item.insert("state".into(), json!("open"));
-            let (n, id) = e.chat.add_item(item);
-            e.chat.asking += 1;
-            e.chat.set_state("permission");
-            let (tx, rx) = oneshot::channel();
-            self.reach.lock().unwrap().more.insert(
-                id.clone(),
-                Card {
-                    chat: me.to_string(),
-                    n,
-                    tx,
-                },
-            );
-            (rx, id)
+        let Some((rx, id)) = self.open_card(me, what, count, most)? else {
+            return Err(refusal);
         };
         (self.say)(
             "items.more_ask",
@@ -198,14 +166,7 @@ impl Hub {
         let hub = self.clone();
         let (me, op, args) = (me.to_string(), op.to_string(), args.clone());
         Ok(Answer::Later(Box::pin(async move {
-            let mut rx = rx;
-            let allow =
-                match tokio::time::timeout(Duration::from_secs(ask_seconds()), &mut rx).await {
-                    Ok(Ok(a)) => a,
-                    // The chat closed or deleted took its card away.
-                    Ok(Err(_)) => false,
-                    Err(_) => !hub.more_expired(&id) && rx.try_recv().unwrap_or(false),
-                };
+            let allow = hub.card_answer(&id, rx).await;
             (hub.say)(
                 "items.more",
                 json!({"chat": me, "what": what, "count": count, "allowed": allow}),
@@ -220,6 +181,68 @@ impl Hub {
             }
             settle(hub.items_past(&me, &op, &args, past)).await
         })))
+    }
+
+    /// A card of this kind in `me` (the asking agent's own chat): `what` it is past (`call`,
+    /// `chat`, `nested`), `count` and `most`. Its answer's receiver and its item's id; `None`
+    /// when the chat is closed.
+    pub(in crate::hub) fn open_card(
+        &self,
+        me: &str,
+        what: &'static str,
+        count: u64,
+        most: u64,
+    ) -> Result<Option<(oneshot::Receiver<bool>, String)>, Notice> {
+        let mut chats = self.chats.lock().unwrap();
+        let e = chats.get_mut(me).ok_or_else(super::team_off)?;
+        if e.chat.closed {
+            return Ok(None);
+        }
+        let name = e.chat.nickname.clone();
+        let mut item = Map::new();
+        item.insert("kind".into(), json!("permission"));
+        item.insert("code".into(), json!(CODE));
+        item.insert(
+            "args".into(),
+            json!({"what": what, "count": count, "most": most, "fromName": name}),
+        );
+        item.insert("title".into(), json!(title(what, &name, count)));
+        item.insert(
+            "options".into(),
+            json!([
+                {"id": "allow", "name": "Allow", "kind": "allow_once"},
+                {"id": "reject", "name": "Deny", "kind": "reject_once"},
+            ]),
+        );
+        item.insert("state".into(), json!("open"));
+        let (n, id) = e.chat.add_item(item);
+        e.chat.asking += 1;
+        e.chat.set_state("permission");
+        let (tx, rx) = oneshot::channel();
+        self.reach.lock().unwrap().more.insert(
+            id.clone(),
+            Card {
+                chat: me.to_string(),
+                n,
+                tx,
+            },
+        );
+        Ok(Some((rx, id)))
+    }
+
+    /// The user's answer to card `id` ([`Self::open_card`]): false when denied, when the chat
+    /// closed or was deleted, or with no answer in [`ask_seconds`].
+    pub(in crate::hub) async fn card_answer(
+        &self,
+        id: &str,
+        mut rx: oneshot::Receiver<bool>,
+    ) -> bool {
+        match tokio::time::timeout(Duration::from_secs(ask_seconds()), &mut rx).await {
+            Ok(Ok(a)) => a,
+            // The chat closed or deleted took its card away.
+            Ok(Err(_)) => false,
+            Err(_) => !self.more_expired(id) && rx.try_recv().unwrap_or(false),
+        }
     }
 
     /// Card `id` waited its time unanswered: refused. False when it was answered meanwhile.
