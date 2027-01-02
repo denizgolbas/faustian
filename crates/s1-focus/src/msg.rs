@@ -8,6 +8,8 @@
 //! | `focus.changed` | page → host | [`Changed`] |
 //! | `key.chord` | page → host | [`KeyChord`]: only chords in the reserved list, never during composition |
 //! | `key.reserved` | host → page | [`Reserved`]: when the key table changes |
+//! | `key.mod` | page → host | [`KeyMod`]: ⌘ or Ctrl went down alone, or it went up (or another key came): the host times the hold for hint mode |
+//! | `key.hints` | host → page | [`KeyHints`]: hint mode on or off; on, the page draws each target's key over it |
 //!
 //! Bodies accept unknown fields, as the `sys` bodies do.
 
@@ -18,6 +20,8 @@ pub const LEAVE: &str = "focus.leave";
 pub const CHANGED: &str = "focus.changed";
 pub const CHORD: &str = "key.chord";
 pub const RESERVED: &str = "key.reserved";
+pub const MOD: &str = "key.mod";
+pub const HINTS: &str = "key.hints";
 
 /// The bridge areas an island needs for the handover, for `Policy::new`.
 pub const AREAS: [&str; 2] = ["focus", "key"];
@@ -86,6 +90,23 @@ pub struct Reserved {
     pub chords: Vec<String>,
 }
 
+/// `key.mod`: the Meta key (`meta`) or the Control key (`ctrl`) went down with no other
+/// modifier; both false when it went up, or another key was pressed while it was down. Which
+/// of the two is the command key is the host's to say (⌘ on macOS, Ctrl on the others).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct KeyMod {
+    pub meta: bool,
+    pub ctrl: bool,
+}
+
+/// `key.hints`: hint mode on or off. On, the page draws over each element it shows that has
+/// `aria-keyshortcuts` the first key named there, as its system writes it (⌥⌘J, or
+/// Ctrl+Alt+J).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct KeyHints {
+    pub on: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,7 +115,7 @@ mod tests {
 
     #[test]
     fn bodies_take_the_plan_field_names() {
-        for t in [ENTER, LEAVE, CHANGED, CHORD, RESERVED] {
+        for t in [ENTER, LEAVE, CHANGED, CHORD, RESERVED, MOD, HINTS] {
             assert!(valid_type(t), "{t}");
         }
         assert_eq!(

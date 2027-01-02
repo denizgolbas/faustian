@@ -201,9 +201,24 @@
   ],
   "not_equivalent": [
     {
+      "path": "test/jobs-hub.test.js",
+      "hub": "rust",
+      "why": "after its first check it opens v2's fake windows (role window, a window's chats and jobs panel), which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/jobs_hub.rs"
+    },
+    {
       "path": "test/link-hub.test.js",
       "hub": "rust",
       "why": "its two fake windows speak v2's window protocol (role window, a chats list, requests answered by the window), which v3's hub does not serve: v3 keeps the chats itself (faustian-hub-wire server.rs, role window gets bye PROTOCOL); the v3 counterpart of each of its checks: crates/faustiand/tests/link_hub.rs"
+    },
+    {
+      "path": "test/machines-agents.test.js",
+      "hub": "rust",
+      "why": "it pairs two computers through v2's real windows (the extension's machines module over v2's window protocol, which v3's hub refuses: bye V3_OWNS), and every check runs across that pair; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/machines_agents.rs"
+    },
+    {
+      "path": "test/machines-ui.test.js",
+      "hub": "rust",
+      "why": "it pairs two computers through v2's real windows and checks v2's own Computers sidebar, menus and words (v2's window protocol, which v3's hub refuses: bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/machines_ui.rs"
     },
     {
       "path": "test/mcp-agents.test.js",
@@ -219,6 +234,16 @@
       "path": "test/phone-jobs.test.js",
       "hub": "rust",
       "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS), and its first checks call v2's own history module; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_jobs.rs"
+    },
+    {
+      "path": "test/phone-language.test.js",
+      "hub": "rust",
+      "why": "its fake window hands the hub its strings and their tables (role window, strings, languages) and pairs the phone, which v3's hub refuses (bye V3_OWNS); its first checks read v2's own string tables; against the Rust hub it ended with exit 0 after those, which was taken for green; the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_language.rs"
+    },
+    {
+      "path": "test/phone-resume.test.js",
+      "hub": "rust",
+      "why": "it pairs its phone through a fake window (role window, pairStart), which v3's hub refuses (bye V3_OWNS); the v3 counterpart of each of its checks, or why not: crates/faustiand/tests/phone_resume.rs"
     },
     {
       "path": "test/remote-paging.test.js",
