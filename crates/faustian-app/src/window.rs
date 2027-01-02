@@ -1009,6 +1009,7 @@ impl AppWindow {
             self.say_hub_state();
         }
         self.watch_pages(window, cx);
+        self.keys_tick(cx);
         self.leave_tick(window, cx);
         self.restart_tick(window, cx);
         if std::mem::take(&mut self.split_wanted) {
@@ -1033,6 +1034,8 @@ impl AppWindow {
                     if let Some(shell) = &self.shell {
                         shell.island.post(&reserved.to_page_script());
                     }
+                    // keymap.json did not read when the window opened.
+                    self.say_keys_notice(None);
                     // A new page knows nothing of the hub yet.
                     self.hub_said = None;
                     self.say_hub_state();
@@ -2637,6 +2640,25 @@ impl AppWindow {
             json!({"ms": ms(self.started), "status": status}),
         );
         self.hub_said = Some(status);
+    }
+
+    /// keymap.json does not read: the line under the top bar says where, and the shell page's
+    /// alert region reads it out. It reads again: the line said before (`before`) goes.
+    fn say_keys_notice(&mut self, before: Option<&str>) {
+        match self.focus_state.keys_notice().map(str::to_string) {
+            Some(text) => {
+                if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
+                    let alert = faustian_app::focus::alert_msg(&text);
+                    shell.island.post(&alert.to_page_script());
+                }
+                self.status = text;
+            }
+            None => {
+                if before.is_some_and(|b| self.status == b) {
+                    self.status.clear();
+                }
+            }
+        }
     }
 
     /// The line under the top bar, said to a screen reader as it appears: the window's own

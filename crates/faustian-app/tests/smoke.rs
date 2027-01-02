@@ -36,6 +36,27 @@ fn the_window_opens_and_the_shell_is_ready() {
     let sized = names.iter().filter(|n| *n == "font_size").count();
     assert!(sized <= 1, "font_size told {sized} times: {stdout}");
     names.retain(|n| n != "font_size");
+    // The key table is made as the window opens, with the data root's keymap.json (none here):
+    // told once (`keymap`), before or after the hub is.
+    let keymap: Vec<_> = events(&out)
+        .into_iter()
+        .filter(|v| v["event"] == "keymap")
+        .collect();
+    assert_eq!(keymap.len(), 1, "{stdout}");
+    assert_eq!(
+        (
+            &keymap[0]["reload"],
+            &keymap[0]["taken"],
+            &keymap[0]["invalid"]
+        ),
+        (
+            &serde_json::json!(false),
+            &serde_json::json!(0),
+            &serde_json::Value::Null
+        ),
+        "{stdout}"
+    );
+    names.retain(|n| n != "keymap");
     // The hub and the page answer in either order; then the run quits, telling the hub as a
     // closed window does (`closed`).
     if names.len() >= 4 {

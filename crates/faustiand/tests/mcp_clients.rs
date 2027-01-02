@@ -948,6 +948,34 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
         "{}",
         text(&r[0])
     );
+    // Nor in a mode that acts without asking, automatic approval off (v2's mcp-agents: "...nor
+    // one in an automatic mode").
+    app.call_raw("chat.autoApprove", json!({"chat": chat, "on": false}))
+        .await
+        .unwrap();
+    app.call_raw(
+        "chat.option",
+        json!({"chat": chat, "option": "mode", "value": "bypassPermissions", "confirmed": "yes"}),
+    )
+    .await
+    .unwrap();
+    let r = run(
+        DESK,
+        vec![("send_message", json!({"chat": chat, "text": "x"}))],
+    )
+    .await
+    .unwrap();
+    assert!(
+        text(&r[0]).starts_with("team_automatic_chat: "),
+        "{}",
+        text(&r[0])
+    );
+    app.call_raw(
+        "chat.option",
+        json!({"chat": chat, "option": "mode", "value": "default"}),
+    )
+    .await
+    .unwrap();
 
     // start (without message): an agent with the account and in the folder it names, any
     // folder but Faustian's own data; its first message the client's, answered in the call.

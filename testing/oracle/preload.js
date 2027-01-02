@@ -17,6 +17,8 @@
 //   noanswer <test> <pid>                no ready hub.json within 30 s of that start
 //   (a start with neither line by the end of the run is "unaccounted": red as well)
 //   unredirected <test> <how>            a hub start the oracle could not redirect; the file is red
+//   mcp <test> <pid> <program>           v2's MCP server (mcp-server/server.js) started as
+//                                        `<rust hub> mcp` (a Rust hub's run only, below)
 //   notequivalent <test> <what>          the test asked the hub for something this hub cannot do
 //                                        (a --require for a non-Node hub); the file is not green
 //   cli <test> <pid> <program>           a CLI start redirected to <program> (CLI lane only)
@@ -63,6 +65,15 @@ if (HUB && isHubScript(process.argv[1])) { log(`unredirected ${process.env.FAUST
 // The same for the CLI lane: v2's CLI running under Node (a start made some other way, e.g. v2's
 // `cli/faustian` shell script) means that check did not run the Rust CLI.
 if (CLI && isCliScript(process.argv[1])) { log(`unredirected ${process.env.FAUSTIAN_ORACLE_TEST || '-'} cli-v2-process ${process.pid}`); }
+
+// v3's MCP server is the hub's own (`faustiand mcp`, crates/faustiand/src/mcp.rs): in a Rust hub's
+// run a test's start of v2's mcp-server/server.js runs that instead, so the oracle measures v3's
+// tools and not v2's server talking to v3's hub (2mwct1). The Node run keeps v2's server: it is
+// the baseline. v2's server started some other way (a shell script, such as the stable command
+// ~/.faustian/bin/faustian-mcp that mcp-server.test.js writes) is caught here: red, as a hub.
+const MCP = !!HUB && KIND === 'rust';
+const isMcpServer = (a) => typeof a === 'string' && norm(a).endsWith('mcp-server/server.js');
+if (MCP && isMcpServer(process.argv[1])) { log(`unredirected ${process.env.FAUSTIAN_ORACLE_TEST || '-'} v2-mcp-server-process ${process.pid}`); }
 
 /** The env a child gets: the given one (or ours) with the oracle's variables put back. */
 function withOracle(env) {
@@ -205,6 +216,27 @@ function watchAnswer(test, pid, env) {
   });
 }
 
+/**
+ * The env of `<rust hub> mcp` in place of v2's server: v2's chat token (FAUSTIAN_CHAT_TOKEN) is
+ * given as a team chat's (FAUSTIAN_TEAM_TOKEN) with the team socket of the test's data root; an
+ * outside client's token (FAUSTIAN_MCP_TOKEN) has the same name in both; the data root is the
+ * test's home's `.faustian`, as the hub's (hubEnv). The preload stays out (a Rust binary).
+ */
+function mcpEnv(given) {
+  const env = { ...(given || process.env) };
+  delete env.NODE_OPTIONS;
+  if (!env.FAUSTIAN_HOME) { env.FAUSTIAN_HOME = path.join(homeOf(env), '.faustian'); }
+  const chat = env.FAUSTIAN_CHAT_TOKEN;
+  delete env.FAUSTIAN_CHAT_TOKEN;
+  if (chat) {
+    env.FAUSTIAN_TEAM_TOKEN = chat;
+    // On Windows the team's address is a pipe named after the hub's: not known here, so left
+    // out, and the server says the hub is not reachable (the Rust run is Linux's for now).
+    if (process.platform !== 'win32') { env.FAUSTIAN_TEAM_ADDRESS = path.join(env.FAUSTIAN_HOME, 'remote', 'team.sock'); }
+  }
+  return env;
+}
+
 const ORIG = {};
 let depth = 0; // inside one of our own calls: Node's internals (execFile → spawn) pass straight through
 function passThrough(orig, self, argv) { depth++; try { return orig.apply(self, argv); } finally { depth--; } }
@@ -225,6 +257,11 @@ for (const name of ['spawn', 'execFile', 'spawnSync', 'execFileSync']) {
     if (depth) { return orig.call(this, command, args, options, ...more); }
     const [list, opts] = split(args, options);
     const test = testOf(opts);
+    if (MCP && list.length > 0 && isMcpServer(list[0]) && !(opts && opts.shell)) {
+      const child = passThrough(orig, this, [HUB, ['mcp'], { ...(opts || {}), env: mcpEnv(opts && opts.env) }, ...more]);
+      log(`mcp ${test} ${(child && child.pid) || '-'} ${HUB}`);
+      return child;
+    }
     const hubStart = list.length > 0 && isHubScript(list[0]);
     const named = namesHub(String(command)) || list.some(namesHub);
     const childEnv = withOracle(opts && opts.env);

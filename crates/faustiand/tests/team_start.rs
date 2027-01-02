@@ -585,6 +585,17 @@ async fn a_team_agent_starts_agents_only_with_accounts_of_its_own_group() {
         meta(&c, &started(&r)).await["account"],
         json!("claude-home")
     );
+
+    // Groups keep starts apart, never messages: an agent of another group is still written to
+    // and answers (v2's mcp-agents: "agents of different groups still message each other").
+    let home = started(&r);
+    cards(Some("İş"), Some("Şahsi"));
+    let across = json!({"chat": home, "text": "across groups", "wait": true});
+    let r = said(&c, &a, &format!("team-call send_message {across}")).await;
+    assert!(
+        r.contains(r#""status":"answered""#) && r.contains("across groups"),
+        "{r}"
+    );
     stop(c, &root).await;
 }
 
@@ -1033,7 +1044,8 @@ async fn an_agent_past_the_deepest_chain_is_let_on_by_the_users_card() {
 
 /// plan/18's `agents.groupRunning` (v2's `GROUP_RUNNING`, 12): while that many agents are at
 /// work on the work a start goes into (the folder's tree here), the start is refused
-/// `team_group_running`; into another work it goes.
+/// `team_group_running`, from any of its chats; into another work it goes, and into this one
+/// again once one is done.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn starts_into_a_work_with_as_many_agents_at_work_as_the_registry_lets_are_refused() {
     let dir = scratch();
@@ -1061,6 +1073,19 @@ async fn starts_into_a_work_with_as_many_agents_at_work_as_the_registry_lets_are
     page_until(&c, &busy, |p| p["meta"]["state"] == "running").await;
     let r = said(&c, &a, &start_agent(json!({"prompt": "one more"}))).await;
     assert!(refused(&r, "team_group_running: 2 agents"), "{r}");
+
+    // From another chat of the same work too (its own turn and the busy child: two).
+    let w2 = start(&c, &dir.path().join("w"), "hello w2").await;
+    let r = said(&c, &w2, &start_agent(json!({"prompt": "from w2"}))).await;
+    assert!(refused(&r, "team_group_running: 2 agents"), "{r}");
+
+    // Once the busy one is done, starts go again.
+    c.call_raw("chat.stop", json!({"chat": busy}))
+        .await
+        .unwrap();
+    page_until(&c, &busy, |p| p["meta"]["state"] == "idle").await;
+    let r = said(&c, &w2, &start_agent(json!({"prompt": "now"}))).await;
+    started(&r);
 
     // Another work has room.
     let r = said(
