@@ -28,8 +28,6 @@
   .pj-det .asg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .pj-det .asg > * { min-width: 0; }
   .strike { text-decoration: line-through; color: var(--tx-2); }
-  .pj-main .tbl tbody tr:not(.pj-grp) { cursor: default; }
-  .pj-main .tbl tbody tr:not(.pj-grp):not(.sel):hover td { background: var(--bg-2); }
   .tbl tr.sel td { background: var(--bg-3); }
   /* seocgl: an item's sub-items, as many as are done of all (the hub's "3/5 ▰▰▰▱▱"): five blocks and the words,
      never the criteria's thin meter. On a phase's row beside its name; on an item with sub-items in its line. */
