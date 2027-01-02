@@ -1,4 +1,4 @@
-//! The result file both drivers write (`faustian --bench … --bench-out` and `bench/v2/bench.mjs`),
+//! The result file both drivers write (`faustian-bench --bench … --bench-out` and `bench/v2/bench.mjs`),
 //! so v2 and v3 numbers sit side by side. Schema `faustian-bench/1`, documented in bench/README.md.
 
 use serde::{Deserialize, Serialize};

@@ -1,7 +1,7 @@
 name: perf-t1-smoke
 
 # T1 smoke (plan/09 §4, T-1.8): the PR's head against its base on the same hosted runner.
-# Builds `faustian --bench` for both, runs start-cold (B1 start time, B13 idle memory) ten times
+# Builds `faustian-bench --bench` for both, runs start-cold (B1 start time, B13 idle memory) ten times
 # each and fails at +50 % of the median (hosted runners cannot see less: plan/09 C3, C4).
 # Label `perf-accepted` on the PR turns the failure into a warning; say why in a PR comment.
 # Linux and Windows only: no macOS job on pull requests (the free macOS queue is too slow).
@@ -76,9 +76,12 @@ jobs:
         if: env.has_bench == 'yes'
         run: |
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          # The bench binary is faustian-bench (egt6g1); a base from before it is named faustian.
+          bin() { if [ -f "$1/faustian-bench$exe" ]; then echo "$1/faustian-bench$exe"; else echo "$1/faustian$exe"; fi; }
+          base=$(bin "$RUNNER_TEMP/base-target/release"); head=$(bin target/release)
           for round in 1 2; do
-            "$RUNNER_TEMP/base-target/release/faustian$exe" --bench start-cold --runs 10 --data-dir "$RUNNER_TEMP/d-base" --bench-out "$RUNNER_TEMP/base.json" || [ $? = 1 ]
-            "target/release/faustian$exe" --bench start-cold --runs 10 --data-dir "$RUNNER_TEMP/d-head" --bench-out "$RUNNER_TEMP/head.json" || [ $? = 1 ]
+            "$base" --bench start-cold --runs 10 --data-dir "$RUNNER_TEMP/d-base" --bench-out "$RUNNER_TEMP/base.json" || [ $? = 1 ]
+            "$head" --bench start-cold --runs 10 --data-dir "$RUNNER_TEMP/d-head" --bench-out "$RUNNER_TEMP/head.json" || [ $? = 1 ]
           done
       - name: gate +50 %
         if: env.has_bench == 'yes'

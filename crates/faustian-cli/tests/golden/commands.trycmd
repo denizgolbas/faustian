@@ -1,0 +1,193 @@
+# The commands of this build, a noun alone, the dispatch rule
+
+```console
+$ faustian status
+Faustian is running.
+  version   3.0.0-fake
+  state     ready
+  protocol  4
+
+```
+
+```console
+$ faustian status --json
+{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}
+
+```
+
+```console
+$ faustian --json status
+{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}
+
+```
+
+```console
+$ faustian -q status --json
+{"v":1,"type":"status","ok":true,"running":true,"protocol":4,"version":"3.0.0-fake","pid":4242,"state":"ready","epoch":7,"chats":2,"clients":1,"working":0,"mcpPort":null}
+
+```
+
+```console
+$ faustian version
+faustian 0.0.0 (protocol 4, schema v1, preview)
+hub not running
+
+```
+
+```console
+$ faustian version --json
+{"v":1,"type":"version","ok":true,"version":"0.0.0","protocol":4,"minProtocol":3,"schema":1,"channel":"preview","hub":{"running":false}}
+
+```
+
+```console
+$ faustian --version
+faustian 0.0.0 (protocol 4, schema v1, preview)
+
+```
+
+```console
+$ faustian -v
+faustian 0.0.0 (protocol 4, schema v1, preview)
+
+```
+
+```console
+$ faustian hub status
+? 3
+Faustian's hub is not running.
+  data      [DATA]
+  log       [DATA]/remote/hub.log
+
+```
+
+```console
+$ faustian schema chat list --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat list` has no document schema in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian schema machine accept
+? 1
+faustian: `faustian computer accept` has no document schema in this build yet
+
+```
+
+```console
+$ faustian chat --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian chat list` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian chats
+? 1
+faustian: `faustian chat list` is not in this build yet
+
+```
+
+```console
+$ faustian browser --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian browser pages` is not in this build yet","exit":1}}
+
+```
+
+```console
+$ faustian plan
+An item's plan
+
+Usage: faustian plan [OPTIONS] [COMMAND]
+
+Commands:
+  start     Start an item's plan
+  accept    Accept a plan
+  discard   Discard a plan
+  versions  A plan's versions
+  save      Save a plan
+  drop      Drop a plan
+
+Options:
+      --json
+          One JSON document per command (JSON Lines for streams)
+          
+          [env: FAUSTIAN_JSON]
+
+      --json-version <N>
+          Pin the output schema's major
+          
+          [env: FAUSTIAN_JSON_VERSION]
+
+      --fields <A,B.C>
+          With --json: keep only these fields of each list item
+
+  -q, --quiet
+          No notes on stderr; data only
+
+      --color
+          Colour even when stdout is not a terminal
+
+      --no-color
+          No colour (also NO_COLOR)
+
+  -m, --machine <C>
+          Act on a paired computer through this hub
+          
+          [env: FAUSTIAN_MACHINE]
+
+  -H, --host <URL>
+          Reach a hub directly: unix:///path, npipe:////./pipe/name, ssh://[user@]host[:port]
+          
+          [env: FAUSTIAN_HOST]
+
+      --home <DIR>
+          Data root (default: the app's data root)
+          
+          [env: FAUSTIAN_HOME]
+
+      --socket <PATH>
+          Override only the hub's socket
+          
+          [env: FAUSTIAN_SOCKET]
+
+      --timeout <S>
+          Deadline for the command, waits included (seconds)
+          
+          [env: FAUSTIAN_TIMEOUT]
+
+      --launch
+          Start the app window if needed
+          
+          [env: FAUSTIAN_LAUNCH]
+
+      --launch-timeout <S>
+          How long --launch waits (default 30)
+
+      --no-start
+          Never start faustiand
+          
+          [env: FAUSTIAN_NO_START]
+
+  -y, --yes
+          Confirm in a script
+
+  -v, --verbose...
+          Protocol trace on stderr (repeat for more; FAUSTIAN_LOG=debug)
+
+      --version
+          Print the version
+
+  -h, --help
+          Print help
+
+```
+
+```console
+$ faustian ./src --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"not-available","message":"`faustian open` is not in this build yet","exit":1}}
+
+```

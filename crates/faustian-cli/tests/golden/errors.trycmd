@@ -1,0 +1,260 @@
+# Each hub error code: its error.code word and exit (plan/11 §4.4)
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_FOUND","what":"chat"}' --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"no-chat","message":"no chat named x","exit":4,"detail":{"what":"chat"}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_FOUND","what":"account"}' --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"no-account","message":"no account named x","exit":4,"detail":{"what":"account"}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_FOUND","what":"job"}' --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"no-job","message":"no job named x","exit":4,"detail":{"what":"job"}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_FOUND","what":"run"}' --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"no-run","message":"no run named x","exit":4,"detail":{"what":"run"}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_FOUND","what":"device"}' --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"no-device","message":"no device named x","exit":4,"detail":{"what":"device"}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_FOUND","what":"machine"}' --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"no-machine","message":"no machine named x","exit":4,"detail":{"what":"machine"}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"BAD_ARGS"}' --json
+? 2
+{"v":1,"type":"error","ok":false,"error":{"code":"usage","message":"bad args (golden)","exit":2}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"UNKNOWN_OP"}' --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"unknown-op","message":"unknown op (golden)","exit":1}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_FOUND"}' --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"not-found","message":"not found (golden)","exit":4}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"AMBIGUOUS"}' --json
+? 4
+{"v":1,"type":"error","ok":false,"error":{"code":"ambiguous","message":"ambiguous (golden)","exit":4,"detail":{"candidates":[{"key":"w1:c1","nickname":"Deli Recep"},{"key":"w1:c2","nickname":"Kör Recep"}]}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"REFUSED"}' --json
+? 5
+{"v":1,"type":"error","ok":false,"error":{"code":"not-allowed","message":"refused (golden)","exit":5}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_CONNECTED"}' --json
+? 5
+{"v":1,"type":"error","ok":false,"error":{"code":"unauthenticated","message":"not connected (golden)","exit":5}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"UNAUTHENTICATED"}' --json
+? 5
+{"v":1,"type":"error","ok":false,"error":{"code":"unauthenticated","message":"unauthenticated (golden)","exit":5}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NEEDS_CONFIRM"}' --json
+? 5
+{"v":1,"type":"error","ok":false,"error":{"code":"needs-confirmation","message":"needs confirm (golden)","exit":5}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"MANAGED"}' --json
+? 5
+{"v":1,"type":"error","ok":false,"error":{"code":"managed","message":"managed (golden)","exit":5}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"PERMISSION_WAITING"}' --json
+? 6
+{"v":1,"type":"error","ok":false,"error":{"code":"permission","message":"permission waiting (golden)","exit":6}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"SKIPPED"}' --json
+? 7
+{"v":1,"type":"error","ok":false,"error":{"code":"skipped","message":"skipped (golden)","exit":7}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"OFFLINE"}' --json
+? 8
+{"v":1,"type":"error","ok":false,"error":{"code":"offline","message":"offline (golden)","exit":8}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NO_WINDOW"}' --json
+? 9
+{"v":1,"type":"error","ok":false,"error":{"code":"no-window","message":"no window (golden)","exit":9}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"PROTOCOL"}' --json
+? 10
+{"v":1,"type":"error","ok":false,"error":{"code":"protocol","message":"protocol (golden)","exit":10}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"V3_OWNS"}' --json
+? 10
+{"v":1,"type":"error","ok":false,"error":{"code":"v3-owns","message":"v3 owns (golden)","exit":10}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"CONFLICT"}' --json
+? 11
+{"v":1,"type":"error","ok":false,"error":{"code":"conflict","message":"conflict (golden)","exit":11}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"LIMIT"}' --json
+? 12
+{"v":1,"type":"error","ok":false,"error":{"code":"limit","message":"limit (golden)","exit":12,"detail":{"resetsAt":1767225600000}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"AUTH"}' --json
+? 13
+{"v":1,"type":"error","ok":false,"error":{"code":"auth","message":"auth (golden)","exit":13}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"TIMEOUT"}' --json
+? 124
+{"v":1,"type":"error","ok":false,"error":{"code":"timeout","message":"timeout (golden)","exit":124}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"RATE_LIMITED"}' --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"rate-limited","message":"rate limited (golden)","exit":1,"detail":{"retryAfterMs":500}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"DRAINING"}' --json
+? 3
+{"v":1,"type":"error","ok":false,"error":{"code":"draining","message":"draining (golden)","exit":3,"detail":{"retryAfterMs":500}}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"TOO_LARGE"}' --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"too-large","message":"too large (golden)","exit":1}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"TOO_SLOW"}' --json
+? 3
+{"v":1,"type":"error","ok":false,"error":{"code":"disconnected","message":"too slow (golden)","exit":3}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"INTERNAL"}' --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"internal","message":"internal (golden)","exit":1}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"FAILED"}' --json
+? 1
+{"v":1,"type":"error","ok":false,"error":{"code":"failed","message":"failed (golden)","exit":1}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"FROM_THE_FUTURE"}' --json
+? 3
+{"v":1,"type":"error","ok":false,"error":{"code":"disconnected","message":"disconnected from Faustian (the hub closed the connection)","exit":3}}
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"NOT_FOUND","what":"chat"}'
+? 4
+faustian: no chat named x
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"AMBIGUOUS"}'
+? 4
+faustian: ambiguous (golden)
+
+```
+
+```console
+$ faustian call golden.error --args '{"code":"TIMEOUT"}'
+? 124
+faustian: timeout (golden)
+
+```
+
+```console
+$ faustian call golden.bye --json
+? 3
+{"v":1,"type":"error","ok":false,"error":{"code":"draining","message":"upgrading","exit":3}}
+
+```
+
+```console
+$ faustian call golden.bye
+? 3
+faustian: upgrading
+
+```

@@ -44,7 +44,7 @@ impl Fields {
             .collect();
         if paths.is_empty() || paths.iter().flatten().any(String::is_empty) {
             return Err(CliError::usage(format!(
-                "--fields {s:?}: name fields as a,b.c"
+                "--fields `{s}`: name fields as a,b.c"
             )));
         }
         Ok(Fields(paths))

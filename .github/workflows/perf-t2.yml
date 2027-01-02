@@ -2,7 +2,7 @@ name: perf-t2
 
 # T2 nightly (plan/09 §4, T-1.8) on GitHub-hosted runners. There are no reference machines
 # and none will be bought, so these numbers are a regression signal, not budget proof: shared
-# VMs, unknown neighbours, no fixed CPU. What runs: every scenario `faustian --bench` can run
+# VMs, unknown neighbours, no fixed CPU. What runs: every scenario `faustian-bench --bench` can run
 # (start-cold = B1 start time and B13 idle memory, the typing/scroll/open scenarios, chats-5,
 # idle-cpu), 20 runs, p50 and p95. Gate: a gated metric above its budget, or a p50 more than
 # +10 % above the median of the last 7 nights of the same runner. B2 (start-restore) and B3
@@ -72,13 +72,13 @@ jobs:
       - name: all scenarios, 20 runs (exit 1 = a gate missed, judged below; exit 2 = could not run)
         run: |
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
-          "target/release/faustian$exe" --bench all --runs 20 --big-log-bytes 268435456 \
+          "target/release/faustian-bench$exe" --bench all --runs 20 --big-log-bytes 268435456 \
             --data-dir "$RUNNER_TEMP/fb" --bench-out "out/t2-${{ matrix.os }}.json" || [ $? = 1 ]
       - name: scenarios that cannot run yet (B2, B3)
         run: |
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
           for s in start-restore first-launch; do
-            "target/release/faustian$exe" --bench "$s" 2>&1 | tee -a out/not-measurable.txt || true
+            "target/release/faustian-bench$exe" --bench "$s" 2>&1 | tee -a out/not-measurable.txt || true
           done
       - name: history, the last 7 nights of this runner
         env:
