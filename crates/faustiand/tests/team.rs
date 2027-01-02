@@ -734,6 +734,19 @@ async fn v2s_tools_not_here_yet_are_listed_and_say_which_item_brings_them() {
         "team_bad_args: runs.get: run is required",
         "{bad}"
     );
+    // A browser tool's argument it does not take (v2's agent-browser: refused, as the op table
+    // says, before anything else).
+    let odd = ask(
+        8,
+        "tools/call",
+        json!({"name": "read_page", "arguments": {"page": "p1", "nope": 1}}),
+    );
+    assert_eq!(odd["result"]["isError"], true, "{odd}");
+    assert_eq!(
+        text(&odd),
+        "team_bad_args: browser.read: unknown argument nope",
+        "{odd}"
+    );
     // A job is the user's to make (v2: agents: false), whatever comes later.
     let made = ask(
         7,
