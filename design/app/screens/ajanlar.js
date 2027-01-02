@@ -286,15 +286,48 @@
     });
   }
 
+  /** İpucu rozeti (.kbd.hint), pencerede verilen yerde. */
+  const hintAt = (x, style) => `<span class="kbd hint" aria-hidden="true" style="${style}">${x}</span>`;
+
   function hints() {
     // İpucu kipi: ⌘ 400 ms basılı tutulunca her hedefin kısayolu görünür.
-    const tip = (x, style) => `<span class="kbd" aria-hidden="true" style="position:absolute;z-index:30;${style};background:var(--focus);color:var(--bg-0);border-color:transparent;height:20px;font-size:11px">${x}</span>`;
+    const tip = hintAt;
     return normal() + `<div aria-hidden="true">
       ${tip('⌘N', 'left:196px;top:56px')}${tip('⌘I', 'left:196px;top:126px')}${tip('⌃⌘1', 'left:196px;top:94px')}${tip('⌃⌘2', 'left:196px;top:158px')}${tip('⌃⌘3', 'left:196px;top:188px')}${tip('⌃⌘4', 'left:196px;top:218px')}
       ${tip('⌘K', 'left:700px;top:10px')}${tip('⌘,', 'left:1404px;top:10px')}${tip('⌘\\', 'left:1400px;top:52px')}${tip('⌥⌘1', 'left:1160px;top:52px')}${tip('⌥⌘2', 'left:1236px;top:52px')}${tip('⌥⌘3', 'left:1310px;top:52px')}
       ${tip('⌘⇧↵', 'left:760px;top:96px')}${tip('Y', 'left:1000px;top:366px')}${tip('A', 'left:1124px;top:366px')}${tip('N', 'left:1220px;top:366px')}${tip('F6', 'left:300px;top:850px')}
     </div>` + F.note(t('İpucu kipi: ⌘ (Windows/Linux\'ta Ctrl) 400 ms basılı tutulunca her hedefin kısayolu üstünde görünür.', 'Hint mode: hold ⌘ (Ctrl on Windows/Linux) for 400 ms to show every target\'s shortcut.'), 'left:560px;top:860px');
   }
+
+  // İpucu kipi, yan yana iki bölme ve açık çekmece: F6 durakları ve dar bölme. Rozetler BADGES'te (ölçülüp yerleştirildi).
+  function hintsBeside() {
+    const T = F.termDrawer;
+    const dr = T.drawer({
+      tabs: [['user', 'zsh · kumbara', { sel: true }]],
+      body: T.term({ title: 'zsh · kumbara', meta: '~/kod/kumbara', lines: T.userLines() }),
+    });
+    // Rayda alt ajanlı sohbet yok: sözde dilde kırpılan satırı (ipucu durumunda bilinen) yeni bir durumda tekrarlamasın.
+    return F.win({
+      rail: { active: 'ajanlar', current: 'odeme', chats: D.CHATS.filter(c => !c.subs) }, titlebar: { bell: 2 },
+      bar: bar({ meta: t('2 bölme · çekmece açık', '2 panes · drawer open') }),
+      body: `<div class="panes" style="grid-template-columns: minmax(0, 1fr) 380px;">
+        ${F.chatPane(A('odeme'), { focused: true, body: body.odeme({ focus: true, diff: false }), chips: [chips.ctx(41), chips.talks(2)] })}
+        ${F.chatPane(A('harita'), { wt: false, showModel: false, body: body.harita() })}
+      </div>`,
+      drawer: dr,
+    }) + `<div aria-hidden="true">${BESIDE_BADGES.map(([x, style]) => hintAt(x, style)).join('')}</div>`
+      + F.note(t('F6 sırası: üst çubuk → ray → tuval (bölmeler soldan sağa: Ödeme akışı, Harita bileşeni) → çekmece; ⇧F6 tersine. Ekran okuyucunun okuma sırasıyla aynı. Rozet arayüzü kaplamaz: bölmeye sığmayan rozet çizilmez; bir bölmede rozetler birbirine değerse (dar bölmede) yalnız bölmenin kendi rozeti kalır (burada ⌘1, ⌘6).',
+        'F6 order: title bar → rail → canvas (panes left to right: Checkout flow, Map component) → drawer; ⇧F6 the other way. The same as a screen reader\'s reading order. Badges do not cover the interface: one that does not fit in its pane is not drawn; when badges in a pane would touch (a narrow pane), only the pane\'s own badge is left (here ⌘1, ⌘6).'), 'left:440px;top:150px;max-width:460px');
+  }
+  // [tuş, yer]: üst çubuk, ray, tuval çubuğu, geniş bölme, dar bölmenin kendi rozeti, çekmece.
+  const BESIDE_BADGES = [
+    ['⌘K', 'left:700px;top:10px'], ['⌘,', 'left:1404px;top:10px'],
+    ['⌘N', 'left:196px;top:56px'], ['⌃⌘1', 'left:196px;top:94px'], ['⌘I', 'left:196px;top:126px'], ['⌃⌘2', 'left:196px;top:158px'], ['⌃⌘3', 'left:196px;top:188px'], ['⌃⌘4', 'left:196px;top:218px'],
+    ['⌥⌘1', 'left:1160px;top:52px'], ['⌥⌘2', 'left:1236px;top:52px'], ['⌥⌘3', 'left:1310px;top:52px'], ['⌘\\', 'left:1400px;top:52px'],
+    ['⌘1', 'left:272px;top:80px'], ['⌘⇧↵', 'left:976px;top:84px'], ['↵', 'left:996px;top:488px'],
+    ['⌘6', 'left:1060px;top:80px'], ['⌘⇧↵', 'left:1372px;top:84px'],
+    ['⌃⇧`', 'left:1262px;top:560px'], ['⌘\\', 'left:1318px;top:560px'], ['⌃`', 'left:1398px;top:560px'],
+  ];
 
   function drag() {
     const a = A('notlar');
@@ -346,10 +379,12 @@
   }
 
   F.screen({
-    id: 'ajanlar', no: '04', title: ['Ajanlar · yan yana', 'Agents · side by side'], css,
-    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'yigin', 'surukle', 'ipucu', 'mcp', 'mcpDar', 'mcpRet'],
-    extra: { yigin: ['Yığın şablonu', 'Stack template'], surukle: ['Sürükle bırak', 'Drag and drop'], ipucu: ['İpucu kipi', 'Hint mode'],
+    id: 'ajanlar', no: '04', title: ['Ajanlar · yan yana', 'Agents · side by side'],
+    // Çekmecenin stili terminal.js'te; o dosya bundan sonra yüklenir, stil çizerken okunur.
+    get css() { return css + F.termDrawer.CSS; },
+    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'yigin', 'surukle', 'ipucu', 'ipucuYan', 'mcp', 'mcpDar', 'mcpRet'],
+    extra: { yigin: ['Yığın şablonu', 'Stack template'], surukle: ['Sürükle bırak', 'Drag and drop'], ipucu: ['İpucu kipi', 'Hint mode'], ipucuYan: ['İpucu kipi · yan yana ve çekmece', 'Hint mode · side by side and drawer'],
       mcp: ['MCP paneli · odak', 'MCP panel · focus'], mcpDar: ['MCP paneli · dar odak başlığı', 'MCP panel · narrow focus head'], mcpRet: ['MCP paneli · oturumu yeniden açamayan ajan', 'MCP panel · an agent that cannot take its session up again'] },
-    render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, cok: many, yigin: stack, surukle: drag, ipucu: hints, mcp, mcpDar: mcpNarrow, mcpRet: mcpLocked })[s](),
+    render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, cok: many, yigin: stack, surukle: drag, ipucu: hints, ipucuYan: hintsBeside, mcp, mcpDar: mcpNarrow, mcpRet: mcpLocked })[s](),
   });
 })();
